@@ -11,33 +11,17 @@ import { createPortal } from 'react-dom'
 import { QUADRANT_CONFIG } from '../../utils/quadrantUtils'
 import { REPORT_TYPES, visiblePages, cleanTexts } from '../../utils/reportSnapshot'
 import { fmtRpRingkas, fmtRp, fmtAngka } from '../../utils/format'
+import { NA, isNum, koma, pct01, fmtVal, deltaOf, textLines } from '../../utils/reportFormat'
 
-const NA = 'Data tidak tersedia'
-const isNum = (x) => typeof x === 'number' && Number.isFinite(x)
-const koma = (v, d = 1) => v.toLocaleString('id-ID', { maximumFractionDigits: d, minimumFractionDigits: 0 })
-const pct01 = (x, d = 1) => (isNum(x) ? `${koma(x * 100, d)}%` : '—')
-const lines = (t) => String(t || '').split('\n').map(l => l.replace(/^\s*([-•*]|\d+[.)])\s*/, '').trim()).filter(Boolean)
 const tgl = (iso) => (iso ? new Date(iso).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }) : '')
 const tglPendek = (ymd) => (ymd ? new Date(`${ymd}T00:00:00`).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' }) : '')
-
-/** Nilai sesuai satuan. `full` = Rupiah penuh. null → "Data tidak tersedia" / "—". */
-function fmtVal(v, unit, { full = false, dense = false } = {}) {
-  if (!isNum(v)) return dense ? '—' : NA
-  if (unit === 'rp') return full ? fmtRp(v) : fmtRpRingkas(v)
-  if (unit === 'pct') return `${koma(v)}%`
-  if (unit === 'x') return `${koma(v, 2)}x`
-  return fmtAngka(v)
-}
+const lines = textLines
 
 function Delta({ cur, prev, unit, goodDown = false }) {
-  if (!isNum(cur) || !isNum(prev)) return <span className="text-gray-300">–</span>
-  const d = cur - prev
-  if (Math.abs(d) < 1e-9) return <span className="text-gray-400">→ sama</span>
-  const good = goodDown ? d < 0 : d > 0
-  const txt = unit === 'pct' ? `${koma(Math.abs(d))} poin`
-    : unit === 'x' ? `${koma(Math.abs(d), 2)}x`
-      : prev !== 0 ? `${koma(Math.abs(d / prev) * 100)}%` : 'baru'
-  return <span className={good ? 'text-emerald-600' : 'text-red-600'}>{d > 0 ? '▲' : '▼'} {txt}</span>
+  const d = deltaOf(cur, prev, unit, goodDown)
+  if (!d) return <span className="text-gray-300">–</span>
+  if (d.good === null) return <span className="text-gray-400">{d.text}</span>
+  return <span className={d.good ? 'text-emerald-600' : 'text-red-600'}>{d.text}</span>
 }
 
 function Page({ n, total, brand, title, sub, children }) {

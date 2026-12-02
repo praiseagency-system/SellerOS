@@ -2,7 +2,7 @@
 // dokumen A4 di kanan. Teks tim bisa diubah selagi draft; report yang dikunci
 // baru bisa dibagikan lewat link (pola Pikat: GENERATED = terkunci).
 import { useEffect, useState } from 'react'
-import { ArrowLeft, Printer, Lock, Unlock, Save, Link2, Copy, Trash2, Check, AlertTriangle, Ban, Sparkles } from 'lucide-react'
+import { ArrowLeft, Printer, Lock, Unlock, Save, Link2, Copy, Trash2, Check, AlertTriangle, Ban, Sparkles, Presentation } from 'lucide-react'
 import { Button, Badge, HeaderSlot, Skeleton } from '../../components/ui'
 import ReportDocument from '../../components/report/ReportDocument'
 import {
@@ -86,6 +86,15 @@ export default function ReportDetail({ id, onBack }) {
     setBusy('delete')
     try { await deleteReport(id); onBack() } catch (e) { setErr(friendlyReportError(e)); setBusy('') }
   }
+  // PPT disusun di browser dari snapshot + teks yang sedang tampil (pptxgenjs
+  // dimuat saat diklik saja — ±400 KB, tak membebani halaman lain).
+  const downloadPpt = async () => {
+    setBusy('ppt'); setErr(null)
+    try {
+      const [{ default: Pptx }, { buildReportDeck, deckFileName }] = await Promise.all([import('pptxgenjs'), import('../../utils/reportPpt')])
+      await buildReportDeck(Pptx, rep, texts).writeFile({ fileName: deckFileName(rep.name) })
+    } catch (e) { setErr(`Gagal menyusun PPT: ${e?.message || e}`) } finally { setBusy('') }
+  }
   const copy = async () => {
     try { await navigator.clipboard.writeText(url); setCopied(true); setTimeout(() => setCopied(false), 1500) } catch { /* izin clipboard ditolak */ }
   }
@@ -93,6 +102,7 @@ export default function ReportDetail({ id, onBack }) {
   return (
     <div className="px-4 sm:px-6 pb-8">
       <HeaderSlot>
+        <Button icon={Presentation} onClick={downloadPpt} disabled={busy === 'ppt'}>{busy === 'ppt' ? 'Menyusun…' : 'Unduh PPT'}</Button>
         <Button icon={Printer} onClick={() => window.print()}>Cetak / PDF</Button>
       </HeaderSlot>
 
