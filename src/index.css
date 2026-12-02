@@ -290,3 +290,26 @@ html.light .hover-lift:hover { box-shadow: 0 8px 28px rgba(0, 0, 0, 0.09); }
 @media (prefers-reduced-motion: reduce) {
   .robot-nod, .robot-eyes, .robot-eye, .robot-antenna { animation: none; }
 }
+
+/* ── Report A4 (menu Report & link baca-saja /report) ─────────────────────────
+   ReportDocument merender salinan dokumen ke portal .report-print-root di
+   <body>. Di layar salinan itu tersembunyi; saat mencetak, SELURUH isi body
+   lain (aplikasi: sidebar, header, tombol, asisten AI) disembunyikan dan hanya
+   halaman A4 yang tercetak — tiap .doc-page satu lembar. */
+.report-print-root { display: none; }
+@media print {
+  @page { size: A4; margin: 0; }
+  body:has(> .report-print-root) > *:not(.report-print-root) { display: none !important; }
+  body:has(> .report-print-root) { background: #fff !important; }
+  .report-print-root {
+    display: block !important;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact;
+  }
+  .report-print-root .doc-page {
+    margin: 0 !important; border: none !important; border-radius: 0 !important; box-shadow: none !important;
+    min-height: 296mm !important; width: 210mm !important;
+    break-after: page; page-break-after: always;
+  }
+  .report-print-root .doc-page:last-child { break-after: auto; page-break-after: auto; }
+  .report-print-root .no-print { display: none !important; }
+}
