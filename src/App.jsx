@@ -7,6 +7,7 @@ import ProductsPage from './pages/ProductsPage'
 import StorePerformancePage from './pages/StorePerformancePage'
 import CampaignPage from './pages/CampaignPage'
 import SettingsPage from './pages/SettingsPage'
+import NextTodoPage from './pages/NextTodoPage'
 import GmvMaxModule from './pages/gmvmax/GmvMaxModule'
 import { GmvMaxProvider } from './contexts/GmvMaxContext'
 import { QuadrantProvider } from './contexts/QuadrantContext'
@@ -31,6 +32,7 @@ const PAGE_KEYS = ['overview', 'quadrant', 'calculator', 'products', 'performanc
 // Halaman tanpa key i18n — judul ditetapkan manual.
 const PAGE_META = {
   settings: { title: 'Pengaturan', subtitle: 'Akun & privasi data' },
+  next_todo: { title: 'Next To-do', subtitle: 'Daftar kerja dari iklan & campaign — tindakan paling penting di atas' },
   gmv_dashboard: { title: 'GMV Max Ads', subtitle: 'Ringkasan performa GMV MAX' },
   gmv_campaign:  { title: 'Campaign Ads', subtitle: 'Budget, target ROAS & auto-budget per campaign + riwayat perubahan' },
   gmv_overview:  { title: 'Performa Video', subtitle: 'Semua video: filter status/kandidat scale + rekomendasi aksi' },
@@ -260,15 +262,18 @@ function MainApp() {
         )}
         {/* Overview ikut provider GMV Max (baca-saja) supaya data tidak
             dimuat ulang saat berpindah Overview ↔ halaman gmv_*. */}
-        {(currentPage === 'overview' || currentPage.startsWith('gmv_')) && (
+        {/* Next To-do ikut provider yang sama: tab Iklan memakai video & ambang GMV Max. */}
+        {(currentPage === 'overview' || currentPage === 'next_todo' || currentPage.startsWith('gmv_')) && (
           <GmvMaxProvider key="gmv">
             {currentPage === 'overview'
               ? <OverviewPage onNavigate={handleNavigate} />
-              : <GmvMaxModule page={currentPage} onNavigate={handleNavigate} />}
+              : currentPage === 'next_todo'
+                ? <NextTodoPage onNavigate={handleNavigate} />
+                : <GmvMaxModule page={currentPage} onNavigate={handleNavigate} />}
           </GmvMaxProvider>
         )}
         {currentPage !== 'overview' && !currentPage.startsWith('gmv_') &&
-          !['overview', 'quadrant', 'calculator', 'products', 'performance', 'campaign', 'settings'].includes(currentPage) && (
+          !['overview', 'next_todo', 'quadrant', 'calculator', 'products', 'performance', 'campaign', 'settings'].includes(currentPage) && (
           <div className="flex items-center justify-center min-h-[60vh]">
             <p className="text-ink-faint text-sm">{t('page.wip')}</p>
           </div>
