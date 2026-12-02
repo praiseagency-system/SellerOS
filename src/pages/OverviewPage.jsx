@@ -49,12 +49,16 @@ export default function OverviewPage({ onNavigate }) {
 
   // Data toko (per-workspace, async). null = sedang dimuat.
   const [store, setStore] = useState(null)
+  // Gagal dimuat ≠ kosong: timeout (57014) dulu tampil sebagai "Belum ada data toko".
+  const [storeErr, setStoreErr] = useState(false)
+  const [storeTick, setStoreTick] = useState(0)
   useEffect(() => {
     let active = true
-    loadStore().then(s => { if (active) setStore(s || { files: [], lines: [] }) })
-      .catch(() => { if (active) setStore({ files: [], lines: [] }) })
+    loadStore({ force: storeTick > 0 })
+      .then(s => { if (active) { setStore(s || { files: [], lines: [] }); setStoreErr(false) } })
+      .catch(() => { if (active) { setStore({ files: [], lines: [] }); setStoreErr(true) } })
     return () => { active = false }
-  }, [])
+  }, [storeTick])
 
   const storeStats = useMemo(
     () => (store && store.lines?.length ? computeStore(store.lines) : null),
@@ -126,6 +130,9 @@ export default function OverviewPage({ onNavigate }) {
               <KpiCard className={INNER} icon={Users} tone="blue" label="Pembeli"
                 value={fmtAngka(storeStats.overview.buyers)} />
             </div>
+          ) : storeErr ? (
+            <EmptyDomain text="Data toko gagal dimuat — server sedang lambat, datanya tidak hilang."
+              cta="Coba lagi" onClick={() => { setStore(null); setStoreTick(t => t + 1) }} />
           ) : (
             <EmptyDomain text="Belum ada data toko — import export pesanan Shopee / TikTok."
               cta="Import" onClick={() => onNavigate?.('performance')} />

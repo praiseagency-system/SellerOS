@@ -39,12 +39,45 @@ function rowsToStore(rows) {
   return { files, lines: deduped, dupRemoved: removed }
 }
 
-export async function loadStore() {
+// Satu pemuatan per workspace dibagi semua pemanggil (Overview, Performa Toko,
+// Campaign, Kalkulator, Next To-do). Sebelum ini tiap halaman — dan StrictMode
+// dua kali — menembak query ±28 MB sendiri-sendiri bersamaan; itulah yang
+// membuat Supabase membatalkannya (57014, 2 Des 2026). Cache dibuang tiap
+// simpan/hapus. Galat TIDAK ditelan: pemanggil wajib membedakan "gagal
+// dimuat" dari "belum ada data".
+const cache = new Map()   // wsId → Promise<store>
+export function invalidateStore(wsId = getCurrentWorkspaceId()) { cache.delete(wsId) }
+
+export function loadStore({ force = false } = {}) {
   const wsId = getCurrentWorkspaceId()
-  if (!wsId) return { ...EMPTY }
-  const { data, error } = await supabase
+  if (!wsId) return Promise.resolve({ ...EMPTY })
+  if (!force && cache.has(wsId)) return cache.get(wsId)
+  const p = loadStoreFresh(wsId)
+  cache.set(wsId, p)
+  // Galat tak boleh menetap di cache — "Coba lagi" harus benar-benar mencoba.
+  p.catch(() => { if (cache.get(wsId) === p) cache.delete(wsId) })
+  return p
+}
+
+// Galat batas waktu statement Supabase / jaringan putus di tengah jalan.
+export const isTimeout = (e) => e?.code === '57014' || /statement timeout|canceling statement/i.test(e?.message || '')
+
+// Jalankan fn atas items dengan paling banyak `n` sekaligus; urutan hasil = urutan items.
+export async function inBatches(items, n, fn) {
+  const out = new Array(items.length)
+  let next = 0
+  async function worker() {
+    while (next < items.length) { const i = next++; out[i] = await fn(items[i], i) }
+  }
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, worker))
+  return out
+}
+
+async function loadStoreFresh(wsId) {
+  // 1) Metadata saja (±200 ms) — bukan seluruh `lines` dalam SATU statement.
+  const { data: meta, error } = await supabase
     .from('store_file_blobs')
-    .select('file_name, source, months, count, lines, saved_at')
+    .select('file_name, source, months, count, saved_at')
     .eq('workspace_id', wsId)
     .order('saved_at', { ascending: true })
   if (error) {
@@ -52,9 +85,21 @@ export async function loadStore() {
     if (isMissingTable(error)) return readLegacyBlobOnly(wsId)
     throw error
   }
-  if (data && data.length) return rowsToStore(data)
-  // Belum ada baris → coba migrasi blob lama (sekali).
-  return (await migrateLegacyBlob(wsId)) || { ...EMPTY }
+  if (!meta?.length) {
+    // Belum ada baris → coba migrasi blob lama (sekali).
+    return (await migrateLegacyBlob(wsId)) || { ...EMPTY }
+  }
+  // 2) `lines` per file, dua sekaligus (file terbesar ±7 MB < 2 dtk). Timeout
+  //    pada satu file dicoba sekali lagi sebelum menyerah.
+  const rows = await inBatches(meta, 2, async (m) => {
+    for (let attempt = 0; ; attempt++) {
+      const { data, error: e } = await supabase.from('store_file_blobs')
+        .select('lines').eq('workspace_id', wsId).eq('file_name', m.file_name).maybeSingle()
+      if (!e) return { ...m, lines: data?.lines || [] }
+      if (!isTimeout(e) || attempt >= 1) throw e
+    }
+  })
+  return rowsToStore(rows)
 }
 
 // Migrasi 1 blob lama (store_datasets) → banyak baris per file (store_file_blobs).
@@ -104,6 +149,7 @@ export async function saveFileBlob(file) {
     workspace_id: wsId, file_name: file.name, source: file.source,
     months: file.months || [], count: clean.length, lines: clean, saved_at: new Date().toISOString(),
   }, { onConflict: 'workspace_id,file_name' })
+  invalidateStore(wsId)
   if (error) throw error
 }
 
@@ -113,6 +159,7 @@ export async function deleteFileBlob(name) {
   if (!wsId) throw new Error('Workspace tidak aktif.')
   const { error } = await supabase.from('store_file_blobs').delete()
     .eq('workspace_id', wsId).eq('file_name', name)
+  invalidateStore(wsId)
   if (error) throw error
 }
 
@@ -120,5 +167,6 @@ export async function clearStore() {
   const wsId = getCurrentWorkspaceId()
   if (!wsId) return
   const { error } = await supabase.from('store_file_blobs').delete().eq('workspace_id', wsId)
+  invalidateStore(wsId)
   if (error) throw error
 }

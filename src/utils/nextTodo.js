@@ -22,6 +22,11 @@ import { decisionUrgency } from './campaignUrgency'
 import { campaignStatus } from './campaignPeriods'
 import { campaignActivity, fmtAgo } from './campaignActivity'
 import { activeItems, itemCalc, itemKey, approvalStatusOfItem } from './campaignPricing'
+import { scoreProducts, funnelMedians } from './quadrantScoring'
+import { recommendFor, PROBLEM_LABEL } from './quadrantRecommend'
+import { buildTrendRows, filterTrendRows } from './trendAnalysis'
+import { productSummary, productVariations } from './product'
+import { productCancelRates } from './storeAnalytics'
 
 const DAY = 86400000
 
@@ -252,6 +257,109 @@ export function campaignTodos({ campaigns = [], productMap = {}, seenAt = '', se
   return out
 }
 
+// ── Tab Produk/Toko ─────────────────────────────────────────────────────────
+// quadrant   : { products (productsWithQuadrant), benchmark, periodValue } — Kuadran Traffic
+// trendViews : QuadrantContext.trendViews (tab Tren)
+// calcProducts: listProducts() — Kalkulator/Produk (margin per varian)
+// store      : loadStore() { lines } | null — Performa Toko (pembatalan)
+export const BATAL_MIN_PESANAN = 5      // pesanan batal minimal sebelum dianggap pola
+export const BATAL_TINGGI = 10          // % — di atas ini to-do
+export const BATAL_KRITIS = 25          // % — di atas ini kritis
+const enc = (s) => encodeURIComponent(String(s ?? '')).slice(0, 120)
+const monthOfLine = (t) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` }
+const pctTxt = (n) => `${(Math.round(n * 10) / 10).toLocaleString('id-ID')}%`
+
+export function produkTodos({ quadrant = null, trendViews = [], calcProducts = [], store = null } = {}) {
+  const out = []
+
+  // 1) Kuadran HT·LC (Q3) — saran per tahap funnel dari mesin Prioritas.
+  const qp = quadrant?.products || []
+  if (qp.length) {
+    const medians = funnelMedians(qp)
+    for (const sc of scoreProducts(qp, quadrant.benchmark)) {
+      const p = sc.product
+      if (p.quadrant !== 3 || !sc.confidence?.sufficient) continue
+      const rec = recommendFor(p, { medians, confidence: sc.confidence, benchmark: quadrant.benchmark })
+      const id = p.canonicalProductId || p.kode_produk
+      out.push({
+        key: `produk:q3:${enc(id)}:${rec.category}:${quadrant.periodValue || '-'}`,
+        tab: 'produk', kind: 'q3', severity: 'warning',
+        title: `Perbaiki konversi: ${short(p.shortName || p.nama_produk, 60)}`,
+        reason: `HT·LC — ${PROBLEM_LABEL[rec.category] || rec.category}. ${rec.diagnosis} Coba: ${rec.actions.slice(0, 2).join('; ').toLowerCase()}.`,
+        stake: sc.opportunity?.potentialGmv || 0, stakeNote: 'potensi GMV',
+        link: { page: 'quadrant', label: 'Buka Kuadran' },
+      })
+    }
+  }
+
+  // 2) Produk turun kuadran (tab Tren) — perpindahan karena performa, bukan ambang.
+  if (trendViews.length >= 2) {
+    for (const r of filterTrendRows(buildTrendRows(trendViews).rows, 'worse')) {
+      const drop = Math.max(0, (r.prev?.gmv || 0) - (r.last?.gmv || 0))
+      out.push({
+        key: `produk:turun:${enc(r.key)}:${r.last?.periodValue || '-'}`,
+        tab: 'produk', kind: 'turun', severity: 'warning',
+        title: `Produk turun: ${short(r.shortName || r.nama_produk, 60)}`,
+        reason: `${r.move.headline} — ${r.move.label}${r.deltaGmvPct != null ? ` · GMV ${r.deltaGmvPct > 0 ? '+' : ''}${Math.round(r.deltaGmvPct)}%` : ''}.`,
+        stake: drop, stakeNote: 'GMV hilang vs periode lalu',
+        link: { page: 'quadrant', label: 'Buka Kuadran' },
+      })
+    }
+  }
+
+  // 3) Kesehatan produk (Kalkulator): varian rugi dulu, lalu margin tak layak iklan.
+  for (const p of calcProducts) {
+    const sum = productSummary(p)
+    if (!sum.priced) continue
+    const vars = productVariations(p).filter(v => v.calc)
+    const fp = sidik(vars.map(v => `${v.hpp}@${v.jual}`).join('|'))
+    const name = short(p.name || 'Produk', 60)
+    if (sum.losing > 0) {
+      const rugi = vars.filter(v => v.calc.marginNoAd < 0)
+      out.push({
+        key: `produk:rugi:${p.id}:${fp}`, tab: 'produk', kind: 'produk-rugi', severity: 'critical',
+        title: `Varian rugi: ${name}`,
+        reason: `${sum.losing} dari ${sum.priced} varian bermargin negatif (terendah ${pctTxt(sum.marginMin)}). Naikkan harga jual atau tinjau HPP & biaya.`,
+        stake: rugi.reduce((s, v) => s + Math.max(0, -v.calc.profitNoAd), 0), stakeNote: 'rugi per unit (total varian)',
+        link: { page: 'products', label: 'Buka Produk' },
+      })
+    } else if (sum.status?.key === 'tidak-layak') {
+      out.push({
+        key: `produk:tipis:${p.id}:${fp}`, tab: 'produk', kind: 'tipis', severity: 'warning',
+        title: `Margin tak layak iklan: ${name}`,
+        reason: `Margin rata-rata ${pctTxt(sum.marginAvg)} (< 20%) — terlalu tipis untuk menanggung biaya iklan.`,
+        stake: 0, link: { page: 'products', label: 'Buka Produk' },
+      })
+    }
+  }
+
+  // 4) Pembatalan tinggi per produk, bulan terakhir di data toko.
+  const lines = store?.lines || []
+  if (lines.length) {
+    const month = lines.reduce((m, l) => { const k = monthOfLine(l.t); return k > m ? k : m }, '')
+    for (const c of productCancelRates(lines, { month })) {
+      if (c.cancelled < BATAL_MIN_PESANAN || c.rate < BATAL_TINGGI) continue
+      out.push({
+        key: `produk:batal:${enc(c.name)}:${month}`, tab: 'produk', kind: 'batal',
+        severity: c.rate >= BATAL_KRITIS ? 'critical' : 'warning',
+        title: `Pembatalan tinggi: ${short(c.name, 60)}`,
+        reason: `${pctTxt(c.rate)} pesanan batal di ${month} (${c.cancelled} dari ${c.cancelled + c.orders}). Periksa stok, estimasi kirim, dan deskripsi varian.`,
+        stake: c.lostGmv, stakeNote: 'omzet batal',
+        link: { page: 'performance', label: 'Buka Performa Toko' },
+      })
+    }
+  }
+  return out
+}
+
+// Identitas to-do lintas kondisi (tanpa sidik kondisinya): dipakai cek 7 hari
+// untuk bertanya "apakah masalah di benda yang SAMA masih ada?".
+const TANPA_ENTITAS = new Set(['stale', 'spark-exp', 'pikat'])
+export function entityOf(key) {
+  const [tab, kind, ent] = String(key).split(':')
+  return TANPA_ENTITAS.has(kind) ? `${tab}:${kind}` : `${tab}:${kind}:${ent ?? ''}`
+}
+
 // ── Keadaan tersimpan → daftar aktif ────────────────────────────────────────
 // states: baris todo_states { todo_key, status, snoozed_until, escalated_at, … }
 // Selesai → disembunyikan selamanya (kuncinya memuat kondisi); Tunda → sampai
@@ -267,6 +375,7 @@ export function applyStates(todos, states = [], now = Date.now()) {
       ...t,
       snoozeCount: s.snooze_count || 0,
       escalated: s.escalated_at ? { by: s.snoozed_by_name || '', reason: labelAlasan(s.snooze_reason), count: s.snooze_count || 0 } : null,
+      cekUlang: s.recheck_note || '',
       state: s,
     } : t)
   }
