@@ -35,7 +35,7 @@ export function Delta({ cur, prev, fmt = fmtRpRingkas, goodDown = false, percent
 }
 
 export default function KpiCard({
-  icon, tone = 'blue', label, value, sub,
+  icon, tone = 'blue', label, value, valueTitle, sub,
   cur, prev, fmtDelta, goodDown = false, delta,
   onClick, className = '',
 }) {
@@ -50,7 +50,8 @@ export default function KpiCard({
       {icon && <IconTile icon={icon} tone={tone} />}
       <div className="min-w-0 flex-1">
         <p className="text-xs font-medium text-ink-muted leading-tight">{label}</p>
-        <p className="text-lg font-bold text-ink-strong mt-0.5 leading-tight tabular-nums break-words">{value}</p>
+        {/* valueTitle: angka penuh sebagai tooltip saat `value` diringkas (Rp 12,3 Jt) */}
+        <p title={valueTitle} className="text-lg font-bold text-ink-strong mt-0.5 leading-tight tabular-nums break-words">{value}</p>
         {sub && <p className="text-xs text-ink-faint mt-0.5">{sub}</p>}
         <div className="mt-1 empty:hidden">
           {delta !== undefined

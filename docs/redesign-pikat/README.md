@@ -17,7 +17,7 @@ kulit dan struktur tampilan.
 | 0 | Persiapan: branch, baseline screenshot, inventaris, keputusan identitas | ✅ |
 | 1 | Fondasi: komponen `ui/` (PageHeader, KpiCard, SectionCard, Badge, Button, SegmentedControl, PeriodButton, Skeleton) + token bayangan/nada + font angka | ✅ (§5) |
 | 2 | Kerangka: sidebar ala Pikat, topbar → PageHeader, kontrol kanan atas | ✅ (§5b) |
-| 3 | Halaman pilot: Overview + GMV Max Dashboard | ⏳ |
+| 3 | Halaman pilot: Overview + GMV Max Dashboard | ✅ (§5c) |
 | 4 | Sisa halaman per kelompok (4a GMV Max · 4b Marketplace · 4c Pengaturan/Login/Portal/modal) | ⏳ |
 | 5 | QA: light mode, mobile, a11y, before/after, test/lint, rilis bertahap | ⏳ |
 
@@ -220,6 +220,65 @@ Screenshot: [after/tahap2-07-gmv-creator.jpg](after/tahap2-07-gmv-creator.jpg),
   `AuthContext.jsx`. Build + `check-tailwind-opacity.mjs`: 238/238.
 - Dicek manual: desktop lebar & ciut (flyout), dropdown periode, light mode,
   mobile 375px (bar atas + laci).
+
+## 5c. Tahap 3 — Halaman pilot (selesai 2026-12-02)
+
+Screenshot: [after/tahap3-01-overview.png](after/tahap3-01-overview.png) vs
+[before/01-overview.jpg](before/01-overview.jpg);
+[after/tahap3-02-gmv-dashboard.jpg](after/tahap3-02-gmv-dashboard.jpg) (satu
+halaman penuh) vs [before/02-gmv-dashboard.jpg](before/02-gmv-dashboard.jpg);
+[after/tahap3-mobile-gmv-dashboard-periode.jpg](after/tahap3-mobile-gmv-dashboard-periode.jpg).
+
+### Slot header (berlaku untuk semua halaman GMV Max)
+- `ui/HeaderSlot.jsx` + `ui/headerSlotContext.js`: Layout menyediakan dua
+  elemen di kanan atas judul — **actions** (sederet tema/bahasa/lonceng) dan
+  **meta** (baris kecil di bawahnya); halaman mengisinya lewat portal, jadi
+  konteks halaman (GmvMaxProvider) tetap berlaku.
+- `gmvmax/GmvPeriodControl.jsx` menggantikan top-strip `GmvMaxModule`: kartu
+  periode (`DateRangePicker` → pemicu `PeriodButton`, label = preset aktif,
+  mis. "BULAN INI") + meta "Perbandingan vs …" / "memuat data periode…" +
+  badge kesegaran. Dipakai **semua** halaman `gmv_*` (kecuali Import) dan
+  Overview. Popover kini rata kanan; di layar < 640px preset bertumpuk di atas
+  kalender supaya tak terpotong.
+- Baris "Perbandingan vs …" milik pemilih periode Kuadran juga pindah ke slot
+  meta.
+- Catatan: file konteks sengaja bernama `headerSlotContext.js` — `headerSlot.js`
+  bentrok dengan `HeaderSlot.jsx` di filesystem macOS (impor tanpa ekstensi
+  menemukan file yang salah; layar putih).
+
+### Overview (`pages/OverviewPage.jsx`)
+- GMV Max Ads & Performa Toko: dua SectionCard berdampingan (xl), judul +
+  chip periode + tombol **Buka** di dalam kartu, isi 4 KpiCard bertile ikon
+  (permukaan `surface2` seperti sel Financial Overview Pikat).
+- Angka diringkas (`Rp 12,3 Jt`), angka penuh di tooltip (`valueTitle`);
+  delta ▲▼ ringkas.
+- Performa Toko memakai **skeleton** selama ±20 dtk pemuatan (dulu spinner).
+- Kuadran Traffic: sel kuadran bertitik warna + jumlah "produk", kotak
+  "Perlu perhatian" bertile ikon. Alat: kartu bertile ikon + deskripsi singkat.
+
+### GMV Max Dashboard (`pages/gmvmax/DashboardPage.jsx`, `ChannelBreakdown.jsx`)
+- "Hari ini" → SectionCard dengan 4 sel; 3 total → KpiCard (indigo/pink/orange);
+  3 tier → KpiCard (hijau/kuning/merah, "N video" + ROAS agregat).
+- Channel: SectionCard (share bar + 3 sel bertile ikon & delta), grafik tren
+  dengan legenda bulat & warna grid/tooltip ikut tema (sumbu Y "220,0 Jt"),
+  tabel rincian dengan header HURUF BESAR.
+- Top Bagus/Sedang/Buruk: SectionCard bergaya "Top 10 Affiliate" Pikat —
+  lencana peringkat emas/perak/perunggu + bar revenue relatif. Animasi
+  sorotan bergilir (pilihan user 2026-07-12) dipertahankan.
+
+### Tidak berubah
+- `StatCard`/`StatCompact` di `components/gmvmax/ui.jsx` **tidak** disentuh —
+  dua halaman ini memakai `KpiCard` langsung. Halaman lain masih memakai
+  StatCard compact sampai Tahap 4 (mengganti StatCard secara global perlu
+  persetujuan user, lihat §5).
+- Semua perhitungan, sumber data, dan navigasi.
+
+### Verifikasi
+- `npx vitest run`: 591 lulus. `npx eslint src`: hanya 2 error lama di
+  `AuthContext.jsx`. Build + `check-tailwind-opacity.mjs`: 237/237.
+- Dicek manual: Overview & Dashboard dark (desktop penuh), light (Overview),
+  mobile 375px (Dashboard + popover tanggal), dropdown periode desktop,
+  Performa Video tetap normal dengan periode di header.
 
 ## 6. Aturan pengerjaan
 

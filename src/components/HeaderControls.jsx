@@ -5,6 +5,7 @@ import { useQuadrant } from '../contexts/QuadrantContext'
 import SegmentedControl from './ui/SegmentedControl'
 import Button from './ui/Button'
 import MonthPicker from './MonthPicker'
+import HeaderSlot from './ui/HeaderSlot'
 
 const isMonth = (v) => /^\d{4}-\d{2}$/.test(v || '')
 
@@ -50,7 +51,7 @@ export default function HeaderControls({ showPeriod = true, bell = null }) {
       {/* Pemilih periode — MonthPicker (lompat langsung ke bulan tersimpan) +
           tombol Riwayat (buka panel lengkap). Hanya di halaman Kuadran/Campaign. */}
       {showPeriod && (
-        <div className="flex flex-col items-end">
+        <>
           <div className="flex items-center gap-1.5">
             <MonthPicker
               enabledMonths={monthOptions}
@@ -70,8 +71,9 @@ export default function HeaderControls({ showPeriod = true, bell = null }) {
             <Button iconOnly icon={History} onClick={() => setShowHistory(true)}
               title="Riwayat Periode" aria-label="Riwayat Periode" className="!h-[50px] !w-11 rounded-xl" />
           </div>
-          {compareText && <span className="mt-1 text-[11px] font-medium text-ink-faint px-1">{compareText}</span>}
-        </div>
+          {/* Baris "Perbandingan vs …" di bawah deret kontrol, seperti Pikat */}
+          <HeaderSlot meta={compareText} />
+        </>
       )}
     </>
   )

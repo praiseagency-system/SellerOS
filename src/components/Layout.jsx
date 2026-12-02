@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react'
+import { useState, useRef, useMemo } from 'react'
 import { createPortal } from 'react-dom'
 import {
   LayoutGrid, Calculator, TrendingUp,
@@ -12,6 +12,7 @@ import ApprovalBell from './gmvmax/ApprovalBell'
 import HistoryPanel from './HistoryPanel'
 import AiAssistant from './AiAssistant'
 import PageHeader from './ui/PageHeader'
+import { HeaderSlotContext } from './ui/headerSlotContext'
 import { useLang } from '../contexts/LanguageContext'
 import { useQuadrant } from '../contexts/QuadrantContext'
 import { useAuth } from '../contexts/AuthContext'
@@ -438,6 +439,11 @@ export default function Layout({
   const cancelFlyClose = () => clearTimeout(flyTimer.current)
   const closeFlyNow = () => { clearTimeout(flyTimer.current); setFly(null) }
   const [mobileOpen, setMobileOpen] = useState(false)
+  // Elemen slot kanan atas header — diisi halaman via <HeaderSlot> (portal):
+  // `actions` sederet kontrol, `meta` baris kecil di bawahnya.
+  const [slotActions, setSlotActions] = useState(null)
+  const [slotMeta, setSlotMeta] = useState(null)
+  const headerSlots = useMemo(() => ({ actions: slotActions, meta: slotMeta }), [slotActions, slotMeta])
   // Kunci tanpa nilai = belum disentuh user → NavGroup memakai default "buka
   // bila berisi halaman aktif". Setelah diklik, pilihan user yang berlaku.
   const [openSections, setOpenSections] = useState({})
@@ -522,22 +528,27 @@ export default function Layout({
             container di SHELL — 1440px saat sidebar lebar, FULL saat sidebar
             ciut. Halaman tak lagi memasang max-w sendiri (kecuali form). */}
         <main className="flex-1 overflow-auto">
+          <HeaderSlotContext.Provider value={headerSlots}>
           <div className={`mx-auto w-full transition-[max-width] duration-200 ${sidebarOpen ? 'max-w-[1440px]' : 'max-w-none'}`}>
             <div className="px-4 sm:px-6 pt-5 sm:pt-6">
               <PageHeader
                 eyebrow={eyebrow}
                 title={pageTitle}
                 subtitle={pageSubtitle}
-                actions={
+                actions={<>
                   <HeaderControls
                     bell={<span className="hidden lg:flex"><ApprovalBell /></span>}
                     showPeriod={usesQuadrantPeriod(currentPage)}
                   />
-                }
+                  {/* display:contents → isi portal ikut baris flex kontrol */}
+                  <div ref={setSlotActions} className="contents" />
+                </>}
+                meta={<span ref={setSlotMeta} className="inline-flex items-center gap-2 flex-wrap justify-end empty:hidden" />}
               />
             </div>
             {children}
           </div>
+          </HeaderSlotContext.Provider>
         </main>
       </div>
 
