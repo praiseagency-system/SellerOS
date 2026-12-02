@@ -26,7 +26,7 @@ import {
   iklanTodos, campaignTodos, produkTodos, applyStates, sortTodos, actionLogEntry, entityOf,
 } from '../../utils/nextTodo'
 import { pickDaily, snapshotOf, jendelaBuka, wibNow } from '../../utils/nextTodoDaily'
-import { nilaiCek, cekJenis, jendelaCek, catatanCek, hariWib } from '../../utils/nextTodoCheck'
+import { nilaiCek, cekJenis, jendelaCek, catatanCek, hariWib, logPerluDicek } from '../../utils/nextTodoCheck'
 
 const monthEnd = (ym) => { const [y, m] = ym.split('-').map(Number); return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10) }
 
@@ -182,8 +182,8 @@ export function useTodoEngine({ buildDaily = false } = {}) {
       let pending
       try { pending = await loadPendingChecks(now) } catch { return }   // 0071 belum dijalankan
       let reopened = false
-      for (const lg of pending) {
-        if (!cekJenis(lg.todo_key)) continue
+      // Sama dengan Rekap: hanya hasil "dikerjakan"/"diteruskan" yang dibuktikan.
+      for (const lg of logPerluDicek(pending)) {
         const base = { todoKey: lg.todo_key, selesai: lg.created_at, now, dataSampai: sampaiOf(lg.todo_key) }
         let r
         if (cekJenis(lg.todo_key) === 'naik') {

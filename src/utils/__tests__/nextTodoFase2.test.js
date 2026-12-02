@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { produkTodos, entityOf, BATAL_MIN_PESANAN } from '../nextTodo'
 import { productCancelRates } from '../storeAnalytics'
-import { nilaiCek, cekJenis, perluDicek, jendelaCek, catatanCek, hariWib, CEK_HARI, BATAS_HARI } from '../nextTodoCheck'
+import { nilaiCek, cekJenis, perluDicek, logPerluDicek, jendelaCek, catatanCek, hariWib, CEK_HARI, BATAS_HARI } from '../nextTodoCheck'
 import { pickDaily, sisaTugas, popupDue, snapshotOf, isUrgent, jendelaBuka, wibNow, MAX_HARIAN, MAX_PELUANG } from '../nextTodoDaily'
 import { rekapPic, riwayatRekap } from '../nextTodoRekap'
 
@@ -102,6 +102,15 @@ describe('cek 7 hari', () => {
     expect(cekJenis('campaign:keputusan:k1:x')).toBeNull()
     expect(perluDicek('campaign:daftar:k1:-', 'dikerjakan')).toBe(true)
     expect(perluDicek('campaign:daftar:k1:-', 'tidak_perlu')).toBe(false)
+  })
+  it('log "Tidak perlu tindakan" & jenis tak dicek tidak ikut dicek', () => {
+    const logs = [
+      { id: 1, todo_key: 'iklan:boost:v1:x', detail: 'tidak_perlu' },
+      { id: 2, todo_key: 'iklan:boost:v2:x', detail: 'dikerjakan' },
+      { id: 3, todo_key: 'campaign:keputusan:k1:x', detail: 'dikerjakan' },
+      { id: 4, todo_key: 'campaign:daftar:k2:-', detail: 'diteruskan' },
+    ]
+    expect(logPerluDicek(logs).map(l => l.id)).toEqual([2, 4])
   })
   it(`belum waktunya (≤${CEK_HARI} hari) → menunggu`, () => {
     expect(nilaiCek({ todoKey: 'campaign:daftar:k1:-', selesai: SELESAI, now: at(8), dataSampai: '2026-11-08', masih: false })).toBeNull()

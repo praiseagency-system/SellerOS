@@ -33,6 +33,8 @@ const HASIL_DICEK = new Set(['dikerjakan', 'diteruskan'])
 const jenisKey = (todoKey) => String(todoKey).split(':').slice(0, 2).join(':')
 export const cekJenis = (todoKey) => JENIS[jenisKey(todoKey)] ?? null
 export const perluDicek = (todoKey, outcome) => cekJenis(todoKey) !== null && HASIL_DICEK.has(outcome)
+/** Log Selesai yang memang perlu dicek — "Tidak perlu tindakan" sudah final. */
+export const logPerluDicek = (logs = []) => logs.filter(l => perluDicek(l.todo_key, l.detail))
 
 /** Hari WIB (YYYY-MM-DD) dari waktu apa pun. */
 export const hariWib = (t) => new Date(new Date(t).getTime() + WIB).toISOString().slice(0, 10)
