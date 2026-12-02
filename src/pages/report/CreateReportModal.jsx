@@ -10,8 +10,9 @@ import {
   REPORT_TYPES, DEFAULT_SHOW, monthLabel, monthRange, rangeLabel, addDays, daysBetween, prevMonth,
 } from '../../utils/reportSnapshot'
 import {
-  listStoreMonths, adsDateBounds, gatherStoreMonthly, gatherAds, createReport, friendlyReportError,
+  listStoreMonths, adsDateBounds, gatherStoreMonthly, gatherAds, createReport, updateReport, friendlyReportError,
 } from '../../data/reports'
+import { buildDrafts } from '../../utils/reportDrafts'
 
 const MAX_ADS_DAYS = 92
 const field = 'w-full h-9 px-3 rounded-lg border border-line/10 bg-surface text-sm text-ink focus:outline-none focus:ring-2 focus:ring-accent/40'
@@ -92,6 +93,10 @@ export default function CreateReportModal({ brandName, onClose, onCreated }) {
         type, name: (shownName || autoName).trim(), start: period.start, end: period.end, label: period.label,
         snapshot, show: DEFAULT_SHOW, byName: profile?.name || '',
       })
+      // Draft teks otomatis (aturan, tanpa AI) — seperti Pikat. Gagal di sini
+      // tak membatalkan report: tim tetap bisa mengisi/mengulang dari panel.
+      setStep('Menyiapkan draft teks…')
+      await updateReport(id, { texts: { ...buildDrafts(snapshot), notes: '' } }).catch(() => {})
       onCreated(id)
     } catch (e) {
       setErr(friendlyReportError(e))
