@@ -1,0 +1,5 @@
+# Berkas tes di api/ bukan endpoint, tapi Vercel menghitung setiap .js di api/
+# sebagai Serverless Function — paket Hobby membatasi 12 fungsi per deploy.
+# Sebelum ini api/ berisi 10 endpoint + 2 tes = tepat 12; endpoint ke-11
+# (api/report/narrative.js) membuat deploy gagal. Tes tetap dijalankan vitest/CI.
+api/**/*.test.js
