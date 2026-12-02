@@ -6,6 +6,12 @@
 > Screenshot dari browser pane tersimpan di resolusi 800×500 — cukup untuk
 > membandingkan tata letak, bukan untuk cek detail piksel.
 
+> **Screenshot tidak ada di git.** Repo ini publik, sedangkan screenshot
+> `before/`, `after/`, `reference/` dan `compare.html` memuat data bisnis
+> nyata (angka GMV, nama kreator/produk, email akun) — jadi hanya disimpan di
+> laptop pengembang dan diabaikan lewat `.gitignore`. Tautan gambar di dokumen
+> ini berfungsi bila folder itu ada secara lokal.
+
 Tujuan: SellerOS terlihat satu keluarga dengan **Pikat** (web Affiliate OS,
 repo `praise-affiliate-os`). **Logika, data, dan routing tidak diubah** — hanya
 kulit dan struktur tampilan.
@@ -426,7 +432,7 @@ Konteks: produksi = Vercel dari `main`; perubahan masuk lewat Pull Request
 pengecekan bertahap di preview sebelum merge:
 
 1. Push `redesign/pikat-look` → buka PR ke `main` (deskripsi: ringkasan tahap +
-   tautan `compare.html` + temuan terbuka).
+   temuan terbuka; `compare.html` & screenshot TIDAK dilampirkan — repo publik).
 2. Tunggu CI hijau. Buka **preview deployment** Vercel untuk PR itu.
 3. Uji asap di preview (akun nyata, workspace dengan data):
    - Login (belum pernah dicek visual) → Overview → tiap menu sidebar sekali.
