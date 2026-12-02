@@ -8,6 +8,7 @@
 // Pengumpul data (gatherStore/gatherAds) memuat sumber yang sudah ada lalu
 // menyerahkannya ke penyusun murni di utils/reportSnapshot.js.
 import { supabase } from '../lib/supabase'
+import { postJson } from '../lib/apiClient'
 import { getCurrentWorkspaceId } from '../utils/workspace'
 import { loadStore } from './storeDataset'
 import { listImports, loadCreatives } from './gmvmaxImports'
@@ -16,9 +17,12 @@ import { listActionLog } from './gmvmaxActionLog'
 import { loadVideoMeta } from './gmvmaxVideoMeta'
 import { listProducts } from './calcProducts'
 import { loadTodoLog } from './nextTodo'
+import { listCampaigns } from './campaigns'
 import {
-  buildStoreMonthlySnapshot, buildAdsSnapshot, monthRange, prevMonth, prevRange, addDays,
+  buildStoreMonthlySnapshot, buildStoreCustomSnapshot, buildAdsSnapshot, buildCampaignSnapshot,
+  monthRange, prevMonth, prevRange, addDays,
 } from '../utils/reportSnapshot'
+import { campaignPeriods, periodSpan } from '../utils/campaignPeriods'
 
 const wsOrThrow = () => {
   const wsId = getCurrentWorkspaceId()
@@ -35,6 +39,8 @@ export function friendlyReportError(e) {
   if (/report is final/.test(msg)) return 'Report sudah dikunci — buka kunci dulu untuk mengubah teks.'
   if (/report must be final/.test(msg)) return 'Kunci report dulu sebelum membuat link baca-saja.'
   if (/snapshot too large/.test(msg)) return 'Data report terlalu besar untuk disimpan. Persempit periodenya.'
+  if (/ai_unconfigured|AI belum dikonfigurasi/.test(msg)) return 'AI belum dikonfigurasi di server (ANTHROPIC_*). Isi teks manual dulu.'
+  if (/balasan non-JSON \((404|405)\)/.test(msg)) return 'Endpoint AI tidak tersedia di server ini (dev lokal tanpa fungsi api/). Coba di deploy Vercel.'
   if (/57014|statement timeout|canceling statement/i.test(msg)) return 'Database sedang sibuk (timeout). Tunggu sebentar lalu coba lagi.'
   return msg || 'Gagal. Coba lagi.'
 }
@@ -84,6 +90,13 @@ export async function unshareReport(id) {
 export async function deleteReport(id) {
   const { error } = await supabase.rpc('report_delete', { p_id: id })
   if (error) throw error
+}
+
+// Narasi AI (fase 2): server membaca snapshot report ini sendiri (RLS) lalu
+// mengembalikan { summary, insights, plan } — TIDAK disimpan; tim meninjau dulu.
+export async function generateNarrative(id) {
+  const { texts } = await postJson('/api/report/narrative', { workspace_id: wsOrThrow(), report_id: id })
+  return texts
 }
 
 // Halaman publik (anon): hanya isi report final yang tokennya cocok.
@@ -183,5 +196,60 @@ export async function gatherAds({ start, end, brandName, onStep = () => {} }) {
   return buildAdsSnapshot({
     brandName, builtAt: new Date().toISOString(), start, end,
     rows, prevRows, calcProducts, productNames: productNameMap(calcProducts), thresholds, actionLog, todoLogs,
+  })
+}
+
+/** Toko periode bebas [start, end] — dibanding rentang sama panjang sebelumnya. */
+export async function gatherStoreCustom({ start, end, brandName, quadrantView = null, onStep = () => {} }) {
+  const pr = prevRange(start, end)
+  onStep('Memuat data Performa Toko… (bisa 20–80 detik)')
+  const [store, imports, calcProducts, thresholds, actionLog, todoLogs] = await Promise.all([
+    loadStore(),
+    soft(listImports(), []),
+    soft(listProducts(), []),
+    soft(getThresholds(), null),
+    soft(listActionLog({ limit: 2000 }), []),
+    soft(loadTodoLog(`${addDays(start, -1)}T00:00:00Z`), []),
+  ])
+  onStep('Memuat data GMV Max periode ini…')
+  const adsRows = await soft(adsRowsFor(imports, start, end), [])
+  const adsDays = imports
+    .filter(i => i.snapshot_date && i.snapshot_date >= pr.start && i.snapshot_date <= end)
+    .map(i => ({ date: i.snapshot_date, cost: +(i.totals?.cost || 0), revenue: +(i.totals?.revenue || 0), orders: +(i.totals?.orders || 0) }))
+  onStep('Menyusun report…')
+  return buildStoreCustomSnapshot({
+    brandName, builtAt: new Date().toISOString(), start, end,
+    lines: store.lines || [], calcProducts, adsDays, adsRows, thresholds, actionLog,
+    quadrant: quadrantView, todoLogs,
+  })
+}
+
+// Campaign yang bisa dilaporkan: punya periode bertanggal lengkap & varian.
+export async function listReportableCampaigns() {
+  const list = await listCampaigns()
+  return list
+    .map(c => ({ c, span: periodSpan(campaignPeriods(c).filter(p => p.start && p.end)) }))
+    .filter(x => x.span.start && x.span.end && (x.c.items || []).length)
+    .sort((a, b) => b.span.start.localeCompare(a.span.start))
+}
+
+/** Report Campaign — hasil aktual SKU campaign di periode efektifnya. */
+export async function gatherCampaign({ campaign, brandName, onStep = () => {} }) {
+  const span = periodSpan(campaignPeriods(campaign).filter(p => p.start && p.end))
+  onStep('Memuat data Performa Toko… (bisa 20–80 detik)')
+  const [store, imports, calcProducts, thresholds, actionLog, todoLogs] = await Promise.all([
+    loadStore(),
+    soft(listImports(), []),
+    listProducts(),
+    soft(getThresholds(), null),
+    soft(listActionLog({ limit: 2000 }), []),
+    soft(loadTodoLog(`${addDays(span.start, -1)}T00:00:00Z`), []),
+  ])
+  onStep('Memuat data GMV Max rentang campaign…')
+  const adsRows = await soft(adsRowsFor(imports, span.start, span.end), [])
+  onStep('Menyusun report…')
+  return buildCampaignSnapshot({
+    brandName, builtAt: new Date().toISOString(), campaign,
+    lines: store.lines || [], calcProducts, adsRows, thresholds, actionLog, todoLogs,
   })
 }

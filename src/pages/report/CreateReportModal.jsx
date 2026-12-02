@@ -1,6 +1,6 @@
 // Buat report: pilih jenis & periode → angka dihitung SEKALI → draft tersimpan.
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Store, Zap, AlertTriangle } from 'lucide-react'
+import { Store, Zap, AlertTriangle, CalendarRange, Megaphone } from 'lucide-react'
 import Modal from '../../components/Modal'
 import { Button, SegmentedControl } from '../../components/ui'
 import { useQuadrant, PLATFORM_DEFAULTS } from '../../contexts/QuadrantContext'
@@ -10,10 +10,15 @@ import {
   REPORT_TYPES, DEFAULT_SHOW, monthLabel, monthRange, rangeLabel, addDays, daysBetween, prevMonth,
 } from '../../utils/reportSnapshot'
 import {
-  listStoreMonths, adsDateBounds, gatherStoreMonthly, gatherAds, createReport, friendlyReportError,
+  listStoreMonths, adsDateBounds, gatherStoreMonthly, gatherStoreCustom, gatherAds, gatherCampaign,
+  listReportableCampaigns, createReport, updateReport, friendlyReportError,
 } from '../../data/reports'
+import { periodsSummary } from '../../utils/campaignPeriods'
+import { buildDrafts } from '../../utils/reportDrafts'
 
-const MAX_ADS_DAYS = 92
+// Stopwatch progres (dipakai di event handler, bukan saat render).
+const nowMs = () => Date.now()
+const MAX_DAYS = 92 // rentang bebas (iklan & toko): maks. ±3 bulan
 const field = 'w-full h-9 px-3 rounded-lg border border-line/10 bg-surface text-sm text-ink focus:outline-none focus:ring-2 focus:ring-accent/40'
 
 function adsPresets(b) {
@@ -37,6 +42,9 @@ export default function CreateReportModal({ brandName, onClose, onCreated }) {
   const [bounds, setBounds] = useState(undefined)
   const [month, setMonth] = useState('')
   const [range, setRange] = useState({ start: '', end: '' })
+  const [storeRange, setStoreRange] = useState({ start: '', end: '' })
+  const [campaigns, setCampaigns] = useState(null)
+  const [campaignId, setCampaignId] = useState('')
   const [name, setName] = useState('')
   const [nameTouched, setNameTouched] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -52,7 +60,15 @@ export default function CreateReportModal({ brandName, onClose, onCreated }) {
       const now = new Date()
       const curYm = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
       setMonth(ms.find(m => m < curYm) || ms[0] || '')
+      // Periode bebas toko: bawaan 30 hari terakhir dari data yang ada.
+      if (ms.length) { const max = monthRange(ms[0]).end; setStoreRange({ start: addDays(max, -29), end: max }) }
     }).catch(() => setMonths([]))
+    listReportableCampaigns().then(list => {
+      setCampaigns(list)
+      // Bawaan: campaign terbaru yang sudah selesai (hasilnya lengkap), lalu yang terbaru.
+      const today = new Date().toISOString().slice(0, 10)
+      setCampaignId((list.find(x => x.span.end < today) || list[0])?.c.id || '')
+    }).catch(() => setCampaigns([]))
     adsDateBounds().then(b => {
       setBounds(b)
       const p = adsPresets(b)[0]
@@ -61,37 +77,51 @@ export default function CreateReportModal({ brandName, onClose, onCreated }) {
     return () => clearInterval(timer.current)
   }, [])
 
-  const period = type === 'store_monthly'
-    ? (month ? { ...monthRange(month), label: monthLabel(month) } : null)
-    : (range.start && range.end && range.end >= range.start ? { ...range, label: rangeLabel(range.start, range.end) } : null)
-  const autoName = period ? `${REPORT_TYPES[type].label} · ${period.label}` : ''
+  const rng = (r) => (r.start && r.end && r.end >= r.start ? { ...r, label: rangeLabel(r.start, r.end) } : null)
+  const camp = (campaigns || []).find(x => x.c.id === campaignId) || null
+  const period = type === 'store_monthly' ? (month ? { ...monthRange(month), label: monthLabel(month) } : null)
+    : type === 'store_custom' ? rng(storeRange)
+      : type === 'campaign' ? (camp ? { ...camp.span, label: rangeLabel(camp.span.start, camp.span.end) } : null)
+        : rng(range)
+  const autoName = !period ? '' : type === 'campaign' ? `Campaign · ${camp.c.name}` : `${REPORT_TYPES[type].label} · ${period.label}`
   const shownName = nameTouched ? name : autoName
-  const span = type === 'ads_gmvmax' && period ? daysBetween(period.start, period.end) + 1 : 0
-  const tooLong = span > MAX_ADS_DAYS
+  const span = (type === 'ads_gmvmax' || type === 'store_custom') && period ? daysBetween(period.start, period.end) + 1 : 0
+  const tooLong = span > MAX_DAYS
+  const storeBounds = months?.length ? { min: `${months[months.length - 1]}-01`, max: monthRange(months[0]).end } : null
 
   const quadrantView = useMemo(() => {
-    if (type !== 'store_monthly' || !month || !sessions?.length) return null
+    if (!sessions?.length) return null
+    // Kuadran per BULAN: rentang bebas memakai bulan-bulan yang disentuhnya.
+    const qr = type === 'store_monthly' && month ? { mode: 'month', month }
+      : type === 'store_custom' && storeRange.start && storeRange.end ? { mode: 'custom', from: storeRange.start.slice(0, 7), to: storeRange.end.slice(0, 7) }
+        : null
+    if (!qr) return null
     try {
       const plats = availablePlatforms?.length ? availablePlatforms : ['shopee', 'tiktok']
-      const v = buildRangeView(sessions, { mode: 'month', month }, plats, PLATFORM_DEFAULTS, { mappings: mappings || [] })
+      const v = buildRangeView(sessions, qr, plats, PLATFORM_DEFAULTS, { mappings: mappings || [] })
       return v.products.length ? v : null
     } catch { return null }
-  }, [type, month, sessions, availablePlatforms, mappings])
+  }, [type, month, storeRange.start, storeRange.end, sessions, availablePlatforms, mappings])
 
   async function create() {
     if (!period || busy || tooLong) return
     setBusy(true); setErr(null); setElapsed(0)
-    const t0 = Date.now()
-    timer.current = setInterval(() => setElapsed(Math.round((Date.now() - t0) / 1000)), 1000)
+    const t0 = nowMs()
+    timer.current = setInterval(() => setElapsed(Math.round((nowMs() - t0) / 1000)), 1000)
     try {
-      const snapshot = type === 'store_monthly'
-        ? await gatherStoreMonthly({ month, brandName, quadrantView, onStep: setStep })
-        : await gatherAds({ start: period.start, end: period.end, brandName, onStep: setStep })
+      const snapshot = type === 'store_monthly' ? await gatherStoreMonthly({ month, brandName, quadrantView, onStep: setStep })
+        : type === 'store_custom' ? await gatherStoreCustom({ start: period.start, end: period.end, brandName, quadrantView, onStep: setStep })
+          : type === 'campaign' ? await gatherCampaign({ campaign: camp.c, brandName, onStep: setStep })
+            : await gatherAds({ start: period.start, end: period.end, brandName, onStep: setStep })
       setStep('Menyimpan draft…')
       const id = await createReport({
         type, name: (shownName || autoName).trim(), start: period.start, end: period.end, label: period.label,
         snapshot, show: DEFAULT_SHOW, byName: profile?.name || '',
       })
+      // Draft teks otomatis (aturan, tanpa AI) — seperti Pikat. Gagal di sini
+      // tak membatalkan report: tim tetap bisa mengisi/mengulang dari panel.
+      setStep('Menyiapkan draft teks…')
+      await updateReport(id, { texts: { ...buildDrafts(snapshot), notes: '' } }).catch(() => {})
       onCreated(id)
     } catch (e) {
       setErr(friendlyReportError(e))
@@ -107,11 +137,42 @@ export default function CreateReportModal({ brandName, onClose, onCreated }) {
         <div>
           <p className="text-xs font-semibold text-ink-muted mb-1.5">Jenis report</p>
           <SegmentedControl ariaLabel="Jenis report" value={type} onChange={(v) => { setType(v); setErr(null) }}
-            options={[{ value: 'store_monthly', label: 'Bulanan Toko', icon: Store }, { value: 'ads_gmvmax', label: 'Iklan GMV Max', icon: Zap }]} />
+            options={[
+              { value: 'store_monthly', label: 'Bulanan Toko', icon: Store },
+              { value: 'store_custom', label: 'Toko · bebas', icon: CalendarRange, title: 'Toko periode bebas' },
+              { value: 'ads_gmvmax', label: 'Iklan GMV Max', icon: Zap },
+              { value: 'campaign', label: 'Campaign', icon: Megaphone },
+            ]} />
           <p className="text-xs text-ink-faint mt-1.5">{REPORT_TYPES[type].helper}</p>
         </div>
 
-        {type === 'store_monthly' ? (
+        {type === 'store_custom' ? (
+          <div>
+            <p className="text-xs font-semibold text-ink-muted mb-1.5">Rentang tanggal</p>
+            {months === null ? <p className="text-xs text-ink-faint">Memuat batas data toko…</p>
+              : !storeBounds ? <p className="text-xs text-amber-500">Belum ada data Performa Toko. Import pesanan dulu di menu Performa Toko.</p>
+                : <>
+                  <div className="grid grid-cols-2 gap-2">
+                    <input type="date" aria-label="Tanggal mulai" className={field} min={storeBounds.min} max={storeBounds.max} value={storeRange.start} onChange={e => setStoreRange(r => ({ ...r, start: e.target.value }))} />
+                    <input type="date" aria-label="Tanggal akhir" className={field} min={storeBounds.min} max={storeBounds.max} value={storeRange.end} onChange={e => setStoreRange(r => ({ ...r, end: e.target.value }))} />
+                  </div>
+                  <p className="text-[11px] text-ink-faint mt-1">Data toko tersedia {rangeLabel(storeBounds.min, storeBounds.max)}. Dibanding rentang sama panjang tepat sebelumnya. Maks. {MAX_DAYS} hari. Kuadran: {quadrantView ? `${quadrantView.products.length} produk` : 'belum di-import untuk bulan ini'}.</p>
+                  {tooLong && <p className="text-[11px] text-amber-500 mt-1">Rentang {span} hari terlalu panjang — persempit ke maks. {MAX_DAYS} hari.</p>}
+                </>}
+          </div>
+        ) : type === 'campaign' ? (
+          <div>
+            <label className="text-xs font-semibold text-ink-muted mb-1.5 block" htmlFor="rep-camp">Campaign</label>
+            {campaigns === null ? <p className="text-xs text-ink-faint">Memuat daftar campaign…</p>
+              : campaigns.length === 0 ? <p className="text-xs text-amber-500">Belum ada campaign bertanggal dengan produk. Buat di menu Campaign dulu.</p>
+                : (
+                  <select id="rep-camp" className={field} value={campaignId} onChange={e => setCampaignId(e.target.value)}>
+                    {campaigns.map(x => <option key={x.c.id} value={x.c.id}>{x.c.name} · {rangeLabel(x.span.start, x.span.end)}</option>)}
+                  </select>
+                )}
+            {camp && <p className="text-[11px] text-ink-faint mt-1">{periodsSummary(camp.c)} · {(camp.c.items || []).filter(i => !i.excluded).length} varian. Dibanding hari yang sama banyaknya sebelum campaign.</p>}
+          </div>
+        ) : type === 'store_monthly' ? (
           <div>
             <label className="text-xs font-semibold text-ink-muted mb-1.5 block" htmlFor="rep-month">Bulan</label>
             {months === null ? <p className="text-xs text-ink-faint">Memuat daftar bulan…</p>
@@ -141,8 +202,8 @@ export default function CreateReportModal({ brandName, onClose, onCreated }) {
                     <input type="date" aria-label="Tanggal mulai" className={field} min={bounds.min} max={bounds.max} value={range.start} onChange={e => setRange(r => ({ ...r, start: e.target.value }))} />
                     <input type="date" aria-label="Tanggal akhir" className={field} min={bounds.min} max={bounds.max} value={range.end} onChange={e => setRange(r => ({ ...r, end: e.target.value }))} />
                   </div>
-                  <p className="text-[11px] text-ink-faint mt-1">Data tersedia {rangeLabel(bounds.min, bounds.max)}. Dibanding rentang sama panjang tepat sebelumnya. Maks. {MAX_ADS_DAYS} hari.</p>
-                  {tooLong && <p className="text-[11px] text-amber-500 mt-1">Rentang {span} hari terlalu panjang — persempit ke maks. {MAX_ADS_DAYS} hari.</p>}
+                  <p className="text-[11px] text-ink-faint mt-1">Data tersedia {rangeLabel(bounds.min, bounds.max)}. Dibanding rentang sama panjang tepat sebelumnya. Maks. {MAX_DAYS} hari.</p>
+                  {tooLong && <p className="text-[11px] text-amber-500 mt-1">Rentang {span} hari terlalu panjang — persempit ke maks. {MAX_DAYS} hari.</p>}
                 </>}
           </div>
         )}

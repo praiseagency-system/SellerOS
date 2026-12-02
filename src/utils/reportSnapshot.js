@@ -23,11 +23,15 @@ import { productSummary, productVariations } from './product'
 import { rekapPic } from './nextTodoRekap'
 import { hariWib } from './nextTodoCheck'
 import { labelHasil, labelAlasan } from './nextTodo'
+import { monitorCampaign, aggregateLines } from './campaignMonitor'
+import { campaignPeriods, periodSpan, activeDays, periodLabel } from './campaignPeriods'
 
 export const SNAPSHOT_VERSION = 1
 export const REPORT_TYPES = {
   store_monthly: { label: 'Bulanan Toko', helper: 'Performa toko omnichannel (Shopee + TikTok) satu bulan, dibanding bulan sebelumnya.' },
+  store_custom: { label: 'Toko · Periode bebas', helper: 'Performa toko omnichannel untuk rentang tanggal bebas, dibanding rentang sama panjang sebelumnya.' },
   ads_gmvmax: { label: 'Iklan GMV Max', helper: 'Performa iklan GMV Max untuk rentang tanggal bebas, dibanding rentang sama panjang sebelumnya.' },
+  campaign: { label: 'Campaign', helper: 'Hasil aktual satu campaign (SKU yang ikut, di periode efektifnya), dibanding hari yang sama banyaknya sebelum campaign.' },
 }
 // Batas baris tabel lampiran (ukuran snapshot; RPC menolak > 4 MB).
 export const APPENDIX_MAX = 500
@@ -39,6 +43,7 @@ const MONTHS_ID = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli
 const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des']
 const DAY = 86400000
 
+export const localDay = (t) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
 export const monthKeyOf = (t) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` }
 export const monthLabel = (ym) => { const [y, m] = String(ym).split('-'); return MONTHS_ID[+m - 1] ? `${MONTHS_ID[+m - 1]} ${y}` : String(ym) }
 export function prevMonth(ym) {
@@ -251,18 +256,44 @@ const inDays = (rows, a, b) => rows.filter(r => r.snapshotDate && r.snapshotDate
  * @param o.todoLogs     todo_log (Next To-do)
  */
 export function buildStoreMonthlySnapshot(o) {
-  const { brandName = '', builtAt = new Date().toISOString(), month } = o
-  const pm = prevMonth(month)
-  const cur = monthRange(month), prv = monthRange(pm)
+  const pm = prevMonth(o.month)
+  return buildStoreSnapshot({
+    ...o, type: 'store_monthly', weekly: 'month',
+    cur: { ...monthRange(o.month), label: monthLabel(o.month) },
+    prv: { ...monthRange(pm), label: monthLabel(pm) },
+    inCur: (l) => monthKeyOf(l.t) === o.month,
+    inPrev: (l) => monthKeyOf(l.t) === pm,
+  })
+}
+
+/**
+ * Toko periode bebas (fase 2): [o.start, o.end] (YYYY-MM-DD, hari lokal,
+ * inklusif), dibanding rentang sama panjang tepat sebelumnya. Tren = blok 7 hari.
+ * Parameter lain sama dengan buildStoreMonthlySnapshot.
+ */
+export function buildStoreCustomSnapshot(o) {
+  const pr = prevRange(o.start, o.end)
+  const within = (r) => (l) => { const d = localDay(l.t); return d >= r.start && d <= r.end }
+  return buildStoreSnapshot({
+    ...o, type: 'store_custom', weekly: 'buckets',
+    cur: { start: o.start, end: o.end, label: rangeLabel(o.start, o.end) },
+    prv: { ...pr, label: rangeLabel(pr.start, pr.end) },
+    inCur: within({ start: o.start, end: o.end }),
+    inPrev: within(pr),
+  })
+}
+
+function buildStoreSnapshot(o) {
+  const { brandName = '', builtAt = new Date().toISOString(), cur, prv } = o
   const all = o.lines || []
-  const curLines = all.filter(l => monthKeyOf(l.t) === month)
-  const prevLines = all.filter(l => monthKeyOf(l.t) === pm)
+  const curLines = all.filter(o.inCur)
+  const prevLines = all.filter(o.inPrev)
   const hasPrev = prevLines.some(l => l.ok)
   const s = computeStore(curLines)
   const p = hasPrev ? computeStore(prevLines) : null
   const warnings = []
-  if (!curLines.some(l => l.ok)) warnings.push(`Belum ada pesanan sah di Performa Toko untuk ${monthLabel(month)}.`)
-  if (!hasPrev) warnings.push(`Belum ada data Performa Toko ${monthLabel(pm)} — kolom pembanding tidak tersedia.`)
+  if (!curLines.some(l => l.ok)) warnings.push(`Belum ada pesanan sah di Performa Toko untuk ${cur.label}.`)
+  if (!hasPrev) warnings.push(`Belum ada data Performa Toko ${prv.label} — kolom pembanding tidak tersedia.`)
 
   const kpis = [
     { key: 'gmv', label: 'GMV', unit: 'rp', cur: s.overview.gmv, prev: p?.overview.gmv ?? null },
@@ -281,8 +312,8 @@ export function buildStoreMonthlySnapshot(o) {
   const adCur = adsIn(cur), adPrev = adsIn(prv)
   const adCostCur = adCur.length ? sum(adCur, d => d.cost) : null
   const adCostPrev = adPrev.length ? sum(adPrev, d => d.cost) : null
-  const daysInMonth = daysBetween(cur.start, cur.end) + 1
-  if (adCur.length && adCur.length < daysInMonth) warnings.push(`Data GMV Max ${monthLabel(month)} hanya ${adCur.length} dari ${daysInMonth} hari — biaya iklan bisa lebih kecil dari sebenarnya.`)
+  const daysInRange = daysBetween(cur.start, cur.end) + 1
+  if (adCur.length && adCur.length < daysInRange) warnings.push(`Data GMV Max ${cur.label} hanya ${adCur.length} dari ${daysInRange} hari — biaya iklan bisa lebih kecil dari sebenarnya.`)
   if (!idx.size) warnings.push('Produk Kalkulator belum ada / belum berharga — estimasi margin tidak tersedia.')
   else if (mCur && mCur.coverage !== null && mCur.coverage < 0.5) warnings.push(`Estimasi margin hanya mencakup ${Math.round(mCur.coverage * 100)}% GMV (SKU lain belum ada di Kalkulator).`)
   const lab = (m, ad) => (m?.est != null && ad !== null ? m.est - ad : null)
@@ -299,10 +330,21 @@ export function buildStoreMonthlySnapshot(o) {
 
   // ── Tren mingguan & sumber ──
   const wk = (st, w) => st?.weekly.find(x => x.week === w) || null
-  const trend = {
-    title: 'GMV per minggu', unit: 'rp',
-    weeks: [1, 2, 3, 4].map(w => ({ label: w === 4 ? 'Mg 4 (22–akhir)' : `Mg ${w} (${(w - 1) * 7 + 1}–${w * 7})`, cur: wk(s, w)?.gmv ?? (curLines.length ? 0 : null), prev: p ? (wk(p, w)?.gmv ?? 0) : null })),
-  }
+  const sumIn = (lines, a, b) => sum(lines.filter(l => { if (!l.ok) return false; const d = localDay(l.t); return d >= a && d <= b }), l => l.r)
+  const pb = weekBuckets(prv.start, prv.end)
+  const trend = o.weekly === 'month'
+    ? {
+      title: 'GMV per minggu', unit: 'rp',
+      weeks: [1, 2, 3, 4].map(w => ({ label: w === 4 ? 'Mg 4 (22–akhir)' : `Mg ${w} (${(w - 1) * 7 + 1}–${w * 7})`, cur: wk(s, w)?.gmv ?? (curLines.length ? 0 : null), prev: p ? (wk(p, w)?.gmv ?? 0) : null })),
+    }
+    : {
+      title: 'GMV per 7 hari', unit: 'rp',
+      weeks: weekBuckets(cur.start, cur.end).map((w, i) => ({
+        label: `Mg ${i + 1} (${rangeLabel(w.start, w.end).replace(/ \d{4}$/, '')})`,
+        cur: curLines.length ? sumIn(curLines, w.start, w.end) : null,
+        prev: p && pb[i] ? sumIn(prevLines, pb[i].start, pb[i].end) : null,
+      })),
+    }
   const mpPrev = new Map((p?.marketplaces || []).map(m => [m.name, m]))
   const sources = {
     title: 'Sumber penjualan per marketplace',
@@ -334,7 +376,7 @@ export function buildStoreMonthlySnapshot(o) {
     abc: { A: s.products.filter(x => x.abc === 'A').length, B: s.products.filter(x => x.abc === 'B').length, C: s.products.filter(x => x.abc === 'C').length },
     quadrant: quadrantSection(o.quadrant),
   }
-  if (!products.quadrant) warnings.push(`Data Kuadran ${monthLabel(month)} belum di-import — ringkasan kuadran tidak tersedia.`)
+  if (!products.quadrant) warnings.push(`Data Kuadran ${cur.label} belum di-import — ringkasan kuadran tidak tersedia.`)
 
   // ── Iklan (GMV Max bulan yang sama) ──
   const ads = o.adsRows && o.adsRows.length
@@ -343,9 +385,9 @@ export function buildStoreMonthlySnapshot(o) {
 
   const sourcesUsed = [...new Set(curLines.map(l => marketplaceOf(l)))].sort()
   return {
-    version: SNAPSHOT_VERSION, type: 'store_monthly', brandName, builtAt,
-    period: { ...cur, label: monthLabel(month) },
-    prev: { ...prv, label: monthLabel(pm), available: hasPrev },
+    version: SNAPSHOT_VERSION, type: o.type, brandName, builtAt,
+    period: cur,
+    prev: { ...prv, available: hasPrev },
     kpis, pnl, trend, sources, products,
     ads: ads ? { ...ads, appendixVideos: undefined } : null,
     team: teamSection(o.todoLogs, cur.start, cur.end),
@@ -355,11 +397,11 @@ export function buildStoreMonthlySnapshot(o) {
       videos: ads?.appendixVideos ?? null,
     },
     dataSources: [
-      { label: 'Performa Toko', detail: `${curLines.length.toLocaleString('id-ID')} baris pesanan ${monthLabel(month)}${sourcesUsed.length ? ` (${sourcesUsed.join(', ')})` : ''}.` },
-      { label: 'GMV Max', detail: adCur.length ? `${adCur.length} hari snapshot (biaya iklan & bagian Iklan).` : 'Tidak ada snapshot di bulan ini.' },
+      { label: 'Performa Toko', detail: `${curLines.length.toLocaleString('id-ID')} baris pesanan ${cur.label}${sourcesUsed.length ? ` (${sourcesUsed.join(', ')})` : ''}.` },
+      { label: 'GMV Max', detail: adCur.length ? `${adCur.length} hari snapshot (biaya iklan & bagian Iklan).` : 'Tidak ada snapshot di periode ini.' },
       { label: 'Kalkulator', detail: mCur?.coverage != null ? `Margin cocok untuk ${Math.round(mCur.coverage * 100)}% GMV.` : 'Tidak dipakai (tak ada SKU yang cocok).' },
-      { label: 'Kuadran', detail: products.quadrant ? `${products.quadrant.total} produk (${(o.quadrant?.platforms || []).join(', ') || '—'}).` : 'Belum di-import untuk bulan ini.' },
-      { label: 'Next To-do', detail: 'Catatan kerja tim (Selesai/Tunda/Naik) di bulan ini.' },
+      { label: 'Kuadran', detail: products.quadrant ? `${products.quadrant.total} produk (${(o.quadrant?.platforms || []).join(', ') || '—'}).` : 'Belum di-import untuk periode ini.' },
+      { label: 'Next To-do', detail: 'Catatan kerja tim (Selesai/Tunda/Naik) di periode ini.' },
     ],
     warnings,
   }
@@ -491,6 +533,123 @@ export function buildAdsSnapshot(o) {
       { label: 'Kalkulator', detail: mc.coverage != null ? `Margin cocok untuk ${Math.round(mc.coverage * 100)}% omzet iklan.` : 'Tidak dipakai (tak ada produk yang cocok).' },
       { label: 'Log Optimasi', detail: `${ads.actions.count} tindakan tercatat di rentang ini.` },
       { label: 'Next To-do', detail: 'Catatan kerja tim (Selesai/Tunda/Naik) di rentang ini.' },
+    ],
+    warnings,
+  }
+}
+
+// ── Campaign ─────────────────────────────────────────────────────────────────
+/**
+ * Hasil aktual satu campaign — hitungan SAMA dengan halaman Campaign
+ * (utils/campaignMonitor.js): SKU campaign (varian aktif) dicocokkan ke pesanan
+ * Performa Toko di periode efektifnya (hari jeda tak dihitung).
+ * Pembanding = hari yang SAMA BANYAKNYA tepat sebelum periode pertama, SKU yang
+ * sama — "sebelum campaign" — supaya kelihatan dampaknya.
+ *
+ * @param o.campaign      baris campaign (data/campaigns.js)
+ * @param o.lines         SEMUA baris Performa Toko
+ * @param o.calcProducts  produk Kalkulator (harga/HPP varian → margin aktual)
+ * @param o.adsRows       creatives GMV Max di rentang campaign (opsional)
+ */
+export function buildCampaignSnapshot(o) {
+  const { brandName = '', builtAt = new Date().toISOString(), campaign: c } = o
+  const periods = campaignPeriods(c).filter(p => p.start && p.end)
+  if (!periods.length) throw new Error('Campaign belum punya periode bertanggal lengkap.')
+  const span = periodSpan(periods)
+  const days = activeDays(periods) || daysBetween(span.start, span.end) + 1
+  const base = { start: addDays(span.start, -days), end: addDays(span.start, -1) }
+  const productMap = Object.fromEntries((o.calcProducts || []).map(p => [p.id, p]))
+  const lines = o.lines || []
+  const mon = monitorCampaign(c, lines, productMap)
+  const inBase = (l) => { const d = localDay(l.t); return d >= base.start && d <= base.end }
+  const baseAll = lines.filter(inBase)
+  const hasPrev = baseAll.some(l => l.ok)
+  const b = hasPrev ? aggregateLines(c, baseAll.filter(l => l.ok), productMap) : null
+  const label = periods.length === 1 ? rangeLabel(span.start, span.end) : `${rangeLabel(span.start, span.end)} · ${periods.length} periode`
+  // Data toko benar-benar mencakup periode campaign? Tanpa satu baris pun di
+  // rentangnya, "0" itu bohong — hasilnya DATA TIDAK TERSEDIA (null).
+  const covered = mon.hasStore && lines.some(l => { const d = localDay(l.t); return d >= span.start && d <= span.end })
+  const warnings = []
+  if (!mon.hasStore) warnings.push('Belum ada data Performa Toko — hasil aktual campaign tidak tersedia.')
+  else if (!covered) warnings.push(`Data Performa Toko belum mencakup ${label} — import pesanan periode itu dulu untuk melihat hasil aktual.`)
+  else if (!mon.items.some(i => i.sold)) warnings.push('Tidak ada pesanan SKU campaign di periode campaign (cek SKU di Kalkulator & data Performa Toko).')
+  if (!hasPrev) warnings.push(`Tidak ada data Performa Toko ${rangeLabel(base.start, base.end)} — pembanding sebelum campaign tidak tersedia.`)
+  const hasProfit = (a) => a && a.items.some(i => i.estProfit != null)
+  const marginPct = (a) => (hasProfit(a) && a.totalGmv > 0 ? (a.totalProfit / a.totalGmv) * 100 : null)
+  const count = mon.items.length
+
+  const kpis = [
+    { key: 'gmv', label: 'GMV SKU campaign', unit: 'rp', cur: covered ? mon.totalGmv : null, prev: b ? b.totalGmv : null },
+    { key: 'orders', label: 'Pesanan', unit: 'num', cur: covered ? mon.campaignOrders : null, prev: b ? b.campaignOrders : null },
+    { key: 'units', label: 'Unit terjual', unit: 'num', cur: covered ? mon.totalUnits : null, prev: b ? b.totalUnits : null },
+    { key: 'profit', label: 'Estimasi laba kotor', unit: 'rp', cur: hasProfit(mon) ? mon.totalProfit : null, prev: hasProfit(b) ? b.totalProfit : null },
+    { key: 'margin', label: 'Margin aktual', unit: 'pct', cur: marginPct(mon), prev: marginPct(b) },
+    { key: 'sold', label: `SKU terjual (dari ${count})`, unit: 'num', cur: covered ? mon.soldSku : null, prev: b ? b.soldSku : null },
+  ]
+  const pnl = {
+    rows: [
+      { key: 'gmv', label: 'GMV SKU campaign', kind: 'line', cur: kpis[0].cur, prev: kpis[0].prev },
+      { key: 'margin', label: 'Estimasi laba kotor (sebelum iklan)', kind: 'total', cur: kpis[3].cur, prev: kpis[3].prev },
+    ],
+    marginCoverage: mon.totalGmv > 0 ? sum(mon.items.filter(i => i.estProfit != null), i => i.gmv) / mon.totalGmv : null,
+    note: 'Laba = (harga jual aktual − potongan marketplace − HPP) per unit dari Kalkulator × unit terjual. Biaya iklan tidak dialokasikan per campaign.',
+  }
+
+  // Tren: blok 7 hari sepanjang rentang campaign (hari jeda = 0), pembanding sebelum campaign.
+  const okLines = lines.filter(l => l.ok)
+  const gmvIn = (a, z, ls) => aggregateLines(c, ls.filter(l => { const d = localDay(l.t); return d >= a && d <= z }), productMap).totalGmv
+  const curWin = okLines.filter(l => { const d = localDay(l.t); return d >= span.start && d <= span.end })
+  const inPeriods = (d) => periods.some(p => d >= p.start && d <= p.end)
+  const curEff = curWin.filter(l => inPeriods(localDay(l.t)))
+  const bb = weekBuckets(base.start, base.end)
+  const trend = {
+    title: 'GMV SKU campaign per 7 hari', unit: 'rp',
+    weeks: weekBuckets(span.start, span.end).map((w, i) => ({
+      label: `Mg ${i + 1} (${rangeLabel(w.start, w.end).replace(/ \d{4}$/, '')})`,
+      cur: covered ? gmvIn(w.start, w.end, curEff) : null,
+      prev: hasPrev && bb[i] ? gmvIn(bb[i].start, bb[i].end, baseAll.filter(l => l.ok)) : null,
+    })),
+  }
+  const perPeriod = periods.length > 1 ? mon.perPeriod : [{ ...periods[0], label: periodLabel(periods[0], 0), totalGmv: mon.totalGmv, ordersInWindow: mon.campaignOrders }]
+  const totalP = sum(perPeriod, x => x.totalGmv)
+  const sources = {
+    title: 'Hasil per periode campaign',
+    rows: perPeriod.map(x => ({ label: `${x.label} · ${rangeLabel(x.start, x.end)}`, cur: x.totalGmv, prev: null, orders: periods.length > 1 ? x.ordersInWindow : mon.campaignOrders, share: totalP > 0 ? x.totalGmv / totalP : 0 })),
+  }
+
+  const keyOf = (it) => `${it.productId}|${it.varIdx}`
+  const baseByKey = new Map((b?.items || []).map(it => [keyOf(it), it]))
+  const prodRow = (it) => ({
+    name: trimText(it.name || it.sku || 'Varian', 160),
+    gmv: it.gmv, prevGmv: b ? (baseByKey.get(keyOf(it))?.gmv ?? 0) : null,
+    units: it.units, orders: null, share: mon.totalGmv > 0 ? it.gmv / mon.totalGmv : 0,
+    price: num(it.actualPrice), campaignPrice: +it.price > 0 ? +it.price : null, margin: num(it.actMargin),
+  })
+  const rows = [...mon.items].sort((x, y) => y.gmv - x.gmv)
+  const products = { count, top: rows.slice(0, TOP_N).map(prodRow), quadrant: null }
+
+  const ads = o.adsRows && o.adsRows.length
+    ? { ...adsSection({ rows: o.adsRows, thresholds: o.thresholds, actionLog: o.actionLog, start: span.start, end: span.end }), totals: adsTotals(o.adsRows) }
+    : null
+  return {
+    version: SNAPSHOT_VERSION, type: 'campaign', brandName, builtAt,
+    period: { start: span.start, end: span.end, label },
+    prev: { ...base, label: `${rangeLabel(base.start, base.end)} (sebelum campaign)`, available: hasPrev },
+    campaign: {
+      name: trimText(c.name, 160), platform: c.platform || '', parent: trimText(c.parentCampaign || '', 120),
+      periods: periods.map((p, i) => ({ label: periodLabel(p, i), start: p.start, end: p.end })),
+      activeDays: days, items: count, excluded: (c.items || []).length - count,
+      skipped: Array.isArray(c.skipped) ? c.skipped.length : 0,
+    },
+    kpis, pnl, trend, sources, products,
+    ads: ads ? { ...ads, appendixVideos: undefined } : null,
+    team: teamSection(o.todoLogs, span.start, span.end),
+    appendix: { products: rows.slice(0, APPENDIX_MAX).map(prodRow), productsTotal: rows.length, videos: ads?.appendixVideos ?? null },
+    dataSources: [
+      { label: 'Campaign', detail: `${count} varian aktif · ${periods.length} periode · ${days} hari aktif.` },
+      { label: 'Performa Toko', detail: `${curEff.length.toLocaleString('id-ID')} baris pesanan sah di periode campaign; dicocokkan per SKU (TikTok SKU ID lalu Seller SKU).` },
+      { label: 'Kalkulator', detail: 'Harga & HPP varian untuk margin aktual.' },
+      { label: 'GMV Max', detail: ads ? 'Snapshot di rentang campaign (seluruh iklan toko, bukan khusus campaign).' : 'Tidak ada snapshot di rentang campaign.' },
     ],
     warnings,
   }

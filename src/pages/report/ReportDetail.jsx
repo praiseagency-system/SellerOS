@@ -2,16 +2,17 @@
 // dokumen A4 di kanan. Teks tim bisa diubah selagi draft; report yang dikunci
 // baru bisa dibagikan lewat link (pola Pikat: GENERATED = terkunci).
 import { useEffect, useState } from 'react'
-import { ArrowLeft, Printer, Lock, Unlock, Save, Link2, Copy, Trash2, Check, AlertTriangle, Ban } from 'lucide-react'
+import { ArrowLeft, Printer, Lock, Unlock, Save, Link2, Copy, Trash2, Check, AlertTriangle, Ban, Sparkles, Presentation, Wand2 } from 'lucide-react'
 import { Button, Badge, HeaderSlot, Skeleton } from '../../components/ui'
 import ReportDocument from '../../components/report/ReportDocument'
 import {
-  getReport, updateReport, setReportStatus, shareReport, unshareReport, deleteReport,
+  getReport, updateReport, setReportStatus, shareReport, unshareReport, deleteReport, generateNarrative,
   friendlyReportError, publicReportUrl,
 } from '../../data/reports'
 import { loadMyAccess } from '../../data/nextTodo'
 import { DOC_PAGES, REPORT_TYPES, cleanShow, cleanTexts } from '../../utils/reportSnapshot'
 import { StatusBadge } from './ReportList'
+import { buildDrafts } from '../../utils/reportDrafts'
 
 const sameTexts = (a, b) => JSON.stringify(cleanTexts(a)) === JSON.stringify(cleanTexts(b))
 
@@ -22,14 +23,22 @@ export default function ReportDetail({ id, onBack }) {
   const [err, setErr] = useState(null)
   const [busy, setBusy] = useState('')
   const [copied, setCopied] = useState(false)
+  const [aiNote, setAiNote] = useState('')
 
-  const apply = (r) => {
+  const apply = (r, { prefill = false } = {}) => {
     if (!r) { setErr('Report tidak ditemukan (mungkin sudah dihapus).'); return }
-    setRep(r); setTexts(cleanTexts(r.texts))
+    setRep(r)
+    const t = cleanTexts(r.texts)
+    // Report draft yang teksnya masih kosong (mis. dibuat sebelum ada draft
+    // otomatis): isi editor dengan draft sistem — belum tersimpan sampai Simpan.
+    if (prefill && r.status === 'draft' && !(t.summary || t.insights || t.plan).trim()) {
+      setTexts({ ...t, ...buildDrafts(r.snapshot) })
+      setAiNote('Draft otomatis dari sistem dimasukkan — tinjau, sunting bila perlu, lalu Simpan teks.')
+    } else setTexts(t)
   }
   useEffect(() => {
     let alive = true
-    getReport(id).then(r => { if (alive) apply(r) }).catch(e => { if (alive) setErr(friendlyReportError(e)) })
+    getReport(id).then(r => { if (alive) apply(r, { prefill: true }) }).catch(e => { if (alive) setErr(friendlyReportError(e)) })
     loadMyAccess().then(a => { if (alive) setAccess(a) }).catch(() => {})
     return () => { alive = false }
   }, [id])
@@ -63,6 +72,26 @@ export default function ReportDetail({ id, onBack }) {
     await setReportStatus(id, 'final')
   })
   const unlock = () => run('unlock', () => setReportStatus(id, 'draft'))
+  // Draft aturan (tanpa AI) — ditulis ulang dari snapshot, Catatan tak disentuh.
+  const fillRules = () => {
+    const cur = cleanTexts(texts)
+    if ((cur.summary || cur.insights || cur.plan).trim() &&
+      !window.confirm('Ganti Ringkasan, Hal penting, dan Rencana dengan draft otomatis dari sistem? Catatan tidak disentuh.')) return
+    setTexts({ ...cur, ...buildDrafts(rep.snapshot) })
+    setAiNote('Draft otomatis dimasukkan — tinjau, sunting bila perlu, lalu Simpan teks.')
+  }
+  // Narasi AI: hasil masuk ke editor (belum tersimpan) — tim meninjau lalu Simpan.
+  const fillAi = async () => {
+    const cur = cleanTexts(texts)
+    if ((cur.summary || cur.insights || cur.plan).trim() &&
+      !window.confirm('Ganti Ringkasan, Hal penting, dan Rencana dengan draft dari AI? Catatan tidak disentuh.')) return
+    setBusy('ai'); setErr(null); setAiNote('')
+    try {
+      const t = await generateNarrative(id)
+      setTexts({ ...cur, summary: t.summary || cur.summary, insights: t.insights || cur.insights, plan: t.plan || cur.plan })
+      setAiNote('Draft AI dimasukkan — periksa angka & nama, sunting bila perlu, lalu Simpan teks.')
+    } catch (e) { setErr(friendlyReportError(e)) } finally { setBusy('') }
+  }
   const share = () => run('share', () => shareReport(id))
   const unshare = () => {
     if (!window.confirm('Cabut link baca-saja? Brand yang memegang link lama tidak bisa membukanya lagi.')) return
@@ -73,6 +102,15 @@ export default function ReportDetail({ id, onBack }) {
     setBusy('delete')
     try { await deleteReport(id); onBack() } catch (e) { setErr(friendlyReportError(e)); setBusy('') }
   }
+  // PPT disusun di browser dari snapshot + teks yang sedang tampil (pptxgenjs
+  // dimuat saat diklik saja — ±400 KB, tak membebani halaman lain).
+  const downloadPpt = async () => {
+    setBusy('ppt'); setErr(null)
+    try {
+      const [{ default: Pptx }, { buildReportDeck, deckFileName }] = await Promise.all([import('pptxgenjs'), import('../../utils/reportPpt')])
+      await buildReportDeck(Pptx, rep, texts).writeFile({ fileName: deckFileName(rep.name) })
+    } catch (e) { setErr(`Gagal menyusun PPT: ${e?.message || e}`) } finally { setBusy('') }
+  }
   const copy = async () => {
     try { await navigator.clipboard.writeText(url); setCopied(true); setTimeout(() => setCopied(false), 1500) } catch { /* izin clipboard ditolak */ }
   }
@@ -80,6 +118,7 @@ export default function ReportDetail({ id, onBack }) {
   return (
     <div className="px-4 sm:px-6 pb-8">
       <HeaderSlot>
+        <Button icon={Presentation} onClick={downloadPpt} disabled={busy === 'ppt'}>{busy === 'ppt' ? 'Menyusun…' : 'Unduh PPT'}</Button>
         <Button icon={Printer} onClick={() => window.print()}>Cetak / PDF</Button>
       </HeaderSlot>
 
@@ -99,6 +138,9 @@ export default function ReportDetail({ id, onBack }) {
               <>
                 <p className="text-xs text-ink-faint">Draft: teks tim bisa diubah langsung di dokumen. Kunci report sebelum dikirim ke brand.</p>
                 {access.canWrite && <>
+                  <Button className="w-full" icon={Wand2} onClick={fillRules} disabled={!!busy}>Isi ulang draft otomatis</Button>
+                  <Button className="w-full" variant="soft" tone="violet" icon={Sparkles} onClick={fillAi} disabled={!!busy}>{busy === 'ai' ? 'AI sedang menulis… (±20 dtk)' : 'Tulis ulang dengan AI'}</Button>
+                  {aiNote && <p className="text-[11px] text-violet-400">{aiNote}</p>}
                   <Button className="w-full" icon={Save} onClick={saveTexts} disabled={!dirty || !!busy}>{busy === 'save' ? 'Menyimpan…' : dirty ? 'Simpan teks' : 'Teks tersimpan'}</Button>
                   <Button className="w-full" variant="primary" icon={Lock} onClick={lock} disabled={!!busy}>{busy === 'lock' ? 'Mengunci…' : 'Kunci report'}</Button>
                 </>}
