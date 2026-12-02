@@ -19,6 +19,7 @@ import { MAIN_TABS, DEFAULT_TAB, resolveInsightTab, isHiddenTab, hiddenTabLabel 
 import { loadCampaignSettingsHistory, latestPerCampaign } from '../../data/gmvmaxCampaignSettings'
 import { loadLatestSparkAuth } from '../../data/gmvmaxSparkAuth'
 import { loadCreativeExcludeState, APPROVAL_EVENT } from '../../data/gmvmaxApprovals'
+import SegmentedControl from '../../components/ui/SegmentedControl'
 
 const ACTION_BADGE = {
   scale: { text: '★ SCALE', cls: 'text-emerald-500 border-emerald-500/40' },
@@ -105,13 +106,8 @@ export default function InsightPage({ onOpenUpload, onNavigate }) {
   return (
     <div className="p-6 space-y-5">
       <p className="text-sm text-ink-faint -mt-2">Analisis pola data GMV MAX — bukan model AI eksternal.</p>
-      <div className="flex gap-1.5 flex-wrap">
-        {MAIN_TABS.map(t => (
-          <button key={t.id} onClick={() => setTab(t.id)}
-            className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-colors
-              ${tab === t.id ? 'bg-accent/15 text-accent' : 'text-ink-muted hover:bg-fill/5'}`}>{t.label}</button>
-        ))}
-      </div>
+      <SegmentedControl ariaLabel="Bagian AI Insight" value={tab} onChange={setTab}
+        options={MAIN_TABS.map(t => ({ value: t.id, label: t.label }))} />
 
       {/* Panel diagnostik yang dibuka lewat ?tab= — beri tahu di mana pengguna
           berada, dan jalan pulangnya, karena tabnya tak ada di baris di atas. */}

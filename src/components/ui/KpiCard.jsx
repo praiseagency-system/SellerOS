@@ -43,7 +43,9 @@ export default function KpiCard({
   return (
     <Wrap
       onClick={onClick}
-      className={`bg-surface rounded-xl border border-line/10 shadow-card p-4 flex gap-3 items-start text-left min-w-0 ${
+      // < sm: tile ikon di atas teks (kartu 2 kolom di HP terlalu sempit untuk
+      // ikon + angka sebaris — angka sempat terpotong di tengah).
+      className={`bg-surface rounded-xl border border-line/10 shadow-card p-4 flex flex-col sm:flex-row gap-2 sm:gap-3 items-start text-left min-w-0 ${
         onClick ? 'hover-lift cursor-pointer' : ''
       } ${className}`}
     >
@@ -51,7 +53,7 @@ export default function KpiCard({
       <div className="min-w-0 flex-1">
         <p className="text-xs font-medium text-ink-muted leading-tight">{label}</p>
         {/* valueTitle: angka penuh sebagai tooltip saat `value` diringkas (Rp 12,3 Jt) */}
-        <p title={valueTitle} className="text-lg font-bold text-ink-strong mt-0.5 leading-tight tabular-nums break-words">{value}</p>
+        <p title={valueTitle} className="text-lg font-bold text-ink-strong mt-0.5 leading-tight tabular-nums [overflow-wrap:anywhere]">{value}</p>
         {sub && <p className="text-xs text-ink-faint mt-0.5">{sub}</p>}
         <div className="mt-1 empty:hidden">
           {delta !== undefined

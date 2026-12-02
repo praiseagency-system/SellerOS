@@ -15,6 +15,7 @@ import { getConnection, deleteConnection, saveAdvertiser } from '../data/tiktokC
 import { getExecutionSettings, saveExecutionSettings, createApproval } from '../data/gmvmaxApprovals'
 import EligibilityAlert from '../components/gmvmax/EligibilityAlert'
 import PikatIntegrasiSection from '../components/gmvmax/PikatIntegrasiSection'
+import SegmentedControl from '../components/ui/SegmentedControl'
 
 const TABS = [
   { id: 'profil', label: 'Profil', icon: User },
@@ -30,20 +31,10 @@ export default function SettingsPage({ initialTab = 'profil', currentWorkspace }
   useEffect(() => { setTab(initialTab) }, [initialTab])
 
   return (
-    <div className="p-6 max-w-3xl mx-auto space-y-5">
+    <div className="px-4 sm:px-6 py-5 sm:py-6 max-w-3xl space-y-5">
       {/* Tab bar (Akun · Brand · Tim), gaya Praise */}
-      <div className="flex items-center gap-1 border-b border-line/10">
-        {TABS.map(({ id, label, icon: Icon }) => (
-          <button key={id} onClick={() => setTab(id)}
-            className={`flex items-center gap-2 px-3 py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors ${
-              tab === id
-                ? 'border-blue-500 text-blue-500'
-                : 'border-transparent text-ink-muted hover:text-ink'
-            }`}>
-            <Icon className="w-4 h-4" />{label}
-          </button>
-        ))}
-      </div>
+      <SegmentedControl ariaLabel="Bagian Pengaturan" value={tab} onChange={setTab}
+        options={TABS.map(({ id, label, icon }) => ({ value: id, label, icon }))} />
 
       {tab === 'profil' && <ProfilTab />}
       {tab === 'brand' && <BrandTab currentWorkspace={currentWorkspace} />}
@@ -95,7 +86,7 @@ function ProfilTab() {
 
   return (
     <div className="space-y-5">
-      <section className="bg-surface rounded-2xl border border-line/10 shadow-sm p-5">
+      <section className="bg-surface rounded-xl border border-line/10 shadow-card p-5">
         <h2 className="text-sm font-semibold text-ink-strong mb-4 flex items-center gap-2">
           <User className="w-4 h-4 text-blue-500" /> Informasi Profil
         </h2>
@@ -152,7 +143,7 @@ function ProfilTab() {
 
       <PrivacySection user={user} profile={acct} refreshProfile={refreshProfile} />
 
-      <section className="bg-surface rounded-2xl border border-line/10 shadow-sm p-5">
+      <section className="bg-surface rounded-xl border border-line/10 shadow-card p-5">
         <button onClick={() => signOut()}
           className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold border border-red-500/25 text-red-400 hover:bg-red-500/10 transition-colors">
           <LogOut className="w-4 h-4" /> Keluar
@@ -178,7 +169,7 @@ function BrandTab({ currentWorkspace }) {
   useEffect(() => { setName(brandFor(wsId).name || ''); setDirty(false) }, [wsId])
 
   if (!wsId) {
-    return <section className="bg-surface rounded-2xl border border-line/10 shadow-sm p-8 text-center">
+    return <section className="bg-surface rounded-xl border border-line/10 shadow-card p-8 text-center">
       <p className="text-sm text-ink-faint">Pilih workspace dulu untuk mengatur brand.</p>
     </section>
   }
@@ -200,7 +191,7 @@ function BrandTab({ currentWorkspace }) {
   }
 
   return (
-    <section className="bg-surface rounded-2xl border border-line/10 shadow-sm p-5">
+    <section className="bg-surface rounded-xl border border-line/10 shadow-card p-5">
       <h2 className="text-sm font-semibold text-ink-strong mb-1 flex items-center gap-2">
         <Palette className="w-4 h-4 text-blue-500" /> Brand Workspace
       </h2>
@@ -310,7 +301,7 @@ function IntegrasiTab({ currentWorkspace }) {
   }
 
   if (!wsId) {
-    return <section className="bg-surface rounded-2xl border border-line/10 shadow-sm p-8 text-center">
+    return <section className="bg-surface rounded-xl border border-line/10 shadow-card p-8 text-center">
       <p className="text-sm text-ink-faint">Pilih workspace dulu untuk mengatur integrasi.</p>
     </section>
   }
@@ -318,7 +309,7 @@ function IntegrasiTab({ currentWorkspace }) {
   const expLabel = conn ? new Date(conn.expires_at).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }) : ''
 
   return (
-    <section className="bg-surface rounded-2xl border border-line/10 shadow-sm p-5">
+    <section className="bg-surface rounded-xl border border-line/10 shadow-card p-5">
       <h2 className="text-sm font-semibold text-ink-strong mb-1 flex items-center gap-2">
         <Plug className="w-4 h-4 text-blue-500" /> TikTok Ads (GMV Max)
       </h2>
@@ -509,13 +500,13 @@ function TeamTab({ currentWorkspace }) {
   }
 
   if (!wsId) {
-    return <section className="bg-surface rounded-2xl border border-line/10 shadow-sm p-8 text-center">
+    return <section className="bg-surface rounded-xl border border-line/10 shadow-card p-8 text-center">
       <p className="text-sm text-ink-muted">Pilih workspace dulu.</p>
     </section>
   }
 
   return (
-    <section className="bg-surface rounded-2xl border border-line/10 shadow-sm p-5 space-y-5">
+    <section className="bg-surface rounded-xl border border-line/10 shadow-card p-5 space-y-5">
       <div>
         <h2 className="text-sm font-semibold text-ink-strong flex items-center gap-2">
           <Users className="w-4 h-4 text-blue-500" /> Anggota Tim
@@ -652,7 +643,7 @@ function PrivacySection({ user, profile, refreshProfile }) {
   }
 
   return (
-    <section className="bg-surface rounded-2xl border border-line/10 shadow-sm p-5">
+    <section className="bg-surface rounded-xl border border-line/10 shadow-card p-5">
       <h2 className="text-sm font-semibold text-ink-strong mb-1">Privasi Data</h2>
       <p className="text-xs text-ink-muted mb-4">
         Atur apakah tim Praise Agency boleh melihat data toko kamu untuk membantu analisis.
@@ -740,7 +731,7 @@ function ExecutionSection({ currentWorkspace }) {
   const num = (v, d) => { const n = parseInt(v, 10); return Number.isFinite(n) ? n : d }
 
   return (
-    <section className="bg-surface rounded-2xl border border-line/10 shadow-sm p-5">
+    <section className="bg-surface rounded-xl border border-line/10 shadow-card p-5">
       <h2 className="text-sm font-semibold text-ink-strong mb-1 flex items-center gap-2">
         <ShieldCheck className="w-4 h-4 text-blue-500" /> Eksekusi ke TikTok Ads
         <span className={`ml-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${s.enabled ? 'bg-green-500/15 text-green-400' : 'bg-red-500/15 text-red-400'}`}>

@@ -18,7 +18,7 @@ kulit dan struktur tampilan.
 | 1 | Fondasi: komponen `ui/` (PageHeader, KpiCard, SectionCard, Badge, Button, SegmentedControl, PeriodButton, Skeleton) + token bayangan/nada + font angka | ✅ (§5) |
 | 2 | Kerangka: sidebar ala Pikat, topbar → PageHeader, kontrol kanan atas | ✅ (§5b) |
 | 3 | Halaman pilot: Overview + GMV Max Dashboard | ✅ (§5c) |
-| 4 | Sisa halaman per kelompok (4a GMV Max · 4b Marketplace · 4c Pengaturan/Login/Portal/modal) | 🟡 kartu KPI global selesai (§5d); tabel, tab, filter, modal belum |
+| 4 | Sisa halaman per kelompok (4a GMV Max · 4b Marketplace · 4c Pengaturan/Login/Portal/modal) | ✅ (§5d, §5e) |
 | 5 | QA: light mode, mobile, a11y, before/after, test/lint, rilis bertahap | ⏳ |
 
 ## 1. Inventaris halaman (baseline)
@@ -302,13 +302,56 @@ Screenshot: [after/tahap4-07-gmv-creator.jpg](after/tahap4-07-gmv-creator.jpg),
 [after/tahap4-14-produk.jpg](after/tahap4-14-produk.jpg),
 [after/tahap4-11-performa-toko.jpg](after/tahap4-11-performa-toko.jpg).
 
-Sisa Tahap 4: tabel (header HURUF BESAR, delta di bawah nilai), tab → satu
-gaya `SegmentedControl`, filter/toolbar → `Button`, pemilih "Lifetime" Performa
-Toko ke kanan atas, Pengaturan/Login/Portal/Approval, modal, mobile Performa Toko.
+Sisa Tahap 4 dikerjakan di bagian 2 (§5e).
 
 Verifikasi: vitest 591 lulus; eslint hanya 2 error lama di `AuthContext.jsx`;
 build + `check-tailwind-opacity.mjs` 237/237. Dicek manual: Creator, Campaign
 Ads, Performa Video, Performa Produk, Produk, Performa Toko (dark, desktop).
+
+## 5e. Tahap 4 (bagian 2) — Tabel, tab, Performa Toko, Pengaturan, Login, Portal, modal (2026-12-02)
+
+Screenshot: [after/tahap4-11-performa-toko-header.jpg](after/tahap4-11-performa-toko-header.jpg),
+[after/tahap4-17-mobile-performa-toko.jpg](after/tahap4-17-mobile-performa-toko.jpg)
+(vs [before/17](before/17-mobile-performa-toko.jpg)),
+[after/tahap4-12-kuadran-tab.png](after/tahap4-12-kuadran-tab.png),
+[after/tahap4-16-pengaturan.jpg](after/tahap4-16-pengaturan.jpg),
+[after/tahap4-14-produk-light.jpg](after/tahap4-14-produk-light.jpg).
+
+- **Header tabel global** (`index.css`, `@layer base`): `table > thead th` →
+  HURUF BESAR 11px tebal abu. ±30 tabel ikut tanpa diedit; utility di `<th>`
+  tetap menang. Keluar dengan `<table className="tbl-raw">` bila header berupa
+  data mentah (saat ini belum ada yang perlu).
+- **Tab → `SegmentedControl`** (satu gaya, 8 tempat): Produk/Voucher, Campaign
+  Pricing, Pengaturan, Performa Toko, Campaign Ads (Aktif/Nonaktif + jumlah),
+  Boost Center (Kode/Otorisasi/…), Kuadran (Kuadran/Funnel/Tren/Prioritas),
+  AI Insight. Filter marketplace Performa Toko → `SegmentedControl` kecil.
+  Segmen status Performa Video sengaja tetap `Pill` (warnanya bermakna).
+- **Performa Toko**: pemilih periode ("SEMUA PERIODE · Lifetime") + Import →
+  kanan atas via `HeaderSlot`; status data ("N file · N baris · …") →
+  baris meta. Memuat → skeleton 8 kartu (dulu spinner). Masalah mobile
+  baseline (teks terjepit, ruang kosong di atas tab) hilang.
+- **KpiCard** di layar < 640px: tile ikon di atas teks, supaya angka di kartu
+  2 kolom tidak terpotong.
+- **Pengaturan**: kartu `rounded-xl shadow-card`, konten rata kiri sejajar judul.
+- **Login** & **Portal/Approval** (`ApproverChrome`): kepala brand sama dengan
+  sidebar (tile gelap + petir biru + SELLEROS / Seller Operating System).
+  Login tidak di-screenshot (perlu keluar dari akun); dicek lewat kode & lint.
+- **Modal** (`components/Modal.jsx`): judul tebal, tombol tutup persegi
+  ber-hover, `role="dialog"`, bayangan `shadow-pop`.
+
+### Belum (di luar cakupan / Tahap 5)
+- Isi modal dan drawer GMV Max (Experiment, Change Impact, Product Detail)
+  belum ditata ulang — hanya ikut header tabel global.
+- Format angka tabel belum diringkas (masih penuh "Rp 4.814.927"); sebagian
+  kolom tabel masih `font-mono` eksplisit (mis. Creator).
+- Light mode & a11y menyeluruh, perbandingan before/after semua halaman.
+
+### Verifikasi
+- `npx vitest run`: 591 lulus. `npx eslint src`: hanya 2 error lama di
+  `AuthContext.jsx`. Build + `check-tailwind-opacity.mjs`: 237/237.
+- Dicek manual (dark, desktop): Performa Toko (memuat + data), Kuadran, Produk,
+  Campaign Pricing, Pengaturan, Portal; mobile 375px: Performa Toko; light:
+  Produk.
 
 ## 6. Aturan pengerjaan
 

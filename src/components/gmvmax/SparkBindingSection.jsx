@@ -11,6 +11,7 @@ import { fmtRpC, tiktokVideoUrl } from './ui'
 import PikatInboxSection from './PikatInboxSection'
 import { loadBindTimes } from '../../data/gmvmaxSparkAuth'
 import { izinInfo, waktuIkat } from '../../utils/sparkBindTime'
+import SegmentedControl from '../ui/SegmentedControl'
 
 // Kartu panel strategi supply (E2).
 const PANEL_TONE = {
@@ -260,19 +261,12 @@ export default function SparkBindingSection({ tab = 'kode', onTab = () => {}, ex
         </div>
       )}
 
-      <div role="tablist" aria-label="Boost Center" className="flex items-center gap-1 border-b border-line/10 mb-3 overflow-x-auto">
-        {[
+      <SegmentedControl className="mb-3" ariaLabel="Boost Center" value={tab} onChange={onTab}
+        options={[
           { id: 'kode', label: 'Kode dari Pikat' },
           { id: 'otorisasi', label: 'Video ter-otorisasi', count: list ? (list.page_info?.total_number ?? rows.length) : (loadingList ? '…' : '!') },
           ...extraTabs,
-        ].map(t => (
-          <button key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => onTab(t.id)}
-            className={`px-3.5 py-2.5 -mb-px text-xs font-semibold whitespace-nowrap border-b-2 transition-colors ${tab === t.id
-              ? 'border-blue-500 text-ink-strong' : 'border-transparent text-ink-muted hover:text-ink'}`}>
-            {t.label}{t.count != null && <span className="ml-1.5 text-ink-faint font-normal">{t.count}</span>}
-          </button>
-        ))}
-      </div>
+        ].map(t => ({ value: t.id, label: t.label, count: t.count }))} />
 
       {tab === 'kode' && (<>
       {/* Kode spark dari Pikat — ditarik otomatis, dipratinjau, dipilih tim Ads */}

@@ -13,6 +13,7 @@ import CampaignActionDialog from '../../components/gmvmax/CampaignActionDialog'
 import CampaignProductsDialog from '../../components/gmvmax/CampaignProductsDialog'
 import CampaignStatusMatrix from '../../components/gmvmax/CampaignStatusMatrix'
 import ChangeLogPanel from '../../components/gmvmax/ChangeLogPanel'
+import SegmentedControl from '../../components/ui/SegmentedControl'
 
 const n = (v) => (v || 0).toLocaleString('id-ID')
 const isOn = (s) => s === 'ENABLE'
@@ -138,16 +139,11 @@ export default function CampaignAdsPage({ onOpenUpload }) {
         const shown = tab === 'aktif' ? act : off
         return (
           <>
-            <div className="flex items-center gap-1.5 border-b border-line/10 pb-0">
-              {[['aktif', `Aktif · ${act.length}`], ['nonaktif', `Nonaktif · ${off.length}`]].map(([id, label]) => (
-                <button key={id} onClick={() => setTab(id)}
-                  className={`px-3.5 py-2 text-xs font-semibold rounded-t-lg border-b-2 -mb-px transition-colors ${tab === id
-                    ? 'text-ink-strong border-blue-500'
-                    : 'text-ink-faint border-transparent hover:text-ink'}`}>
-                  {label}
-                </button>
-              ))}
-            </div>
+            <SegmentedControl ariaLabel="Status campaign" value={tab} onChange={setTab}
+              options={[
+                { value: 'aktif', label: 'Aktif', count: act.length },
+                { value: 'nonaktif', label: 'Nonaktif', count: off.length },
+              ]} />
             <div className="space-y-3">
               {shown.map(m => <CampaignCard key={m.id} m={m} onAction={(a) => open(a, m)} />)}
               {shown.length === 0 && (

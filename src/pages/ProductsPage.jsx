@@ -14,6 +14,7 @@ import CalcBreakdown from '../components/CalcBreakdown'
 import RoasIntelligence from '../components/RoasIntelligence'
 import VoucherPanel from '../components/VoucherPanel'
 import CatalogImportModal from '../components/CatalogImportModal'
+import SegmentedControl from '../components/ui/SegmentedControl'
 
 function fmt(n) {
   if (n == null || isNaN(n)) return '—'
@@ -152,19 +153,11 @@ export default function ProductsPage({ onOpenProduct, onNewProduct }) {
   return (
     <div className="p-6">
       {/* Tabs: Produk | Voucher */}
-      <div className="flex items-center gap-1 mb-6 border-b border-line/8">
-        {[
-          { id: 'produk', label: 'Produk', icon: Package },
-          { id: 'voucher', label: 'Voucher', icon: Ticket },
-        ].map(t => (
-          <button key={t.id} onClick={() => setTab(t.id)}
-            className={`flex items-center gap-1.5 px-3 py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors ${
-              tab === t.id ? 'border-blue-500 text-ink-strong' : 'border-transparent text-ink-faint hover:text-ink-muted'
-            }`}>
-            <t.icon className="w-4 h-4" />{t.label}
-          </button>
-        ))}
-      </div>
+      <SegmentedControl className="mb-6" ariaLabel="Bagian halaman Produk" value={tab} onChange={setTab}
+        options={[
+          { value: 'produk', label: 'Produk', icon: Package },
+          { value: 'voucher', label: 'Voucher', icon: Ticket },
+        ]} />
 
       {tab === 'voucher' ? (
         <VoucherPanel products={products} />

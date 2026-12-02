@@ -6,6 +6,9 @@ import {
   ShoppingCart, Users, Receipt, XCircle, Trophy, Award,
 } from 'lucide-react'
 import UiKpiCard from '../components/ui/KpiCard'
+import HeaderSlot from '../components/ui/HeaderSlot'
+import Button from '../components/ui/Button'
+import { SkeletonKpi } from '../components/ui/Skeleton'
 import {
   ResponsiveContainer, PieChart, Pie, Cell, BarChart, Bar, LineChart, Line,
   ComposedChart, XAxis, YAxis, Tooltip, Legend, CartesianGrid,
@@ -19,6 +22,7 @@ import { matchVouchersToAmount } from '../utils/voucher'
 import Modal from '../components/Modal'
 import MonthPicker from '../components/MonthPicker'
 import { PlatformIcon } from '../components/PlatformIcon'
+import SegmentedControl from '../components/ui/SegmentedControl'
 
 const MONTHS_ID = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des']
 const monthKey = (t) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` }
@@ -180,36 +184,32 @@ export default function StorePerformancePage() {
   ]
 
   return (
-    <div className="p-5">
-      {/* Header: status data + tombol Import (ringkas, modal saat dipencet) */}
-      <div className="flex items-center justify-between gap-3 mb-3">
-        <div className="min-w-0">
-          {store.files.length > 0 ? (
-            <p className="text-xs text-ink-muted">
-              <span className="font-semibold text-ink">{store.files.length} file</span>
-              {' · '}{fmtNum(store.lines.length)} baris
-              {monthOptions.length > 1 && <span> · data {monthLabel(monthOptions[0])}–{monthLabel(monthOptions.at(-1))}</span>}
-              {store.dupRemoved > 0 && <span className="text-amber-400"> · {fmtNum(store.dupRemoved)} duplikat digabung</span>}
-            </p>
-          ) : (
-            <p className="text-xs text-ink-faint">{loading ? 'Memuat data toko…' : 'Belum ada data terimport'}</p>
-          )}
-        </div>
-        <div className="flex items-center gap-2 flex-shrink-0">
-          {monthOptions.length > 0 && (
-            <MonthPicker enabledMonths={monthOptions} allowLifetime value={period} onChange={setPeriod} align="right" />
-          )}
-          <button onClick={() => setShowImport(true)} disabled={busy}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-semibold bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-40 transition-colors">
-            <Upload className="w-4 h-4" />{busy ? 'Memproses…' : 'Import Data'}
-          </button>
-        </div>
-      </div>
+    <div className="px-4 sm:px-6 py-5 sm:py-6">
+      {/* Header (redesign Pikat Tahap 4): pemilih periode + Import pindah ke
+          kanan atas judul; status data jadi baris meta di bawahnya. Dulu satu
+          baris di dalam konten yang terjepit di layar HP. */}
+      <HeaderSlot meta={store.files.length > 0 ? (
+        <span>
+          <span className="font-semibold text-ink-muted">{store.files.length} file</span>
+          {' · '}{fmtNum(store.lines.length)} baris
+          {monthOptions.length > 1 && <span> · data {monthLabel(monthOptions[0])}–{monthLabel(monthOptions.at(-1))}</span>}
+          {store.dupRemoved > 0 && <span className="text-amber-400"> · {fmtNum(store.dupRemoved)} duplikat digabung</span>}
+        </span>
+      ) : (
+        <span>{loading ? 'Memuat data toko…' : 'Belum ada data terimport'}</span>
+      )}>
+        {monthOptions.length > 0 && (
+          <MonthPicker enabledMonths={monthOptions} allowLifetime value={period} onChange={setPeriod} align="right" />
+        )}
+        <Button variant="primary" icon={Upload} onClick={() => setShowImport(true)} disabled={busy} className="!h-[50px] rounded-xl">
+          {busy ? 'Memproses…' : 'Import Data'}
+        </Button>
+      </HeaderSlot>
 
       {loading ? (
-        <div className="mt-6 bg-surface rounded-2xl border border-line/10 shadow-sm flex flex-col items-center justify-center text-center p-12 min-h-[260px]">
-          <div className="w-8 h-8 rounded-full border-2 border-blue-500/30 border-t-blue-500 animate-spin mb-3" />
-          <p className="text-sm text-ink-muted">Memuat data toko…</p>
+        // Skeleton bentuk tab Ringkasan (8 kartu KPI) — pemuatan bisa ±20 dtk.
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3" role="status" aria-label="Memuat data toko">
+          {Array.from({ length: 8 }).map((_, i) => <SkeletonKpi key={i} />)}
         </div>
       ) : !stats ? (
         <div className="mt-6 bg-surface rounded-2xl border border-line/10 shadow-sm flex flex-col items-center justify-center text-center p-12 min-h-[260px]">
@@ -218,39 +218,24 @@ export default function StorePerformancePage() {
           </div>
           <p className="text-sm font-medium text-ink">Upload sekali, dashboard langsung jadi</p>
           <p className="text-xs text-ink-faint mt-1 max-w-[280px]">Deteksi marketplace, normalisasi, pembagian mingguan, dan analitik — semua otomatis tanpa setup.</p>
-          <button onClick={() => setShowImport(true)}
-            className="mt-4 flex items-center gap-2 px-4 py-2 text-sm font-semibold bg-blue-600 text-white rounded-xl hover:bg-blue-700 transition-colors">
-            <Upload className="w-4 h-4" /> Import Data
-          </button>
+          <Button variant="primary" icon={Upload} onClick={() => setShowImport(true)} className="mt-4">Import Data</Button>
         </div>
       ) : (
         <>
           {/* Filter marketplace — hanya muncul bila ada >1 sumber */}
           {mpOptions.length > 1 && (
-            <div className="mt-6 flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs font-semibold text-ink-muted">Marketplace:</span>
-              {['all', ...mpOptions].map(opt => (
-                <button key={opt} onClick={() => setMpFilter(opt)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
-                    mp === opt ? 'bg-blue-600 text-white border-transparent' : 'border-line/15 text-ink-muted hover:text-ink hover:border-line/30'
-                  }`}>
-                  {opt === 'all' ? 'Semua' : opt}
-                </button>
-              ))}
+              <SegmentedControl size="sm" ariaLabel="Filter marketplace" value={mp} onChange={setMpFilter}
+                options={['all', ...mpOptions].map(opt => ({ value: opt, label: opt === 'all' ? 'Semua' : opt }))} />
             </div>
           )}
 
           {/* Tabs */}
-          <div className={`${mpOptions.length > 1 ? 'mt-4' : 'mt-6'} mb-4 flex gap-1.5 border-b border-line/8`}>
-            {TABS.map(t => (
-              <button key={t.id} onClick={() => setTab(t.id)}
-                className={`flex items-center gap-1.5 px-3 py-2 text-sm font-medium border-b-2 -mb-px transition-colors ${
-                  tab === t.id ? 'border-blue-500 text-blue-400' : 'border-transparent text-ink-muted hover:text-ink'
-                }`}>
-                <t.icon className="w-4 h-4" />{t.label}
-              </button>
-            ))}
-            <span className="ml-auto self-center text-xs text-ink-faint">{stats.months.join(', ')}</span>
+          <div className={`${mpOptions.length > 1 ? 'mt-4' : ''} mb-4 flex items-center gap-3 flex-wrap`}>
+            <SegmentedControl ariaLabel="Analisis Performa Toko" value={tab} onChange={setTab}
+              options={TABS.map(t => ({ value: t.id, label: t.label, icon: t.icon }))} />
+            <span className="ml-auto text-xs text-ink-faint">{stats.months.join(', ')}</span>
           </div>
 
           {tab === 'ringkasan' && <Ringkasan stats={stats} insights={insights} />}

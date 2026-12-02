@@ -20,6 +20,7 @@ import {
   LayoutGrid, Settings2, X,
   TrendingUp, Download, Filter, History, ListChecks
 } from 'lucide-react'
+import SegmentedControl from '../components/ui/SegmentedControl'
 
 function EmptyState({ onGoImport }) {
   const { t } = useLang()
@@ -90,16 +91,8 @@ export default function QuadrantPage() {
       <div className="flex items-center gap-2 flex-wrap">
         {hasData ? (
           <>
-            <div className="flex items-center gap-0.5 bg-fill/5 rounded-lg p-0.5">
-              {TABS.map(({ id, label, icon: Icon }) => (
-                <button key={id} onClick={() => setActiveTab(id)}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-all whitespace-nowrap ${
-                    currentTab === id ? 'bg-surface text-ink-strong shadow-sm' : 'text-ink-muted hover:text-ink'
-                  }`}>
-                  <Icon className="w-3.5 h-3.5" />{label}
-                </button>
-              ))}
-            </div>
+            <SegmentedControl ariaLabel="Tampilan Kuadran" value={currentTab} onChange={setActiveTab}
+              options={TABS.map(({ id, label, icon }) => ({ value: id, label, icon }))} />
 
             <div className="flex items-center gap-1.5 ml-auto">
               <button onClick={() => setShowImport(true)}
