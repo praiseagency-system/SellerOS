@@ -283,3 +283,57 @@ describe('bagian lain', () => {
     expect(ids).not.toContain('lampVideo')
   })
 })
+
+// ── Fase 2: toko periode bebas & campaign ──
+import { buildStoreCustomSnapshot, buildCampaignSnapshot } from '../reportSnapshot'
+
+describe('buildStoreCustomSnapshot', () => {
+  const s = buildStoreCustomSnapshot({ start: '2026-10-01', end: '2026-10-14', lines: storeLines })
+  it('rentang bebas & pembanding sama panjang', () => {
+    expect(s.type).toBe('store_custom')
+    expect(s.period).toMatchObject({ start: '2026-10-01', end: '2026-10-14', label: '1–14 Okt 2026' })
+    expect(s.prev).toMatchObject({ start: '2026-09-17', end: '2026-09-30', available: true })
+    expect(s.kpis.find(k => k.key === 'gmv')).toMatchObject({ cur: 300000, prev: 150000 })
+  })
+  it('tren per 7 hari', () => {
+    expect(s.trend.weeks.map(w => w.cur)).toEqual([100000, 200000])
+    expect(s.trend.weeks.map(w => w.prev)).toEqual([150000, 0])
+  })
+})
+
+describe('buildCampaignSnapshot', () => {
+  const camp = {
+    name: 'Campaign Contoh', platform: 'shopee',
+    periods: [{ label: 'Gajian', start: '2026-10-20', end: '2026-10-24' }],
+    items: [
+      { productId: 'c1', varIdx: 0, sku: 'SKU-A', name: 'Produk A', price: '100000' },
+      { productId: 'c1', varIdx: 0, sku: 'SKU-X', name: 'Produk X', price: '50000', excluded: true },
+    ],
+  }
+  const lines = [
+    line('2026-10-23', 'o3', 300000),                               // di periode, SKU campaign
+    line('2026-10-21', 'o5', 90000, { p: 'Produk B', k: 'SKU-B' }), // di periode, bukan SKU campaign
+    line('2026-10-16', 'b1', 120000),                               // 5 hari sebelum → pembanding
+    line('2026-10-02', 'o1', 100000),                               // jauh sebelum → tak dihitung
+  ]
+  const s = buildCampaignSnapshot({ brandName: 'Toko Contoh', campaign: camp, lines, calcProducts: CALC })
+  const kpi = (k) => s.kpis.find(x => x.key === k)
+
+  it('hanya SKU campaign di periode efektifnya; varian dikecualikan tak ikut', () => {
+    expect(s.type).toBe('campaign')
+    expect(s.campaign).toMatchObject({ name: 'Campaign Contoh', items: 1, excluded: 1, activeDays: 5 })
+    expect(kpi('gmv')).toMatchObject({ cur: 300000, prev: 120000 })
+    expect(kpi('orders').cur).toBe(1)
+    expect(kpi('sold').label).toBe('SKU terjual (dari 1)')
+  })
+  it('pembanding = hari sama banyaknya sebelum campaign', () => {
+    expect(s.prev).toMatchObject({ start: '2026-10-15', end: '2026-10-19', available: true })
+  })
+  it('margin aktual dari Kalkulator; produk membawa harga aktual', () => {
+    expect(kpi('profit').cur).not.toBeNull()
+    expect(s.products.top[0]).toMatchObject({ name: 'Produk A', gmv: 300000, prevGmv: 120000, price: 300000, campaignPrice: 100000 })
+  })
+  it('campaign tanpa tanggal → galat jelas', () => {
+    expect(() => buildCampaignSnapshot({ campaign: { name: 'x', items: [] }, lines })).toThrow(/periode/)
+  })
+})

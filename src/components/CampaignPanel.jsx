@@ -15,8 +15,8 @@ import {
 } from '../utils/campaignRegistration'
 import { getPortalSettings, updatePortalSettings, ensurePortalToken, regeneratePortalToken, setCampaignPortalHidden } from '../data/campaignPortal'
 import { loadStore } from '../data/storeDataset'
-import { computeCalc } from '../utils/calc'
-import { productFees, productVariations } from '../utils/product'
+import { monitorCampaign } from '../utils/campaignMonitor'
+import { productVariations } from '../utils/product'
 import {
   fmt, marginCls, fmtPct, hrefOf, itemMargin, itemCalc, totalFee, feeBreakdown, voucherEffect, voucherList,
   worthVerdict, worstProductMargin, DEFAULT_TARGET_MARGIN,
@@ -31,7 +31,7 @@ import { getCurrentWorkspaceId } from '../utils/workspace'
 import { supabase } from '../lib/supabase'
 import {
   campaignPeriods, campaignStatus, periodsSummary, periodRange, periodRangeShort,
-  periodLabel, periodStatus, periodSpan, activeDays, inAnyPeriod, inPeriod, sortPeriods,
+  periodSpan, activeDays, sortPeriods,
 } from '../utils/campaignPeriods'
 import { decisionUrgency } from '../utils/campaignUrgency'
 import { searchTokens, matchesCampaign } from '../utils/campaignSearch'
@@ -65,69 +65,8 @@ function campaignAgg(allItems, productMap) {
   }
 }
 
-// Monitoring: cocokkan item (varian by SKU) ke pesanan Performa Toko di dalam
-// periode efektif campaign → aktual (unit, GMV, harga aktual, margin aktual).
-// Campaign bisa punya beberapa periode; hari jeda di antaranya TIDAK dihitung.
-function monitorCampaign(campaign, storeLines, productMap) {
-  const periods = campaignPeriods(campaign)
-  const hasWindow = periods.length > 0
-  const inWin = storeLines.filter(l => l.ok && inAnyPeriod(l.t, periods))
-  const overall = aggregateLines(campaign, inWin, productMap)
-  // Rincian per periode (hanya total) — total gabungan tetap yang utama.
-  const perPeriod = periods.length > 1
-    ? periods.map((p, i) => {
-      const lines = inWin.filter(l => inPeriod(l.t, p))
-      const a = aggregateLines(campaign, lines, productMap)
-      return {
-        ...p, label: periodLabel(p, i), status: periodStatus(p),
-        ordersInWindow: a.ordersInWindow, totalUnits: a.totalUnits,
-        totalGmv: a.totalGmv, totalProfit: a.totalProfit,
-      }
-    })
-    : []
-  return { hasWindow, hasStore: storeLines.length > 0, periods, perPeriod, ...overall }
-}
-
-// Agregasi satu himpunan baris pesanan → per-item + total campaign.
-function aggregateLines(campaign, inWin, productMap) {
-  const bySku = new Map()   // Seller SKU (k) → lines
-  const byKid = new Map()   // TikTok platform SKU ID (kid) → lines
-  for (const l of inWin) {
-    const k = (l.k || '').toLowerCase().trim()
-    if (k) { if (!bySku.has(k)) bySku.set(k, []); bySku.get(k).push(l) }
-    const kid = (l.kid || '').toLowerCase().trim()
-    if (kid) { if (!byKid.has(kid)) byKid.set(kid, []); byKid.get(kid).push(l) }
-  }
-  const items = activeItems(campaign.items).map(it => {
-    // Match: try platform SKU ID (variationId from catalog) first — more precise,
-    // avoids false matches when two platforms share the same Seller SKU string.
-    const p = productMap[it.productId]
-    const variation = p ? productVariations(p)[it.varIdx] : null
-    const varId = (variation?.variationId || '').toLowerCase().trim()
-    const lines = (varId && byKid.get(varId)) || bySku.get((it.sku || '').toLowerCase().trim()) || []
-    const units = lines.reduce((s, l) => s + l.q, 0)
-    const gmv = lines.reduce((s, l) => s + l.r, 0)
-    const actualPrice = units ? gmv / units : null
-    let actMargin = null, estProfit = null
-    if (p && actualPrice) {
-      const fees = productFees(p); const v = variation
-      if (v) {
-        const ac = computeCalc({ ...fees, hpp: v.hpp, jual: String(Math.round(actualPrice)) })
-        actMargin = ac?.marginNoAd ?? null
-        estProfit = ac ? ac.profitNoAd * units : null
-      }
-    }
-    return { ...it, units, gmv, actualPrice, actMargin, estProfit, sold: units > 0 }
-  })
-  return {
-    ordersInWindow: new Set(inWin.map(l => l.o)).size,
-    items,
-    totalUnits: items.reduce((s, r) => s + r.units, 0),
-    totalGmv: items.reduce((s, r) => s + r.gmv, 0),
-    totalProfit: items.reduce((s, r) => s + (r.estProfit || 0), 0),
-    soldSku: items.filter(r => r.sold).length,
-  }
-}
+// Monitoring aktual (monitorCampaign) dipindah ke utils/campaignMonitor.js —
+// dipakai juga oleh report Campaign supaya angkanya sama persis.
 
 export default function CampaignPanel({ products }) {
   const [campaigns, setCampaigns] = useState([])
