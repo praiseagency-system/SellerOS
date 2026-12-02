@@ -5,6 +5,7 @@
 --   3. Teks hanya bisa diubah selagi draft; report final terkunci.
 --   4. Link: hanya untuk report final; anon membuka lewat report_public, tanpa
 --      id workspace; draft/dicabut/token ngawur ditolak; anon tak bisa baca tabel.
+--   4i. Email akun tim tak pernah tersimpan/keluar sebagai nama penyusun.
 --   5. Viewer & orang luar ditolak menulis; tulis langsung ditolak.
 -- ════════════════════════════════════════════════════════════════════════════
 \set ON_ERROR_STOP on
@@ -123,6 +124,35 @@ select public.report_unshare(:'rid') as un \gset
 reset role; set role anon;
 select pg_temp.expect_error(format('select public.report_public(%L)', :'tok'), 'invalid token')
   as "0072-4h. link yang dicabut";
+
+-- ── 4i. Email tak pernah keluar ke publik ───────────────────────────────────
+reset role; set role authenticated;
+set test.uid = 'd7200000-0000-0000-0000-000000000002';
+select public.report_create('d7290000-0000-0000-0000-000000000009', 'ads_gmvmax', 'Iklan · tanpa nama',
+  '2026-10-01', '2026-10-07', '1–7 Okt 2026', '{"version":1}') as rid2 \gset
+select public.report_create('d7290000-0000-0000-0000-000000000009', 'ads_gmvmax', 'Iklan · nama email',
+  '2026-10-01', '2026-10-07', '1–7 Okt 2026', '{"version":1}', '{}', 'editor72@contoh.com') as rid3 \gset
+select public.report_set_status(:'rid2', 'final') as s4 \gset
+select public.report_share(:'rid2') as tok3 \gset
+reset role; set role anon;
+select public.report_public(:'tok3')::text as pub3 \gset
+reset role; set role service_role;
+select case when position('@' in :'pub3') = 0
+              and (select count(*) from public.reports where created_by_name like '%@%') = 0
+            then '✅ 0072-4i. penyusun tanpa nama → tak ada email di report maupun di link publik'
+            else '❌ 0072-4i. EMAIL BOCOR ke report/link publik' end as "0072-4i";
+-- Baris lama yang terlanjur berisi email pun disaring report_public.
+reset role;
+alter table public.reports disable trigger reports_freeze_snapshot;
+update public.reports set created_by_name = 'lama@contoh.com' where id = :'rid2';
+alter table public.reports enable trigger reports_freeze_snapshot;
+reset role; set role anon;
+select public.report_public(:'tok3')::text as pub4 \gset
+select case when position('@' in :'pub4') = 0
+            then '✅ 0072-4j. nama berbentuk email dikosongkan saat dibaca publik'
+            else '❌ 0072-4j. EMAIL BOCOR lewat report_public' end as "0072-4j";
+reset role; set role service_role;
+delete from public.reports where id in (:'rid2', :'rid3');
 
 -- ── 5. Hak tulis ────────────────────────────────────────────────────────────
 reset role; set role authenticated;

@@ -123,8 +123,21 @@ export function productMarginIndex(calcProducts = []) {
 }
 
 // ── Next To-do → Kerja tim ───────────────────────────────────────────────────
+// todo_log.user_name memakai EMAIL sebagai cadangan (todo_act 0070) — padahal
+// snapshot bisa dibuka brand lewat link publik. Nama berbentuk email diganti
+// "Anggota tim N" (N tetap per user_id) sebelum masuk snapshot.
+export function maskEmailNames(logs = []) {
+  const alias = new Map()
+  return logs.map(l => {
+    if (!String(l.user_name || '').includes('@')) return l
+    const id = l.user_id || l.user_name
+    if (!alias.has(id)) alias.set(id, `Anggota tim ${alias.size + 1}`)
+    return { ...l, user_name: alias.get(id) }
+  })
+}
+
 export function teamSection(logs = [], start, end) {
-  const inPeriod = (logs || []).filter(l => { const d = hariWib(l.created_at); return d >= start && d <= end })
+  const inPeriod = maskEmailNames((logs || []).filter(l => { const d = hariWib(l.created_at); return d >= start && d <= end }))
   if (!inPeriod.length) return { total: 0, selesai: 0, tunda: 0, naik: 0, kategori: {}, hasil: {}, cek: null, people: [], recent: [] }
   const people = rekapPic(inPeriod, [], new Map(), '')
   const tot = (k) => sum(people, p => p[k])

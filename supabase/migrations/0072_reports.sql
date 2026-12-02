@@ -20,6 +20,9 @@
 --
 -- Akses publik: report_public(token) — satu-satunya pintu untuk anon. Hanya
 -- mengembalikan isi snapshot + teks tim dari report final yang tokennya cocok.
+-- Email tak pernah keluar: nama penyusun berbentuk email dikosongkan (saat
+-- simpan & saat dibaca publik); nama PIC di snapshot disamarkan di browser
+-- (utils/reportSnapshot.js) karena todo_log 0070 memakai email sebagai cadangan.
 --
 -- Jalankan SETELAH 0071. Aman diulang. Supabase → SQL Editor.
 -- ============================================================================
@@ -106,7 +109,10 @@ begin
   -- Batas ukuran: lampiran dibatasi 500 baris per tabel di penyusun snapshot.
   if pg_column_size(p_snapshot) > 4 * 1024 * 1024 then raise exception 'snapshot too large'; end if;
 
-  who := left(coalesce(nullif(btrim(p_by_name), ''), (select u.email from auth.users u where u.id = uid), ''), 120);
+  -- TANPA cadangan email (beda dengan todo_act 0070): nama penyusun ikut tampil
+  -- di link publik, jadi email akun tim tak boleh pernah tersimpan di sini.
+  who := left(btrim(coalesce(p_by_name, '')), 120);
+  if who like '%@%' then who := ''; end if;
   insert into public.reports (workspace_id, report_type, name, period_start, period_end, period_label,
                               snapshot, show, created_by, created_by_name)
   values (p_ws, p_type, left(btrim(coalesce(p_name, '')), 200), p_start, p_end, left(coalesce(p_label, ''), 120),
@@ -207,7 +213,9 @@ begin
   return jsonb_build_object(
     'name', r.name, 'report_type', r.report_type, 'period_label', r.period_label,
     'snapshot', r.snapshot, 'texts', r.texts, 'show', r.show,
-    'created_by_name', r.created_by_name, 'finalized_at', r.finalized_at
+    -- Lapis kedua: nama berbentuk email tak pernah keluar ke publik.
+    'created_by_name', case when r.created_by_name like '%@%' then '' else r.created_by_name end,
+    'finalized_at', r.finalized_at
   );
 end $$;
 

@@ -232,6 +232,19 @@ describe('bagian lain', () => {
     expect(teamSection([], '2026-10-01', '2026-10-31').total).toBe(0)
   })
 
+  it('nama PIC berbentuk email disamarkan (snapshot bisa dibuka publik)', () => {
+    const logs = [
+      { todo_key: 'iklan:a', user_id: 'u1', user_name: 'satu@contoh.com', action: 'selesai', detail: 'dikerjakan', tab: 'iklan', created_at: '2026-10-02T03:00:00Z' },
+      { todo_key: 'iklan:b', user_id: 'u2', user_name: 'dua@contoh.com', action: 'tunda', detail: 'belum_sempat', tab: 'iklan', created_at: '2026-10-03T03:00:00Z' },
+      { todo_key: 'iklan:c', user_id: 'u1', user_name: 'satu@contoh.com', action: 'selesai', detail: 'dikerjakan', tab: 'iklan', created_at: '2026-10-04T03:00:00Z' },
+      { todo_key: 'iklan:d', user_id: 'u3', user_name: 'Cici', action: 'selesai', detail: 'dikerjakan', tab: 'iklan', created_at: '2026-10-05T03:00:00Z' },
+    ]
+    const t = teamSection(logs, '2026-10-01', '2026-10-31')
+    expect(JSON.stringify(t)).not.toContain('@')
+    expect(t.people.map(p => p.nama).sort()).toEqual(['Anggota tim 1', 'Anggota tim 2', 'Cici'])
+    expect(t.people.find(p => p.nama === 'Anggota tim 1').selesai).toBe(2)
+  })
+
   it('adsSection memakai ambang default bila kosong', () => {
     const a = adsSection({ rows: adRows, start: '2026-10-01', end: '2026-10-31' })
     expect(a.thresholds.roasBad).toBe(4)
