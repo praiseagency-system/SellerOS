@@ -2,11 +2,11 @@
 // dokumen A4 di kanan. Teks tim bisa diubah selagi draft; report yang dikunci
 // baru bisa dibagikan lewat link (pola Pikat: GENERATED = terkunci).
 import { useEffect, useState } from 'react'
-import { ArrowLeft, Printer, Lock, Unlock, Save, Link2, Copy, Trash2, Check, AlertTriangle, Ban } from 'lucide-react'
+import { ArrowLeft, Printer, Lock, Unlock, Save, Link2, Copy, Trash2, Check, AlertTriangle, Ban, Sparkles } from 'lucide-react'
 import { Button, Badge, HeaderSlot, Skeleton } from '../../components/ui'
 import ReportDocument from '../../components/report/ReportDocument'
 import {
-  getReport, updateReport, setReportStatus, shareReport, unshareReport, deleteReport,
+  getReport, updateReport, setReportStatus, shareReport, unshareReport, deleteReport, generateNarrative,
   friendlyReportError, publicReportUrl,
 } from '../../data/reports'
 import { loadMyAccess } from '../../data/nextTodo'
@@ -22,6 +22,7 @@ export default function ReportDetail({ id, onBack }) {
   const [err, setErr] = useState(null)
   const [busy, setBusy] = useState('')
   const [copied, setCopied] = useState(false)
+  const [aiNote, setAiNote] = useState('')
 
   const apply = (r) => {
     if (!r) { setErr('Report tidak ditemukan (mungkin sudah dihapus).'); return }
@@ -63,6 +64,18 @@ export default function ReportDetail({ id, onBack }) {
     await setReportStatus(id, 'final')
   })
   const unlock = () => run('unlock', () => setReportStatus(id, 'draft'))
+  // Narasi AI: hasil masuk ke editor (belum tersimpan) — tim meninjau lalu Simpan.
+  const fillAi = async () => {
+    const cur = cleanTexts(texts)
+    if ((cur.summary || cur.insights || cur.plan).trim() &&
+      !window.confirm('Ganti Ringkasan, Hal penting, dan Rencana dengan draft dari AI? Catatan tidak disentuh.')) return
+    setBusy('ai'); setErr(null); setAiNote('')
+    try {
+      const t = await generateNarrative(id)
+      setTexts({ ...cur, summary: t.summary || cur.summary, insights: t.insights || cur.insights, plan: t.plan || cur.plan })
+      setAiNote('Draft AI dimasukkan — periksa angka & nama, sunting bila perlu, lalu Simpan teks.')
+    } catch (e) { setErr(friendlyReportError(e)) } finally { setBusy('') }
+  }
   const share = () => run('share', () => shareReport(id))
   const unshare = () => {
     if (!window.confirm('Cabut link baca-saja? Brand yang memegang link lama tidak bisa membukanya lagi.')) return
@@ -99,6 +112,8 @@ export default function ReportDetail({ id, onBack }) {
               <>
                 <p className="text-xs text-ink-faint">Draft: teks tim bisa diubah langsung di dokumen. Kunci report sebelum dikirim ke brand.</p>
                 {access.canWrite && <>
+                  <Button className="w-full" variant="soft" tone="violet" icon={Sparkles} onClick={fillAi} disabled={!!busy}>{busy === 'ai' ? 'AI sedang menulis… (±20 dtk)' : 'Isi teks dengan AI'}</Button>
+                  {aiNote && <p className="text-[11px] text-violet-400">{aiNote}</p>}
                   <Button className="w-full" icon={Save} onClick={saveTexts} disabled={!dirty || !!busy}>{busy === 'save' ? 'Menyimpan…' : dirty ? 'Simpan teks' : 'Teks tersimpan'}</Button>
                   <Button className="w-full" variant="primary" icon={Lock} onClick={lock} disabled={!!busy}>{busy === 'lock' ? 'Mengunci…' : 'Kunci report'}</Button>
                 </>}

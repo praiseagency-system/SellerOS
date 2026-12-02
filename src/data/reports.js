@@ -8,6 +8,7 @@
 // Pengumpul data (gatherStore/gatherAds) memuat sumber yang sudah ada lalu
 // menyerahkannya ke penyusun murni di utils/reportSnapshot.js.
 import { supabase } from '../lib/supabase'
+import { postJson } from '../lib/apiClient'
 import { getCurrentWorkspaceId } from '../utils/workspace'
 import { loadStore } from './storeDataset'
 import { listImports, loadCreatives } from './gmvmaxImports'
@@ -35,6 +36,8 @@ export function friendlyReportError(e) {
   if (/report is final/.test(msg)) return 'Report sudah dikunci — buka kunci dulu untuk mengubah teks.'
   if (/report must be final/.test(msg)) return 'Kunci report dulu sebelum membuat link baca-saja.'
   if (/snapshot too large/.test(msg)) return 'Data report terlalu besar untuk disimpan. Persempit periodenya.'
+  if (/ai_unconfigured|AI belum dikonfigurasi/.test(msg)) return 'AI belum dikonfigurasi di server (ANTHROPIC_*). Isi teks manual dulu.'
+  if (/balasan non-JSON \((404|405)\)/.test(msg)) return 'Endpoint AI tidak tersedia di server ini (dev lokal tanpa fungsi api/). Coba di deploy Vercel.'
   if (/57014|statement timeout|canceling statement/i.test(msg)) return 'Database sedang sibuk (timeout). Tunggu sebentar lalu coba lagi.'
   return msg || 'Gagal. Coba lagi.'
 }
@@ -84,6 +87,13 @@ export async function unshareReport(id) {
 export async function deleteReport(id) {
   const { error } = await supabase.rpc('report_delete', { p_id: id })
   if (error) throw error
+}
+
+// Narasi AI (fase 2): server membaca snapshot report ini sendiri (RLS) lalu
+// mengembalikan { summary, insights, plan } — TIDAK disimpan; tim meninjau dulu.
+export async function generateNarrative(id) {
+  const { texts } = await postJson('/api/report/narrative', { workspace_id: wsOrThrow(), report_id: id })
+  return texts
 }
 
 // Halaman publik (anon): hanya isi report final yang tokennya cocok.
