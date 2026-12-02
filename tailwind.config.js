@@ -22,9 +22,19 @@ export default {
         8: '0.08',
         12: '0.12',
       },
+      fontFamily: {
+        sans: ['"Plus Jakarta Sans"', 'Inter', 'ui-sans-serif', 'system-ui', '-apple-system', '"Segoe UI"', 'Roboto', 'Arial', 'sans-serif'],
+        mono: ['"JetBrains Mono"', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace'],
+      },
+      // Redesign Pikat (Tahap 1): bayangan kartu & popover ikut tema (index.css).
+      boxShadow: {
+        card: 'var(--shadow-card)',
+        pop: 'var(--shadow-pop)',
+      },
       // Token semantik berbasis CSS variable → otomatis ikut tema (lihat index.css).
       colors: {
         app: 'rgb(var(--c-app) / <alpha-value>)',
+        sidebar: 'rgb(var(--c-sidebar) / <alpha-value>)',
         surface: 'rgb(var(--c-surface) / <alpha-value>)',
         surface2: 'rgb(var(--c-surface2) / <alpha-value>)',
         line: 'rgb(var(--c-line) / <alpha-value>)',

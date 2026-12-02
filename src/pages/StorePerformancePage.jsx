@@ -3,7 +3,13 @@ import { useState, useMemo, useRef, useEffect } from 'react'
 import {
   Upload, FileSpreadsheet, X, TrendingUp, Store, CalendarRange, Sparkles, AlertTriangle,
   Package, Tags, Clock, MapPin, CreditCard, Truck, BookOpen, ChevronDown, Check,
+  ShoppingCart, Users, Receipt, XCircle, Trophy, Award,
 } from 'lucide-react'
+import UiKpiCard from '../components/ui/KpiCard'
+import { CHART_TOOLTIP, CHART_GRID } from '../utils/chartTheme'
+import HeaderSlot from '../components/ui/HeaderSlot'
+import Button from '../components/ui/Button'
+import { SkeletonKpi } from '../components/ui/Skeleton'
 import {
   ResponsiveContainer, PieChart, Pie, Cell, BarChart, Bar, LineChart, Line,
   ComposedChart, XAxis, YAxis, Tooltip, Legend, CartesianGrid,
@@ -17,6 +23,7 @@ import { matchVouchersToAmount } from '../utils/voucher'
 import Modal from '../components/Modal'
 import MonthPicker from '../components/MonthPicker'
 import { PlatformIcon } from '../components/PlatformIcon'
+import SegmentedControl from '../components/ui/SegmentedControl'
 
 const MONTHS_ID = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des']
 const monthKey = (t) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` }
@@ -178,36 +185,32 @@ export default function StorePerformancePage() {
   ]
 
   return (
-    <div className="p-5">
-      {/* Header: status data + tombol Import (ringkas, modal saat dipencet) */}
-      <div className="flex items-center justify-between gap-3 mb-3">
-        <div className="min-w-0">
-          {store.files.length > 0 ? (
-            <p className="text-xs text-ink-muted">
-              <span className="font-semibold text-ink">{store.files.length} file</span>
-              {' · '}{fmtNum(store.lines.length)} baris
-              {monthOptions.length > 1 && <span> · data {monthLabel(monthOptions[0])}–{monthLabel(monthOptions.at(-1))}</span>}
-              {store.dupRemoved > 0 && <span className="text-amber-400"> · {fmtNum(store.dupRemoved)} duplikat digabung</span>}
-            </p>
-          ) : (
-            <p className="text-xs text-ink-faint">{loading ? 'Memuat data toko…' : 'Belum ada data terimport'}</p>
-          )}
-        </div>
-        <div className="flex items-center gap-2 flex-shrink-0">
-          {monthOptions.length > 0 && (
-            <MonthPicker enabledMonths={monthOptions} allowLifetime value={period} onChange={setPeriod} align="right" />
-          )}
-          <button onClick={() => setShowImport(true)} disabled={busy}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-semibold bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-40 transition-colors">
-            <Upload className="w-4 h-4" />{busy ? 'Memproses…' : 'Import Data'}
-          </button>
-        </div>
-      </div>
+    <div className="px-4 sm:px-6 py-5 sm:py-6">
+      {/* Header (redesign Pikat Tahap 4): pemilih periode + Import pindah ke
+          kanan atas judul; status data jadi baris meta di bawahnya. Dulu satu
+          baris di dalam konten yang terjepit di layar HP. */}
+      <HeaderSlot meta={store.files.length > 0 ? (
+        <span>
+          <span className="font-semibold text-ink-muted">{store.files.length} file</span>
+          {' · '}{fmtNum(store.lines.length)} baris
+          {monthOptions.length > 1 && <span> · data {monthLabel(monthOptions[0])}–{monthLabel(monthOptions.at(-1))}</span>}
+          {store.dupRemoved > 0 && <span className="text-amber-400"> · {fmtNum(store.dupRemoved)} duplikat digabung</span>}
+        </span>
+      ) : (
+        <span>{loading ? 'Memuat data toko…' : 'Belum ada data terimport'}</span>
+      )}>
+        {monthOptions.length > 0 && (
+          <MonthPicker enabledMonths={monthOptions} allowLifetime value={period} onChange={setPeriod} align="right" />
+        )}
+        <Button variant="primary" icon={Upload} onClick={() => setShowImport(true)} disabled={busy} className="!h-[50px] rounded-xl">
+          {busy ? 'Memproses…' : 'Import Data'}
+        </Button>
+      </HeaderSlot>
 
       {loading ? (
-        <div className="mt-6 bg-surface rounded-2xl border border-line/10 shadow-sm flex flex-col items-center justify-center text-center p-12 min-h-[260px]">
-          <div className="w-8 h-8 rounded-full border-2 border-blue-500/30 border-t-blue-500 animate-spin mb-3" />
-          <p className="text-sm text-ink-muted">Memuat data toko…</p>
+        // Skeleton bentuk tab Ringkasan (8 kartu KPI) — pemuatan bisa ±20 dtk.
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3" role="status" aria-label="Memuat data toko">
+          {Array.from({ length: 8 }).map((_, i) => <SkeletonKpi key={i} />)}
         </div>
       ) : !stats ? (
         <div className="mt-6 bg-surface rounded-2xl border border-line/10 shadow-sm flex flex-col items-center justify-center text-center p-12 min-h-[260px]">
@@ -216,39 +219,24 @@ export default function StorePerformancePage() {
           </div>
           <p className="text-sm font-medium text-ink">Upload sekali, dashboard langsung jadi</p>
           <p className="text-xs text-ink-faint mt-1 max-w-[280px]">Deteksi marketplace, normalisasi, pembagian mingguan, dan analitik — semua otomatis tanpa setup.</p>
-          <button onClick={() => setShowImport(true)}
-            className="mt-4 flex items-center gap-2 px-4 py-2 text-sm font-semibold bg-blue-600 text-white rounded-xl hover:bg-blue-700 transition-colors">
-            <Upload className="w-4 h-4" /> Import Data
-          </button>
+          <Button variant="primary" icon={Upload} onClick={() => setShowImport(true)} className="mt-4">Import Data</Button>
         </div>
       ) : (
         <>
           {/* Filter marketplace — hanya muncul bila ada >1 sumber */}
           {mpOptions.length > 1 && (
-            <div className="mt-6 flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs font-semibold text-ink-muted">Marketplace:</span>
-              {['all', ...mpOptions].map(opt => (
-                <button key={opt} onClick={() => setMpFilter(opt)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
-                    mp === opt ? 'bg-blue-600 text-white border-transparent' : 'border-line/15 text-ink-muted hover:text-ink hover:border-line/30'
-                  }`}>
-                  {opt === 'all' ? 'Semua' : opt}
-                </button>
-              ))}
+              <SegmentedControl size="sm" ariaLabel="Filter marketplace" value={mp} onChange={setMpFilter}
+                options={['all', ...mpOptions].map(opt => ({ value: opt, label: opt === 'all' ? 'Semua' : opt }))} />
             </div>
           )}
 
           {/* Tabs */}
-          <div className={`${mpOptions.length > 1 ? 'mt-4' : 'mt-6'} mb-4 flex gap-1.5 border-b border-line/8`}>
-            {TABS.map(t => (
-              <button key={t.id} onClick={() => setTab(t.id)}
-                className={`flex items-center gap-1.5 px-3 py-2 text-sm font-medium border-b-2 -mb-px transition-colors ${
-                  tab === t.id ? 'border-blue-500 text-blue-400' : 'border-transparent text-ink-muted hover:text-ink'
-                }`}>
-                <t.icon className="w-4 h-4" />{t.label}
-              </button>
-            ))}
-            <span className="ml-auto self-center text-xs text-ink-faint">{stats.months.join(', ')}</span>
+          <div className={`${mpOptions.length > 1 ? 'mt-4' : ''} mb-4 flex items-center gap-3 flex-wrap`}>
+            <SegmentedControl ariaLabel="Analisis Performa Toko" value={tab} onChange={setTab}
+              options={TABS.map(t => ({ value: t.id, label: t.label, icon: t.icon }))} />
+            <span className="ml-auto text-xs text-ink-faint">{stats.months.join(', ')}</span>
           </div>
 
           {tab === 'ringkasan' && <Ringkasan stats={stats} insights={insights} />}
@@ -492,15 +480,10 @@ function ExportGuide({ platform }) {
   )
 }
 
-// Compact (2026-07-12) — resep sama dgn StatCard/StatCompact di menu lain.
-function KpiCard({ label, value, sub }) {
-  return (
-    <div className="glass-card rounded-lg px-3 py-2 min-w-0">
-      <p className="text-[10px] font-medium uppercase tracking-wide text-ink-faint truncate">{label}</p>
-      <p className="text-sm font-semibold text-ink-strong tabular-nums mt-0.5">{value}</p>
-      {sub && <p className="text-[10px] text-ink-faint mt-0.5 truncate leading-tight">{sub}</p>}
-    </div>
-  )
+// Kartu KPI Performa Toko. Compact sejak 2026-07-12; redesign Pikat Tahap 4
+// (2026-12-02, user: "ya, ganti semua") → KpiCard gaya Pikat bertile ikon.
+function KpiCard({ label, value, sub, icon, tone }) {
+  return <UiKpiCard label={label} value={value} sub={sub || null} icon={icon} tone={tone} />
 }
 
 function Ringkasan({ stats, insights }) {
@@ -508,14 +491,14 @@ function Ringkasan({ stats, insights }) {
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
-        <KpiCard label="Total GMV" value={fmtRpShort(o.gmv)} sub={fmtRp(o.gmv)} />
-        <KpiCard label="Total Pesanan" value={fmtNum(o.orders)} />
-        <KpiCard label="Total Pembeli" value={fmtNum(o.buyers)} />
-        <KpiCard label="Unit Terjual" value={fmtNum(o.units)} />
-        <KpiCard label="AOV (Nilai/Pesanan)" value={fmtRp(o.aov)} />
-        <KpiCard label="ASP (Harga/Unit)" value={fmtRp(o.asp)} />
-        <KpiCard label="Tingkat Pembatalan" value={`${o.cancelRate.toFixed(1)}%`} />
-        <KpiCard label="Marketplace" value={fmtNum(stats.marketplaces.length)} sub={stats.marketplaces.map(m => m.name).join(', ')} />
+        <KpiCard icon={TrendingUp} tone="green" label="Total GMV" value={fmtRpShort(o.gmv)} sub={fmtRp(o.gmv)} />
+        <KpiCard icon={ShoppingCart} tone="cyan" label="Total Pesanan" value={fmtNum(o.orders)} />
+        <KpiCard icon={Users} tone="blue" label="Total Pembeli" value={fmtNum(o.buyers)} />
+        <KpiCard icon={Package} tone="orange" label="Unit Terjual" value={fmtNum(o.units)} />
+        <KpiCard icon={Receipt} tone="amber" label="AOV (Nilai/Pesanan)" value={fmtRp(o.aov)} />
+        <KpiCard icon={Tags} tone="violet" label="ASP (Harga/Unit)" value={fmtRp(o.asp)} />
+        <KpiCard icon={XCircle} tone="red" label="Tingkat Pembatalan" value={`${o.cancelRate.toFixed(1)}%`} />
+        <KpiCard icon={Store} tone="indigo" label="Marketplace" value={fmtNum(stats.marketplaces.length)} sub={stats.marketplaces.map(m => m.name).join(', ')} />
       </div>
 
       <div className="bg-surface rounded-2xl border border-line/10 shadow-sm p-4">
@@ -548,7 +531,7 @@ function Marketplace({ stats }) {
               <Pie data={donut} dataKey="value" nameKey="name" innerRadius={55} outerRadius={85} paddingAngle={2}>
                 {donut.map(d => <Cell key={d.name} fill={MP_COLOR[d.name] || '#6b7280'} />)}
               </Pie>
-              <Tooltip formatter={v => fmtRp(v)} contentStyle={{ background: '#1a1a1a', border: '1px solid #333', borderRadius: 12, fontSize: 12 }} />
+              <Tooltip formatter={v => fmtRp(v)} contentStyle={CHART_TOOLTIP} />
               <Legend />
             </PieChart>
           </ResponsiveContainer>
@@ -559,7 +542,7 @@ function Marketplace({ stats }) {
             <BarChart data={data} layout="vertical" margin={{ left: 10 }}>
               <XAxis type="number" tickFormatter={fmtRpShort} tick={{ fontSize: 11, fill: '#888' }} />
               <YAxis type="category" dataKey="name" width={80} tick={{ fontSize: 12, fill: '#aaa' }} />
-              <Tooltip formatter={v => fmtRp(v)} contentStyle={{ background: '#1a1a1a', border: '1px solid #333', borderRadius: 12, fontSize: 12 }} />
+              <Tooltip formatter={v => fmtRp(v)} contentStyle={CHART_TOOLTIP} />
               <Bar dataKey="gmv" radius={[0, 6, 6, 0]}>
                 {data.map(d => <Cell key={d.name} fill={MP_COLOR[d.name] || '#6b7280'} />)}
               </Bar>
@@ -610,10 +593,10 @@ function Mingguan({ stats }) {
         <h3 className="text-sm font-semibold text-ink-strong mb-3">Tren GMV Mingguan</h3>
         <ResponsiveContainer width="100%" height={240}>
           <LineChart data={data} margin={{ left: 5, right: 10 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="#ffffff10" />
+            <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} />
             <XAxis dataKey="name" tick={{ fontSize: 12, fill: '#aaa' }} />
             <YAxis tickFormatter={fmtRpShort} tick={{ fontSize: 11, fill: '#888' }} />
-            <Tooltip formatter={v => fmtRp(v)} contentStyle={{ background: '#1a1a1a', border: '1px solid #333', borderRadius: 12, fontSize: 12 }} />
+            <Tooltip formatter={v => fmtRp(v)} contentStyle={CHART_TOOLTIP} />
             <Line type="monotone" dataKey="gmv" stroke="#3b82f6" strokeWidth={2.5} dot={{ r: 4 }} />
           </LineChart>
         </ResponsiveContainer>
@@ -658,20 +641,20 @@ function Produk({ stats }) {
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <KpiCard label="Total Produk" value={fmtNum(stats.products.length)} />
-        <KpiCard label="Top 20% Produk" value={fmtNum(stats.top20Count)} sub={`menyumbang ${stats.top20Share.toFixed(0)}% revenue`} />
-        <KpiCard label="Produk Kelas A" value={fmtNum(stats.products.filter(p => p.abc === 'A').length)} sub="≤80% revenue kumulatif" />
+        <KpiCard icon={Package} tone="blue" label="Total Produk" value={fmtNum(stats.products.length)} />
+        <KpiCard icon={Trophy} tone="amber" label="Top 20% Produk" value={fmtNum(stats.top20Count)} sub={`menyumbang ${stats.top20Share.toFixed(0)}% revenue`} />
+        <KpiCard icon={Award} tone="green" label="Produk Kelas A" value={fmtNum(stats.products.filter(p => p.abc === 'A').length)} sub="≤80% revenue kumulatif" />
       </div>
 
       <div className="bg-surface rounded-2xl border border-line/10 shadow-sm p-4">
         <h3 className="text-sm font-semibold text-ink-strong mb-3">Pareto / ABC (Top 12)</h3>
         <ResponsiveContainer width="100%" height={260}>
           <ComposedChart data={pareto} margin={{ left: 5, right: 5 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="#ffffff10" />
+            <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} />
             <XAxis dataKey="name" tick={{ fontSize: 10, fill: '#888' }} interval={0} angle={-30} textAnchor="end" height={60} />
             <YAxis yAxisId="l" tickFormatter={fmtRpShort} tick={{ fontSize: 11, fill: '#888' }} />
             <YAxis yAxisId="r" orientation="right" domain={[0, 100]} tickFormatter={v => v + '%'} tick={{ fontSize: 11, fill: '#888' }} />
-            <Tooltip formatter={(v, n) => n === 'cum' ? v + '%' : fmtRp(v)} contentStyle={{ background: '#1a1a1a', border: '1px solid #333', borderRadius: 12, fontSize: 12 }} />
+            <Tooltip formatter={(v, n) => n === 'cum' ? v + '%' : fmtRp(v)} contentStyle={CHART_TOOLTIP} />
             <Bar yAxisId="l" dataKey="gmv" fill="#3b82f6" radius={[4, 4, 0, 0]} />
             <Line yAxisId="r" dataKey="cum" stroke="#f97316" strokeWidth={2} dot={{ r: 3 }} />
           </ComposedChart>
@@ -727,8 +710,8 @@ function Kategori({ stats }) {
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <KpiCard label="Total Kategori" value={fmtNum(cats.length)} />
-        <KpiCard label="Kategori Teratas" value={cats[0]?.name || '—'} sub={cats[0] ? `${cats[0].share.toFixed(0)}% GMV` : ''} />
+        <KpiCard icon={Tags} tone="violet" label="Total Kategori" value={fmtNum(cats.length)} />
+        <KpiCard icon={Trophy} tone="amber" label="Kategori Teratas" value={cats[0]?.name || '—'} sub={cats[0] ? `${cats[0].share.toFixed(0)}% GMV` : ''} />
       </div>
       <div className="bg-surface rounded-2xl border border-line/10 shadow-sm p-4">
         <h3 className="text-sm font-semibold text-ink-strong mb-3">Kontribusi GMV per Kategori (Top 8)</h3>
@@ -737,7 +720,7 @@ function Kategori({ stats }) {
             <Pie data={donut} dataKey="value" nameKey="name" innerRadius={55} outerRadius={88} paddingAngle={2}>
               {donut.map((d, i) => <Cell key={d.name} fill={PAL[i % PAL.length]} />)}
             </Pie>
-            <Tooltip formatter={v => fmtRp(v)} contentStyle={{ background: '#1a1a1a', border: '1px solid #333', borderRadius: 12, fontSize: 12 }} />
+            <Tooltip formatter={v => fmtRp(v)} contentStyle={CHART_TOOLTIP} />
             <Legend />
           </PieChart>
         </ResponsiveContainer>
@@ -755,8 +738,8 @@ function Waktu({ stats }) {
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <KpiCard label="Hari Terlaris" value={time.bestDay?.day || '—'} sub={time.bestDay ? `${fmtRp(time.bestDay.gmv)} · ${fmtNum(time.bestDay.orders)} pesanan` : ''} />
-        <KpiCard label="Jam Puncak" value={time.bestHour ? `${String(time.bestHour.hour).padStart(2, '0')}:00` : '—'} sub={time.bestHour ? `${fmtRp(time.bestHour.gmv)} · ${fmtNum(time.bestHour.orders)} pesanan` : ''} />
+        <KpiCard icon={CalendarRange} tone="indigo" label="Hari Terlaris" value={time.bestDay?.day || '—'} sub={time.bestDay ? `${fmtRp(time.bestDay.gmv)} · ${fmtNum(time.bestDay.orders)} pesanan` : ''} />
+        <KpiCard icon={Clock} tone="cyan" label="Jam Puncak" value={time.bestHour ? `${String(time.bestHour.hour).padStart(2, '0')}:00` : '—'} sub={time.bestHour ? `${fmtRp(time.bestHour.gmv)} · ${fmtNum(time.bestHour.orders)} pesanan` : ''} />
       </div>
 
       {/* Top 5 Hari + Top 5 Jam — 2 kolom */}
@@ -838,10 +821,10 @@ function Waktu({ stats }) {
         <h3 className="text-sm font-semibold text-ink-strong mb-3">GMV per Jam</h3>
         <ResponsiveContainer width="100%" height={200}>
           <BarChart data={time.byHour} margin={{ left: 5, right: 5 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="#ffffff10" />
+            <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} />
             <XAxis dataKey="hour" tick={{ fontSize: 10, fill: '#888' }} interval={1} />
             <YAxis tickFormatter={fmtRpShort} tick={{ fontSize: 11, fill: '#888' }} />
-            <Tooltip formatter={v => fmtRp(v)} labelFormatter={h => `Jam ${h}:00`} contentStyle={{ background: '#1a1a1a', border: '1px solid #333', borderRadius: 12, fontSize: 12 }} />
+            <Tooltip formatter={v => fmtRp(v)} labelFormatter={h => `Jam ${h}:00`} contentStyle={CHART_TOOLTIP} />
             <Bar dataKey="gmv" fill="#3b82f6" radius={[3, 3, 0, 0]} />
           </BarChart>
         </ResponsiveContainer>
@@ -882,8 +865,8 @@ function Lokasi({ stats, mp, lsf }) {
     <div className="space-y-3">
       {showLSF && <LogisticsCard lsf={lsf} />}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <KpiCard label="Provinsi Teratas" value={stats.provinces[0]?.name || '—'} sub={stats.provinces[0] ? `${stats.provinces[0].share.toFixed(0)}% GMV` : ''} />
-        <KpiCard label="Kota Teratas" value={stats.cities[0]?.name || '—'} sub={stats.cities[0] ? `${stats.cities[0].share.toFixed(0)}% GMV` : ''} />
+        <KpiCard icon={MapPin} tone="pink" label="Provinsi Teratas" value={stats.provinces[0]?.name || '—'} sub={stats.provinces[0] ? `${stats.provinces[0].share.toFixed(0)}% GMV` : ''} />
+        <KpiCard icon={MapPin} tone="orange" label="Kota Teratas" value={stats.cities[0]?.name || '—'} sub={stats.cities[0] ? `${stats.cities[0].share.toFixed(0)}% GMV` : ''} />
       </div>
       <div className="bg-surface rounded-2xl border border-line/10 shadow-sm p-4">
         <h3 className="text-sm font-semibold text-ink-strong mb-3">Top Provinsi (GMV)</h3>
@@ -891,7 +874,7 @@ function Lokasi({ stats, mp, lsf }) {
           <BarChart data={prov} layout="vertical" margin={{ left: 10 }}>
             <XAxis type="number" tickFormatter={fmtRpShort} tick={{ fontSize: 11, fill: '#888' }} />
             <YAxis type="category" dataKey="name" width={160} tick={{ fontSize: 10, fill: '#aaa' }} />
-            <Tooltip formatter={v => fmtRp(v)} contentStyle={{ background: '#1a1a1a', border: '1px solid #333', borderRadius: 12, fontSize: 12 }} />
+            <Tooltip formatter={v => fmtRp(v)} contentStyle={CHART_TOOLTIP} />
             <Bar dataKey="gmv" fill="#3b82f6" radius={[0, 5, 5, 0]} />
           </BarChart>
         </ResponsiveContainer>
@@ -1020,7 +1003,7 @@ function Transaksi({ stats, vouchers = [] }) {
               </Pie>
               <Tooltip
                 formatter={(v, n) => [`${fmtNum(v)} pesanan`, n]}
-                contentStyle={{ background: '#1a1a1a', border: '1px solid #333', borderRadius: 12, fontSize: 12 }} />
+                contentStyle={CHART_TOOLTIP} />
             </PieChart>
           </ResponsiveContainer>
         </div>
@@ -1086,7 +1069,7 @@ function Transaksi({ stats, vouchers = [] }) {
                   <Cell fill="rgba(255,255,255,0.08)" />
                 </Pie>
                 <Tooltip formatter={(v, n) => [`${fmtNum(v)} pesanan`, n]}
-                  contentStyle={{ background: '#1a1a1a', border: '1px solid #333', borderRadius: 12, fontSize: 12 }} />
+                  contentStyle={CHART_TOOLTIP} />
               </PieChart>
             </ResponsiveContainer>
             <div className="space-y-2 mt-1">
@@ -1163,7 +1146,7 @@ function Transaksi({ stats, vouchers = [] }) {
                   <Cell fill="rgba(255,255,255,0.08)" />
                 </Pie>
                 <Tooltip formatter={(v, n) => [`${fmtNum(v)} pesanan`, n]}
-                  contentStyle={{ background: '#1a1a1a', border: '1px solid #333', borderRadius: 12, fontSize: 12 }} />
+                  contentStyle={CHART_TOOLTIP} />
               </PieChart>
             </ResponsiveContainer>
             <div className="space-y-2 mt-1">

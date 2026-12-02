@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { BarChart3, Mail, Lock, AlertCircle, CheckCircle2 } from 'lucide-react'
+import { Mail, Lock, AlertCircle, CheckCircle2 } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { isSupabaseConfigured } from '../lib/supabase'
 
@@ -207,14 +207,17 @@ function AuthShell({ title, subtitle, children }) {
   return (
     <div className="min-h-screen flex items-center justify-center px-4 bg-app">
       <div className="w-full max-w-sm">
+        {/* Identitas "satu keluarga" dgn Pikat (redesign Tahap 4): tile logo
+            gelap + petir biru + label SELLEROS, sama dgn kepala sidebar. */}
         <div className="text-center mb-6">
-          <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-blue-600/15 mb-3">
-            <BarChart3 className="w-6 h-6 text-blue-500" />
+          <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-gray-900 mb-3 shadow-card">
+            <img src="/logo-selleros.svg" alt="" className="w-full h-full object-contain p-3" />
           </div>
-          <h1 className="text-xl font-bold text-ink-strong">{title}</h1>
+          <p className="text-[10px] font-bold text-ink-faint uppercase tracking-[0.15em]">Seller Operating System</p>
+          <h1 className="text-2xl font-bold text-ink-strong tracking-tight mt-0.5">{title}</h1>
           <p className="text-ink-muted mt-1 text-sm">{subtitle}</p>
         </div>
-        <div className="bg-surface rounded-2xl border border-line/8 shadow-xl p-5 space-y-4">
+        <div className="bg-surface rounded-2xl border border-line/10 shadow-pop p-6 space-y-4">
           {children}
         </div>
         {/* Dokumen publik wajib bisa ditemukan tanpa login — selain syarat

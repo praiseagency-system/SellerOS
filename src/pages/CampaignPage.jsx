@@ -5,6 +5,7 @@ import { productSummary, productVariations, productFees } from '../utils/product
 import { computeCalc } from '../utils/calc'
 import CampaignPanel from '../components/CampaignPanel'
 import CampaignByProductPanel from '../components/CampaignByProductPanel'
+import SegmentedControl from '../components/ui/SegmentedControl'
 
 function withMetrics(p) {
   const summary = productSummary(p)
@@ -38,16 +39,8 @@ export default function CampaignPage({ onOpenProduct }) {
 
   return (
     <div className="p-6">
-      <div className="flex items-center gap-1 mb-6 border-b border-line/8">
-        {TABS.map(t => (
-          <button key={t.id} onClick={() => setTab(t.id)} aria-current={tab === t.id ? 'page' : undefined}
-            className={`flex items-center gap-1.5 px-3 py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors ${
-              tab === t.id ? 'border-blue-500 text-ink-strong' : 'border-transparent text-ink-faint hover:text-ink-muted'
-            }`}>
-            <t.icon className="w-4 h-4" />{t.label}
-          </button>
-        ))}
-      </div>
+      <SegmentedControl className="mb-6" ariaLabel="Bagian halaman Campaign" value={tab} onChange={setTab}
+        options={TABS.map(t => ({ value: t.id, label: t.label, icon: t.icon }))} />
       {tab === 'list'
         ? <CampaignPanel products={products} />
         : <CampaignByProductPanel products={products} onOpenProduct={onOpenProduct} onOpenCampaigns={() => setTab('list')} />}

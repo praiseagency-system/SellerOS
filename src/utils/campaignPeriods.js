@@ -117,11 +117,11 @@ export function periodStatus(p, now = Date.now()) {
 }
 
 const STATUS_CLS = {
-  draft: 'bg-gray-600/20 text-gray-400',
+  draft: 'tone-muted',
   scheduled: 'bg-blue-600/12 text-blue-300',
   running: 'bg-green-500/12 text-green-300',
   gap: 'bg-amber-500/12 text-amber-300',
-  ended: 'bg-gray-600/20 text-gray-400',
+  ended: 'tone-muted',
 }
 
 // Status campaign dari SEMUA periode: berjalan bila sekarang ada di salah satu

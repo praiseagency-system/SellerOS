@@ -238,7 +238,7 @@ function FolderGroup({ folder, open, onToggle, portalToken }) {
 // Badge status persetujuan — ringkasan per SKU, sejalan dengan halaman /approve.
 function approvalBadge(sum, ended) {
   if (!sum.total) return { label: 'Belum ada SKU', cls: 'bg-fill/8 text-ink-muted' }
-  if (sum.pending > 0 && ended) return { label: `${sum.pending} SKU tak diputuskan`, cls: 'bg-gray-600/20 text-gray-400' }
+  if (sum.pending > 0 && ended) return { label: `${sum.pending} SKU tak diputuskan`, cls: 'tone-muted' }
   if (sum.pending > 0) return { label: `${sum.pending} SKU menunggu`, cls: 'bg-amber-500/12 text-amber-300' }
   if (sum.rejected === sum.total) return { label: 'Semua ditolak', cls: 'bg-red-500/12 text-red-300' }
   if (sum.rejected > 0) return { label: `${sum.approved} disetujui · ${sum.rejected} ditolak`, cls: 'bg-red-500/12 text-red-300' }

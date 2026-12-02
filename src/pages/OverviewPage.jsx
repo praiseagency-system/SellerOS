@@ -2,39 +2,43 @@
 // Performa Toko (marketplace sendiri), Kuadran Traffic. Read-only dari
 // GmvMaxContext + QuadrantContext + loadStore (per-workspace). Dirender di
 // dalam GmvMaxProvider (App.jsx) & QuadrantProvider (Layout).
+//
+// Redesign Pikat Tahap 3 (2026-12-02): tiap domain jadi SectionCard (judul di
+// dalam kartu + tombol Buka) berisi KpiCard bertile ikon; angka diringkas
+// ("Rp 12,3 Jt", angka penuh di tooltip); pemilih periode GMV Max pindah ke
+// kanan atas judul halaman. Data & perhitungan tidak berubah.
 import { useState, useEffect, useMemo } from 'react'
 import {
   TrendingUp, Wallet, ShoppingCart, Gauge, Rocket, Building2, LayoutGrid,
-  Calculator, Package, Megaphone, ArrowRight, Loader2, AlertTriangle, Receipt, Users,
+  Calculator, Package, Megaphone, ArrowRight, Loader2, AlertTriangle, Receipt, Users, Wrench,
 } from 'lucide-react'
 import { useGmvMax } from '../contexts/GmvMaxContext'
 import { useQuadrant } from '../contexts/QuadrantContext'
-import { StatCompact, DeltaBadge, fmtRp, fmtRpC, fmtRoasX } from '../components/gmvmax/ui'
+import { fmtRoasX } from '../components/gmvmax/ui'
+import { KpiCard, SectionCard, PeriodChip, Button, IconTile, SkeletonKpi } from '../components/ui'
+import GmvPeriodControl from '../components/gmvmax/GmvPeriodControl'
+import { fmtRpRingkas, fmtRp, fmtAngka } from '../utils/format'
 import { loadStore } from '../data/storeDataset'
 import { computeStore } from '../utils/storeAnalytics'
 
-const nID = (v) => (v ?? 0).toLocaleString('id-ID')
+// KpiCard di dalam SectionCard: permukaan satu tingkat lebih gelap, tanpa
+// bayangan — meniru sel "Financial Overview" Pikat.
+const INNER = '!bg-surface2 !shadow-none'
 
-// Header seksi domain + link "Buka".
-function SectionHead({ icon: Icon, tone, title, onOpen }) {
+function OpenButton({ onClick }) {
   return (
-    <div className="flex items-center gap-2 mb-2">
-      <Icon className={`w-4 h-4 ${tone}`} />
-      <h3 className="text-[10px] font-semibold uppercase tracking-widest text-ink-muted">{title}</h3>
-      {onOpen && (
-        <button onClick={onOpen} className="ml-auto text-[10px] text-blue-400 hover:text-blue-300 inline-flex items-center gap-0.5">
-          Buka <ArrowRight className="w-3 h-3" />
-        </button>
-      )}
-    </div>
+    <Button size="sm" variant="ghost" onClick={onClick} className="!text-blue-400 hover:!text-blue-300">
+      Buka <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+    </Button>
   )
 }
-// Kartu ajakan import kalau domain belum ada data.
+
+// Ajakan import kalau domain belum ada data.
 function EmptyDomain({ text, cta, onClick }) {
   return (
-    <div className="glass-card rounded-xl px-3.5 py-3 flex items-center gap-3">
-      <p className="text-xs text-ink-faint flex-1">{text}</p>
-      <button onClick={onClick} className="text-xs font-medium px-3 py-1.5 rounded-lg bg-accent text-white flex-shrink-0">{cta}</button>
+    <div className="rounded-xl border border-dashed border-line/15 px-4 py-4 flex items-center gap-3">
+      <p className="text-sm text-ink-faint flex-1">{text}</p>
+      <Button size="sm" variant="primary" onClick={onClick}>{cta}</Button>
     </div>
   )
 }
@@ -69,69 +73,84 @@ export default function OverviewPage({ onNavigate }) {
   const pt = prev?.typeTotals
 
   return (
-    <div className="p-6 space-y-5">
-      {/* ── GMV Max Ads (affiliate) ─────────────────────────────── */}
-      <section>
-        <SectionHead icon={Rocket} tone="text-blue-400" title="GMV Max Ads"
-          onOpen={hasGmv ? () => onNavigate?.('gmv_dashboard') : null} />
-        {hasGmv ? (
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
-            <StatCompact icon={TrendingUp} label="Total GMV" value={fmtRp(tt.all.revenue)}
-              delta={<DeltaBadge cur={tt.all.revenue} prev={pt?.all.revenue} fmt={fmtRpC} />}
-              sub={periodName || (prev ? `vs ${prev.name}` : null)} />
-            <StatCompact icon={Wallet} label="Ad Spend" value={fmtRp(tt.all.cost)}
-              delta={<DeltaBadge cur={tt.all.cost} prev={pt?.all.cost} fmt={fmtRpC} goodDown />} />
-            <StatCompact icon={Gauge} label="ROAS" value={fmtRoasX(tt.all.roas)}
-              sub={tt.all.cost > 0 ? `dari spend ${fmtRpC(tt.all.cost)}` : null} />
-            <StatCompact icon={ShoppingCart} label="Orders" value={nID(tt.all.orders)}
-              delta={<DeltaBadge cur={tt.all.orders} prev={pt?.all.orders} />}
-              sub={`${nID(campaigns.length)} campaign aktif`} />
-          </div>
-        ) : (
-          <EmptyDomain text="Belum ada data GMV Max — import export creative TikTok Shop."
-            cta="Import" onClick={() => onNavigate?.('gmv_input')} />
-        )}
-      </section>
+    <div className="px-4 sm:px-6 py-5 sm:py-6 space-y-5">
+      {hasGmv && <GmvPeriodControl />}
 
-      {/* ── Performa Toko (marketplace sendiri) ──────────────────── */}
-      <section>
-        <SectionHead icon={Building2} tone="text-orange-400" title="Performa Toko"
-          onOpen={storeStats ? () => onNavigate?.('performance') : null} />
-        {store == null ? (
-          <div className="glass-card rounded-xl px-3.5 py-3 text-xs text-ink-faint flex items-center gap-2">
-            <Loader2 className="w-3.5 h-3.5 animate-spin" /> Memuat data toko…
-          </div>
-        ) : storeStats ? (
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
-            <StatCompact icon={TrendingUp} tone="green" label="GMV Toko" value={fmtRp(storeStats.overview.gmv)}
-              sub={storeStats.marketplaces.slice(0, 3).map(m => `${m.name} ${Math.round(m.share)}%`).join(' · ')} />
-            <StatCompact icon={Package} tone="violet" label="Pesanan" value={nID(storeStats.overview.orders)} />
-            <StatCompact icon={Receipt} tone="amber" label="AOV" value={fmtRp(Math.round(storeStats.overview.aov))} />
-            <StatCompact icon={Users} tone="blue" label="Pembeli" value={nID(storeStats.overview.buyers)} />
-          </div>
-        ) : (
-          <EmptyDomain text="Belum ada data toko — import export pesanan Shopee / TikTok."
-            cta="Import" onClick={() => onNavigate?.('performance')} />
-        )}
-      </section>
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
+        {/* ── GMV Max Ads (affiliate) ─────────────────────────────── */}
+        <SectionCard icon={Rocket} title="GMV Max Ads"
+          subtitle={hasGmv ? (prev ? `dibanding ${prev.name}` : 'Iklan GMV Max TikTok Shop') : null}
+          right={hasGmv && <>
+            {periodName && <PeriodChip>{periodName}</PeriodChip>}
+            <OpenButton onClick={() => onNavigate?.('gmv_dashboard')} />
+          </>}
+        >
+          {hasGmv ? (
+            <div className="grid grid-cols-2 gap-3">
+              <KpiCard className={INNER} icon={TrendingUp} tone="indigo" label="Total GMV"
+                value={fmtRpRingkas(tt.all.revenue)} valueTitle={fmtRp(tt.all.revenue)}
+                cur={tt.all.revenue} prev={pt?.all.revenue} fmtDelta={fmtRpRingkas} />
+              <KpiCard className={INNER} icon={Wallet} tone="pink" label="Ad Spend"
+                value={fmtRpRingkas(tt.all.cost)} valueTitle={fmtRp(tt.all.cost)}
+                cur={tt.all.cost} prev={pt?.all.cost} fmtDelta={fmtRpRingkas} goodDown />
+              <KpiCard className={INNER} icon={Gauge} tone="violet" label="ROAS"
+                value={fmtRoasX(tt.all.roas)}
+                sub={tt.all.cost > 0 ? `dari spend ${fmtRpRingkas(tt.all.cost)}` : null} />
+              <KpiCard className={INNER} icon={ShoppingCart} tone="orange" label="Orders"
+                value={fmtAngka(tt.all.orders)} sub={`${fmtAngka(campaigns.length)} campaign aktif`}
+                cur={tt.all.orders} prev={pt?.all.orders} fmtDelta={fmtAngka} />
+            </div>
+          ) : (
+            <EmptyDomain text="Belum ada data GMV Max — import export creative TikTok Shop."
+              cta="Import" onClick={() => onNavigate?.('gmv_input')} />
+          )}
+        </SectionCard>
+
+        {/* ── Performa Toko (marketplace sendiri) ──────────────────── */}
+        <SectionCard icon={Building2} title="Performa Toko"
+          subtitle={storeStats ? storeStats.marketplaces.slice(0, 3).map(m => `${m.name} ${Math.round(m.share)}%`).join(' · ') : null}
+          right={storeStats && <OpenButton onClick={() => onNavigate?.('performance')} />}
+        >
+          {store == null ? (
+            <div className="grid grid-cols-2 gap-3" role="status" aria-label="Memuat data toko">
+              {[0, 1, 2, 3].map(i => <SkeletonKpi key={i} />)}
+            </div>
+          ) : storeStats ? (
+            <div className="grid grid-cols-2 gap-3">
+              <KpiCard className={INNER} icon={TrendingUp} tone="green" label="GMV Toko"
+                value={fmtRpRingkas(storeStats.overview.gmv)} valueTitle={fmtRp(storeStats.overview.gmv)} />
+              <KpiCard className={INNER} icon={Package} tone="cyan" label="Pesanan"
+                value={fmtAngka(storeStats.overview.orders)} />
+              <KpiCard className={INNER} icon={Receipt} tone="amber" label="AOV"
+                value={fmtRp(storeStats.overview.aov)} sub="nilai rata-rata per pesanan" />
+              <KpiCard className={INNER} icon={Users} tone="blue" label="Pembeli"
+                value={fmtAngka(storeStats.overview.buyers)} />
+            </div>
+          ) : (
+            <EmptyDomain text="Belum ada data toko — import export pesanan Shopee / TikTok."
+              cta="Import" onClick={() => onNavigate?.('performance')} />
+          )}
+        </SectionCard>
+      </div>
 
       {/* ── Kuadran Traffic ──────────────────────────────────────── */}
-      <section>
-        <SectionHead icon={LayoutGrid} tone="text-violet-400" title="Kuadran Traffic"
-          onOpen={hasQuad ? () => onNavigate?.('quadrant') : null} />
+      <SectionCard icon={LayoutGrid} title="Kuadran Traffic"
+        subtitle={hasQuad ? 'Sebaran produk menurut traffic & konversi' : null}
+        right={hasQuad && <OpenButton onClick={() => onNavigate?.('quadrant')} />}
+      >
         {hasQuad ? (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5">
-            <div className="grid grid-cols-2 gap-2.5">
-              <QuadCell n={quad[1]} label="High traffic · High conv" cls="border-emerald-500/25 bg-emerald-500/[0.08]" />
-              <QuadCell n={quad[3]} label="High traffic · Low conv" cls="border-amber-500/25 bg-amber-500/[0.08]" />
-              <QuadCell n={quad[2]} label="Low traffic · High conv" cls="border-blue-500/25 bg-blue-500/[0.08]" />
-              <QuadCell n={quad[4]} label="Low traffic · Low conv" cls="border-red-500/25 bg-red-500/[0.08]" />
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+            <div className="lg:col-span-2 grid grid-cols-2 gap-3">
+              <QuadCell n={quad[1]} label="High traffic · High conv" tone="green" />
+              <QuadCell n={quad[3]} label="High traffic · Low conv" tone="amber" />
+              <QuadCell n={quad[2]} label="Low traffic · High conv" tone="blue" />
+              <QuadCell n={quad[4]} label="Low traffic · Low conv" tone="red" />
             </div>
-            <div className="glass-card rounded-xl px-3.5 py-3 flex items-start gap-2.5">
-              <AlertTriangle className="w-4 h-4 text-amber-400 flex-shrink-0 mt-0.5" />
-              <div>
-                <p className="text-[10px] font-medium uppercase tracking-widest text-ink-faint mb-0.5">Perlu perhatian</p>
-                <p className="text-xs text-ink leading-relaxed">
+            <div className="rounded-xl border border-amber-500/25 bg-amber-500/[0.06] p-4 flex items-start gap-3">
+              <IconTile icon={AlertTriangle} tone="amber" />
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-ink-strong mb-1">Perlu perhatian</p>
+                <p className="text-sm text-ink-muted leading-relaxed">
                   {quad[3] > 0
                     ? <><b className="text-amber-400">{quad[3]} produk</b> traffic tinggi tapi konversi rendah — cek harga / halaman produk.</>
                     : 'Tak ada produk traffic-tinggi konversi-rendah. Kuadran sehat.'}
@@ -143,22 +162,27 @@ export default function OverviewPage({ onNavigate }) {
           <EmptyDomain text="Belum ada data kuadran — import data performa produk marketplace."
             cta="Import" onClick={() => onNavigate?.('quadrant')} />
         )}
-      </section>
+      </SectionCard>
 
       {/* ── Alat lain ────────────────────────────────────────────── */}
       <section>
-        <SectionHead icon={Calculator} tone="text-ink-faint" title="Alat" />
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+        <h2 className="text-sm font-bold text-ink-strong flex items-center gap-1.5 mb-3">
+          <Wrench className="w-4 h-4 text-blue-500" aria-hidden="true" /> Alat
+        </h2>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           {[
-            { id: 'calculator', icon: Calculator, title: 'Kalkulator Marketplace' },
-            { id: 'products', icon: Package, title: 'Produk' },
-            { id: 'campaign', icon: Megaphone, title: 'Campaign Pricing' },
+            { id: 'calculator', icon: Calculator, tone: 'indigo', title: 'Kalkulator Marketplace', desc: 'Hitung margin & profit per produk' },
+            { id: 'products', icon: Package, tone: 'cyan', title: 'Produk', desc: 'Kelola & pantau kesehatan produk' },
+            { id: 'campaign', icon: Megaphone, tone: 'orange', title: 'Campaign Pricing', desc: 'Rencanakan harga event campaign' },
           ].map(m => (
             <button key={m.id} onClick={() => onNavigate?.(m.id)}
-              className="group glass-card rounded-xl px-3.5 py-2.5 flex items-center gap-2.5 hover:border-accent/40 transition-colors">
-              <m.icon className="w-4 h-4 text-blue-400/90 flex-shrink-0" />
-              <span className="flex-1 text-left text-xs font-semibold text-ink truncate">{m.title}</span>
-              <ArrowRight className="w-3.5 h-3.5 text-ink-faint group-hover:text-accent group-hover:translate-x-0.5 transition-all flex-shrink-0" />
+              className="group bg-surface rounded-xl border border-line/10 shadow-card p-4 flex items-center gap-3 text-left hover-lift hover:border-accent/40">
+              <IconTile icon={m.icon} tone={m.tone} />
+              <span className="flex-1 min-w-0">
+                <span className="block text-sm font-semibold text-ink-strong truncate">{m.title}</span>
+                <span className="block text-xs text-ink-faint truncate">{m.desc}</span>
+              </span>
+              <ArrowRight className="w-4 h-4 text-ink-faint group-hover:text-accent group-hover:translate-x-0.5 transition-all flex-shrink-0" />
             </button>
           ))}
         </div>
@@ -167,11 +191,23 @@ export default function OverviewPage({ onNavigate }) {
   )
 }
 
-function QuadCell({ n, label, cls }) {
+const QUAD_TONE = {
+  green: { box: 'border-emerald-500/25 bg-emerald-500/[0.06]', dot: 'bg-emerald-500' },
+  amber: { box: 'border-amber-500/25 bg-amber-500/[0.06]', dot: 'bg-amber-500' },
+  blue: { box: 'border-blue-500/25 bg-blue-500/[0.06]', dot: 'bg-blue-500' },
+  red: { box: 'border-red-500/25 bg-red-500/[0.06]', dot: 'bg-red-500' },
+}
+
+function QuadCell({ n, label, tone }) {
+  const t = QUAD_TONE[tone]
   return (
-    <div className={`rounded-xl border px-3 py-2 ${cls}`}>
-      <p className="text-lg font-semibold text-ink-strong tabular-nums leading-none">{n}</p>
-      <p className="text-[9px] uppercase tracking-wide text-ink-faint mt-1">{label}</p>
+    <div className={`rounded-xl border p-3 ${t.box}`}>
+      <p className="text-xs text-ink-muted flex items-center gap-1.5">
+        <span className={`w-1.5 h-1.5 rounded-full ${t.dot}`} aria-hidden="true" />{label}
+      </p>
+      <p className="text-2xl font-bold text-ink-strong tabular-nums leading-tight mt-1">
+        {fmtAngka(n)} <span className="text-xs font-medium text-ink-faint">produk</span>
+      </p>
     </div>
   )
 }

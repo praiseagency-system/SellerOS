@@ -3,7 +3,8 @@
 // Menggerakkan `range` di GmvMaxContext (lapisan customRange). Menggantikan
 // dropdown-bulan + toggle window lama.
 import { useState, useRef, useEffect } from 'react'
-import { Calendar, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react'
+import { ChevronLeft, ChevronRight } from 'lucide-react'
+import PeriodButton from '../ui/PeriodButton'
 import { useGmvMax } from '../../contexts/GmvMaxContext'
 
 const MONTHS_ID = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
@@ -53,16 +54,21 @@ export default function DateRangePicker() {
 
   return (
     <div className="relative" ref={ref}>
-      <button onClick={() => { if (!open) setViewOverride(null); setOpen(o => !o) }}
-        className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-surface border border-line/10 text-sm text-ink hover:border-accent/40">
-        <Calendar className="w-4 h-4 text-ink-muted" />
-        <span className="max-w-[16rem] truncate">{periodName || 'Pilih rentang'}</span>
-        <ChevronDown className="w-3.5 h-3.5 text-ink-faint" />
-      </button>
+      {/* Pemicu gaya kartu periode Pikat (redesign Tahap 3): nama preset aktif
+          kecil di atas rentang tanggal. Popover tetap sama, kini rata kanan
+          karena picker duduk di kanan atas judul halaman. */}
+      <PeriodButton
+        open={open}
+        onClick={() => { if (!open) setViewOverride(null); setOpen(o => !o) }}
+        label={activeKey === 'custom' ? 'Rentang' : (rangePresets.find(p => p.key === activeKey)?.label || 'Rentang')}
+        value={<span className="block max-w-[16rem] truncate">{periodName || 'Pilih rentang'}</span>}
+      />
 
       {open && (
-        <div className="absolute z-30 mt-2 left-0 flex gap-0 rounded-xl bg-surface border border-line/15 shadow-lg overflow-hidden">
-          <div className="flex flex-col py-2 pr-2 pl-2 border-r border-line/10 min-w-[9.5rem]">
+        <div className="absolute z-30 mt-2 right-0 flex flex-col sm:flex-row gap-0 rounded-xl bg-surface border border-line/15 shadow-pop overflow-hidden">
+          {/* Layar sempit: preset di atas kalender (bertumpuk) supaya popover tak
+              melewati tepi kiri layar; sm+: berdampingan seperti semula. */}
+          <div className="flex flex-row flex-wrap sm:flex-col py-2 px-2 border-b sm:border-b-0 sm:border-r border-line/10 sm:min-w-[9.5rem] max-w-[16rem] sm:max-w-none">
             {rangePresets.map(p => (
               <button key={p.key} onClick={() => pickPreset(p)}
                 className={`text-left text-sm px-2.5 py-1.5 rounded-md transition-colors
