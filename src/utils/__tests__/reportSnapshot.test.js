@@ -336,3 +336,13 @@ describe('buildCampaignSnapshot', () => {
     expect(() => buildCampaignSnapshot({ campaign: { name: 'x', items: [] }, lines })).toThrow(/periode/)
   })
 })
+
+describe('buildCampaignSnapshot · data toko belum mencakup periode', () => {
+  it('angka aktual null (Data tidak tersedia), bukan 0', () => {
+    const camp = { name: 'Nanti', periods: [{ start: '2026-11-25', end: '2026-11-25' }], items: [{ productId: 'c1', varIdx: 0, sku: 'SKU-A', name: 'Produk A', price: '1' }] }
+    const s = buildCampaignSnapshot({ campaign: camp, lines: storeLines })
+    for (const k of s.kpis) expect(k.cur).toBeNull()
+    expect(s.warnings.some(w => w.includes('belum mencakup'))).toBe(true)
+    expect(s.trend.weeks.every(w => w.cur === null)).toBe(true)
+  })
+})

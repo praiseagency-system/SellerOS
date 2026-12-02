@@ -566,8 +566,12 @@ export function buildCampaignSnapshot(o) {
   const hasPrev = baseAll.some(l => l.ok)
   const b = hasPrev ? aggregateLines(c, baseAll.filter(l => l.ok), productMap) : null
   const label = periods.length === 1 ? rangeLabel(span.start, span.end) : `${rangeLabel(span.start, span.end)} · ${periods.length} periode`
+  // Data toko benar-benar mencakup periode campaign? Tanpa satu baris pun di
+  // rentangnya, "0" itu bohong — hasilnya DATA TIDAK TERSEDIA (null).
+  const covered = mon.hasStore && lines.some(l => { const d = localDay(l.t); return d >= span.start && d <= span.end })
   const warnings = []
   if (!mon.hasStore) warnings.push('Belum ada data Performa Toko — hasil aktual campaign tidak tersedia.')
+  else if (!covered) warnings.push(`Data Performa Toko belum mencakup ${label} — import pesanan periode itu dulu untuk melihat hasil aktual.`)
   else if (!mon.items.some(i => i.sold)) warnings.push('Tidak ada pesanan SKU campaign di periode campaign (cek SKU di Kalkulator & data Performa Toko).')
   if (!hasPrev) warnings.push(`Tidak ada data Performa Toko ${rangeLabel(base.start, base.end)} — pembanding sebelum campaign tidak tersedia.`)
   const hasProfit = (a) => a && a.items.some(i => i.estProfit != null)
@@ -575,12 +579,12 @@ export function buildCampaignSnapshot(o) {
   const count = mon.items.length
 
   const kpis = [
-    { key: 'gmv', label: 'GMV SKU campaign', unit: 'rp', cur: mon.hasStore ? mon.totalGmv : null, prev: b ? b.totalGmv : null },
-    { key: 'orders', label: 'Pesanan', unit: 'num', cur: mon.hasStore ? mon.campaignOrders : null, prev: b ? b.campaignOrders : null },
-    { key: 'units', label: 'Unit terjual', unit: 'num', cur: mon.hasStore ? mon.totalUnits : null, prev: b ? b.totalUnits : null },
+    { key: 'gmv', label: 'GMV SKU campaign', unit: 'rp', cur: covered ? mon.totalGmv : null, prev: b ? b.totalGmv : null },
+    { key: 'orders', label: 'Pesanan', unit: 'num', cur: covered ? mon.campaignOrders : null, prev: b ? b.campaignOrders : null },
+    { key: 'units', label: 'Unit terjual', unit: 'num', cur: covered ? mon.totalUnits : null, prev: b ? b.totalUnits : null },
     { key: 'profit', label: 'Estimasi laba kotor', unit: 'rp', cur: hasProfit(mon) ? mon.totalProfit : null, prev: hasProfit(b) ? b.totalProfit : null },
     { key: 'margin', label: 'Margin aktual', unit: 'pct', cur: marginPct(mon), prev: marginPct(b) },
-    { key: 'sold', label: `SKU terjual (dari ${count})`, unit: 'num', cur: mon.hasStore ? mon.soldSku : null, prev: b ? b.soldSku : null },
+    { key: 'sold', label: `SKU terjual (dari ${count})`, unit: 'num', cur: covered ? mon.soldSku : null, prev: b ? b.soldSku : null },
   ]
   const pnl = {
     rows: [
@@ -602,7 +606,7 @@ export function buildCampaignSnapshot(o) {
     title: 'GMV SKU campaign per 7 hari', unit: 'rp',
     weeks: weekBuckets(span.start, span.end).map((w, i) => ({
       label: `Mg ${i + 1} (${rangeLabel(w.start, w.end).replace(/ \d{4}$/, '')})`,
-      cur: mon.hasStore ? gmvIn(w.start, w.end, curEff) : null,
+      cur: covered ? gmvIn(w.start, w.end, curEff) : null,
       prev: hasPrev && bb[i] ? gmvIn(bb[i].start, bb[i].end, baseAll.filter(l => l.ok)) : null,
     })),
   }
