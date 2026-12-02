@@ -1,4 +1,11 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
+
+// storeDataset.js mengimpor klien Supabase, yang langsung membuat koneksi
+// realtime saat dimuat. CI memakai Node 20 tanpa WebSocket bawaan → seluruh
+// suite crash sebelum tes jalan. Tes ini hanya menguji fungsi murni, jadi
+// klien di-mock (pola sama dengan gmvmaxCampaignDaily.test.js).
+vi.mock('../lib/supabase', () => ({ supabase: {} }))
+
 import { inBatches, isTimeout } from './storeDataset'
 
 describe('pemuatan data toko', () => {
