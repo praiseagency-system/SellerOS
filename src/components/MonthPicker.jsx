@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useMemo } from 'react'
-import { Calendar, Layers, CalendarRange, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react'
+import { Calendar, Layers, CalendarRange, ChevronLeft, ChevronRight } from 'lucide-react'
+import PeriodButton from './ui/PeriodButton'
 
 // Pemilih bulan grid bertema gelap (dipakai Performa Toko + Import Kuadran).
 // value  : { mode:'month'|'lifetime'|'custom', month:'YYYY-MM'|null, from, to }
@@ -63,14 +64,17 @@ export default function MonthPicker({
 
   return (
     <div ref={ref} className="relative">
-      <button onClick={() => setOpen(o => !o)}
-        className="flex items-center gap-2 px-3 py-2.5 rounded-xl text-sm font-semibold bg-fill/5 border border-line/15 text-ink hover:border-blue-600/40 transition-colors w-full justify-between">
-        <span className="flex items-center gap-2">
-          <Calendar className="w-4 h-4 text-blue-500" />
-          {label}
-        </span>
-        <ChevronDown className={`w-3.5 h-3.5 text-ink-muted transition-transform ${open ? 'rotate-180' : ''}`} />
-      </button>
+      {/* Pemicu gaya kartu periode Pikat (redesign Tahap 2): label mode kecil
+          di atas nilai tebal. Logika picker di bawah tidak berubah. */}
+      <PeriodButton
+        className="w-full"
+        open={open}
+        onClick={() => setOpen(o => !o)}
+        label={value?.mode === 'month' && value.month ? 'Bulanan'
+          : value?.mode === 'custom' ? 'Rentang'
+            : allowLifetime ? 'Semua periode' : 'Periode'}
+        value={label}
+      />
       {open && (
         <div className={`absolute ${align === 'left' ? 'left-0' : 'right-0'} mt-2 z-50 flex glass-modal rounded-2xl overflow-hidden min-w-[320px]`}>
           {(allowLifetime || allowCustom) && (

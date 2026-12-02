@@ -8,10 +8,11 @@ import { useIdentity } from '../contexts/IdentityContext'
 // Avatar workspace: pakai LOGO BRAND bila ada (diatur di Settings › Brand),
 // jatuh ke inisial berwarna bila belum diset.
 function WsAvatar({ ws, brand, size = 'sm' }) {
-  const dim = size === 'md' ? 'w-8 h-8 text-[11px]' : 'w-7 h-7 text-[10px]'
+  const dim = size === 'md' ? 'w-9 h-9 text-[11px]' : 'w-7 h-7 text-[10px]'
   if (brand?.logo) {
+    // Latar putih seperti tile brand di Pikat — logo transparan tetap terbaca di dark.
     return (
-      <div className={`${dim} rounded-lg overflow-hidden flex-shrink-0`}>
+      <div className={`${dim} rounded-lg overflow-hidden flex-shrink-0 bg-white`}>
         <img src={brand.logo} alt="" className="w-full h-full object-cover" />
       </div>
     )
@@ -155,16 +156,23 @@ export default function WorkspaceSwitcher({ workspaces, current, onSwitch, onCha
   return (
     <>
       <div ref={ref} className="relative">
+        {/* Kartu workspace gaya Pikat (redesign Tahap 2): ber-border saat lebar,
+            avatar saja saat sidebar diciutkan. */}
         <button onClick={() => setOpen(o => !o)}
-          className="w-full flex items-center gap-2 px-2 py-1 rounded-xl hover:bg-fill/5 transition-colors">
+          title={collapsed ? (currentBrand.name || current.name) : undefined}
+          aria-label={collapsed ? `Workspace: ${currentBrand.name || current.name}` : undefined}
+          className={collapsed
+            ? 'w-11 h-11 mx-auto flex items-center justify-center rounded-xl hover:bg-fill/5 transition-colors'
+            : `w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl border bg-surface transition-colors ${
+              open ? 'border-accent/40' : 'border-line/10 hover:border-line/20'}`}>
           <WsAvatar ws={current} brand={currentBrand} size="md" />
           {!collapsed && (
             <>
               <div className="flex-1 min-w-0 text-left">
                 <p className="font-bold text-ink-strong text-[13px] leading-tight truncate">{currentBrand.name || current.name}</p>
-                <p className="text-[10px] text-ink-muted truncate leading-tight">{currentBrand.name ? current.name : 'Workspace'}</p>
+                <p className="text-[11px] text-ink-faint truncate leading-tight mt-0.5">{currentBrand.name ? current.name : 'Workspace'}</p>
               </div>
-              <ChevronDown className={`w-3.5 h-3.5 text-ink-muted transition-transform ${open ? 'rotate-180' : ''}`} />
+              <ChevronDown className={`w-4 h-4 text-ink-muted transition-transform ${open ? 'rotate-180' : ''}`} />
             </>
           )}
         </button>

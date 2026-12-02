@@ -16,7 +16,7 @@ kulit dan struktur tampilan.
 |---|---|---|
 | 0 | Persiapan: branch, baseline screenshot, inventaris, keputusan identitas | ✅ |
 | 1 | Fondasi: komponen `ui/` (PageHeader, KpiCard, SectionCard, Badge, Button, SegmentedControl, PeriodButton, Skeleton) + token bayangan/nada + font angka | ✅ (§5) |
-| 2 | Kerangka: sidebar ala Pikat, topbar → PageHeader, kontrol kanan atas | ⏳ |
+| 2 | Kerangka: sidebar ala Pikat, topbar → PageHeader, kontrol kanan atas | ✅ (§5b) |
 | 3 | Halaman pilot: Overview + GMV Max Dashboard | ⏳ |
 | 4 | Sisa halaman per kelompok (4a GMV Max · 4b Marketplace · 4c Pengaturan/Login/Portal/modal) | ⏳ |
 | 5 | QA: light mode, mobile, a11y, before/after, test/lint, rilis bertahap | ⏳ |
@@ -162,6 +162,64 @@ di Tahap 3–4.
   (sama dengan baseline) — tidak ada error baru.
 - `npx vite build` + `check-tailwind-opacity.mjs`: 237/237 kelas ter-generate;
   chunk pratinjau tidak ada di bundle produksi.
+
+## 5b. Tahap 2 — Kerangka (selesai 2026-12-02)
+
+Screenshot: [after/tahap2-07-gmv-creator.jpg](after/tahap2-07-gmv-creator.jpg),
+[after/tahap2-12-kuadran.jpg](after/tahap2-12-kuadran.jpg),
+[after/tahap2-01-overview-light.jpg](after/tahap2-01-overview-light.jpg),
+[after/tahap2-18-mobile-sidebar.jpg](after/tahap2-18-mobile-sidebar.jpg)
+— bandingkan dengan `before/` bernomor sama.
+
+### Sidebar (`src/components/Layout.jsx`)
+- **Kepala brand**: tile gelap + logo petir **biru** (`public/logo-selleros.svg`,
+  juga dipakai sebagai `favicon.svg`; favicon ungu lama ada di riwayat git) +
+  label `SELLEROS` / `Seller Operating System`.
+- **Workspace** (`WorkspaceSwitcher.jsx`): kartu ber-border, avatar 36px; logo
+  brand di atas latar putih. Saat ciut: avatar saja.
+- **Menu**: Overview = item level-1 berbentuk **pill biru solid** saat aktif;
+  GMV MAX ADS & MARKETPLACE = **accordion HURUF BESAR ber-ikon**; grup yang
+  berisi halaman aktif menyala aksen tipis + titik; anak aktif = aksen tipis +
+  garis kiri. Default hanya grup halaman aktif yang terbuka (seperti Pikat, agar
+  menu muat satu layar); setelah user membuka/menutup, pilihannya dihormati.
+  PENGATURAN pindah ke ujung menu.
+- **Kaki**: kartu user (avatar/inisial, nama, email → buka Profil; tombol
+  Keluar) + "by Praise · SellerOS" + titik status.
+- **Ciut (rail 64px)**: ikon level-1, ikon grup + flyout berisi semua anak
+  (termasuk sub-menu Monitoring), Pengaturan, avatar + Keluar.
+- Lebar sidebar tetap `w-64` (bukan `w-60` Pikat) karena label SellerOS lebih
+  panjang ("Kalkulator Marketplace").
+- Token baru `.tone-accent` (ikut `--c-accent`: biru di dark, indigo di light).
+
+### Header
+- **Topbar desktop dihapus.** Judul halaman dirender `PageHeader` di atas konten
+  (eyebrow = jejak grup › induk, judul 24px, subjudul).
+- **Kanan atas** (`HeaderControls.jsx`): toggle tema ☾/☀ · EN/ID · lonceng
+  persetujuan · kartu periode + Riwayat (hanya halaman yang memakai periode
+  Kuadran: Kuadran Traffic, Campaign Pricing).
+- Tema & bahasa keluar dari dropdown avatar; dropdown avatar dihapus (Profil →
+  kartu user di sidebar; Brand/Team → tab di Pengaturan).
+- `MonthPicker` memakai `PeriodButton` sebagai pemicu (label mode kecil
+  "BULANAN"/"RENTANG"/"SEMUA PERIODE" di atas nilai) — berlaku juga di Import
+  Kuadran & Performa Toko. Isi dropdown tidak berubah.
+- **Mobile**: bar atas tipis (menu · logo · lonceng); laci memakai `bg-sidebar`.
+
+### Belum (sengaja, Tahap 3–4)
+- Pemilih date range GMV Max dan "Lifetime" Performa Toko masih di dalam konten
+  halaman — dipindah ke kanan atas saat halaman itu dikerjakan.
+- Isi halaman (KPI, tabel, tab) belum memakai komponen `ui/`.
+
+### Catatan
+- Setelah `git stash`/`stash pop` saat dev server jalan, Tailwind dev tidak
+  membuat kelas baru (`bg-sidebar` hilang → laci mobile tembus pandang). Restart
+  dev server memperbaikinya; build produksi tidak terpengaruh. Setelah restart,
+  data GMV Max di Creator juga kembali tampil (lihat catatan Tahap 1).
+
+### Verifikasi
+- `npx vitest run`: 591 lulus. `npx eslint src`: hanya 2 error lama di
+  `AuthContext.jsx`. Build + `check-tailwind-opacity.mjs`: 238/238.
+- Dicek manual: desktop lebar & ciut (flyout), dropdown periode, light mode,
+  mobile 375px (bar atas + laci).
 
 ## 6. Aturan pengerjaan
 

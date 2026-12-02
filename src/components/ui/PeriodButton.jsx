@@ -16,8 +16,8 @@ export default function PeriodButton({ label, value, open = false, icon: Icon = 
       {...rest}
     >
       <Icon className="w-4 h-4 text-ink-muted flex-shrink-0" aria-hidden="true" />
-      <span className="min-w-0">
-        {label && <span className="block text-[10px] font-semibold uppercase tracking-wider text-ink-faint leading-tight">{label}</span>}
+      <span className="min-w-0 flex-1">
+        {label &&<span className="block text-[10px] font-semibold uppercase tracking-wider text-ink-faint leading-tight">{label}</span>}
         <span className="block text-sm font-bold text-ink-strong leading-tight truncate">{value}</span>
       </span>
       <ChevronDown className={`w-4 h-4 text-ink-muted flex-shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
