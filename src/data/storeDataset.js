@@ -5,6 +5,7 @@
 import { supabase } from '../lib/supabase'
 import { getCurrentWorkspaceId } from '../utils/workspace'
 import { dedupeLines } from '../utils/storeData'
+import { cachedLines, putLines, pruneFiles, evictFile, evictWorkspace } from './storeCache'
 
 const EMPTY = { files: [], lines: [] }
 const monthKeyOf = (t) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` }
@@ -89,16 +90,21 @@ async function loadStoreFresh(wsId) {
     // Belum ada baris → coba migrasi blob lama (sekali).
     return (await migrateLegacyBlob(wsId)) || { ...EMPTY }
   }
-  // 2) `lines` per file, dua sekaligus (file terbesar ±7 MB < 2 dtk). Timeout
-  //    pada satu file dicoba sekali lagi sebelum menyerah.
+  // 2) `lines` per file: dari cache perangkat bila file itu tak berubah sejak
+  //    terakhir diunduh (saved_at & count sama — storeCache.js); sisanya dari
+  //    server, dua sekaligus (file terbesar ±7 MB < 2 dtk). Timeout pada satu
+  //    file dicoba sekali lagi sebelum menyerah.
   const rows = await inBatches(meta, 2, async (m) => {
+    const hit = await cachedLines(wsId, m)
+    if (hit) return { ...m, lines: hit }
     for (let attempt = 0; ; attempt++) {
       const { data, error: e } = await supabase.from('store_file_blobs')
         .select('lines').eq('workspace_id', wsId).eq('file_name', m.file_name).maybeSingle()
-      if (!e) return { ...m, lines: data?.lines || [] }
+      if (!e) { const lines = data?.lines || []; putLines(wsId, m, lines); return { ...m, lines } }
       if (!isTimeout(e) || attempt >= 1) throw e
     }
   })
+  pruneFiles(wsId, meta.map(m => m.file_name))
   return rowsToStore(rows)
 }
 
@@ -150,6 +156,7 @@ export async function saveFileBlob(file) {
     months: file.months || [], count: clean.length, lines: clean, saved_at: new Date().toISOString(),
   }, { onConflict: 'workspace_id,file_name' })
   invalidateStore(wsId)
+  await evictFile(wsId, file.name)
   if (error) throw error
 }
 
@@ -160,6 +167,7 @@ export async function deleteFileBlob(name) {
   const { error } = await supabase.from('store_file_blobs').delete()
     .eq('workspace_id', wsId).eq('file_name', name)
   invalidateStore(wsId)
+  await evictFile(wsId, name)
   if (error) throw error
 }
 
@@ -168,5 +176,6 @@ export async function clearStore() {
   if (!wsId) return
   const { error } = await supabase.from('store_file_blobs').delete().eq('workspace_id', wsId)
   invalidateStore(wsId)
+  await evictWorkspace(wsId)
   if (error) throw error
 }
