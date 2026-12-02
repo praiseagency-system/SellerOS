@@ -8,6 +8,8 @@ import StorePerformancePage from './pages/StorePerformancePage'
 import CampaignPage from './pages/CampaignPage'
 import SettingsPage from './pages/SettingsPage'
 import NextTodoPage from './pages/NextTodoPage'
+import ReportPage from './pages/ReportPage'
+import ReportPublicPage from './pages/ReportPublicPage'
 import DailyTaskPopup from './components/DailyTaskPopup'
 import DailyTaskBuilder from './components/DailyTaskBuilder'
 import GmvMaxModule from './pages/gmvmax/GmvMaxModule'
@@ -35,6 +37,7 @@ const PAGE_KEYS = ['overview', 'quadrant', 'calculator', 'products', 'performanc
 const PAGE_META = {
   settings: { title: 'Pengaturan', subtitle: 'Akun & privasi data' },
   next_todo: { title: 'Next To-do', subtitle: 'Daftar kerja dari iklan, campaign & produk — tindakan paling penting di atas' },
+  report: { title: 'Report', subtitle: 'Dokumen A4 Bulanan Toko & Iklan GMV Max — cetak ke PDF atau bagikan link baca-saja' },
   gmv_dashboard: { title: 'GMV Max Ads', subtitle: 'Ringkasan performa GMV MAX' },
   gmv_campaign:  { title: 'Campaign Ads', subtitle: 'Budget, target ROAS & auto-budget per campaign + riwayat perubahan' },
   gmv_overview:  { title: 'Performa Video', subtitle: 'Semua video: filter status/kandidat scale + rekomendasi aksi' },
@@ -58,6 +61,8 @@ export default function App() {
   if (window.location.pathname === '/approve') return <ApprovalPage />
   // Portal client: seluruh campaign satu workspace (status jadwal + persetujuan).
   if (window.location.pathname === '/portal') return <PortalPage />
+  // Link baca-saja report untuk brand (tanpa login). Token di query `?t=`.
+  if (window.location.pathname === '/report') return <ReportPublicPage />
   // Undangan tim: butuh sesi, tapi JoinTeam yang mengurus layar masuknya sendiri
   // (token disimpan dulu agar tak hilang saat login).
   if (window.location.pathname === '/join-team') return <JoinTeam />
@@ -259,6 +264,7 @@ function MainApp() {
         )}
         {currentPage === 'performance' && <StorePerformancePage />}
         {currentPage === 'campaign' && <CampaignPage onOpenProduct={openProduct} />}
+        {currentPage === 'report' && <ReportPage key={currentWorkspace?.id ?? 'none'} currentWorkspace={currentWorkspace} />}
         {currentPage === 'settings' && (
           <SettingsPage initialTab={settingsTab} currentWorkspace={currentWorkspace} />
         )}
@@ -277,7 +283,7 @@ function MainApp() {
           </GmvMaxProvider>
         )}
         {currentPage !== 'overview' && !currentPage.startsWith('gmv_') &&
-          !['overview', 'next_todo', 'quadrant', 'calculator', 'products', 'performance', 'campaign', 'settings'].includes(currentPage) && (
+          !['overview', 'next_todo', 'report', 'quadrant', 'calculator', 'products', 'performance', 'campaign', 'settings'].includes(currentPage) && (
           <div className="flex items-center justify-center min-h-[60vh]">
             <p className="text-ink-faint text-sm">{t('page.wip')}</p>
           </div>
