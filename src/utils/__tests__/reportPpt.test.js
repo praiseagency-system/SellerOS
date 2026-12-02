@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import PptxGenJS from 'pptxgenjs'
 import JSZip from 'jszip'
 import { buildReportDeck, deckFileName } from '../reportPpt'
-import { buildAdsSnapshot, buildStoreMonthlySnapshot, DEFAULT_SHOW } from '../reportSnapshot'
+import { buildAdsSnapshot, buildStoreMonthlySnapshot, buildCampaignSnapshot, DEFAULT_SHOW } from '../reportSnapshot'
 
 // Data rekaan — bukan data toko nyata.
 const cr = (date, videoId, cost, revenue, acct) => ({
@@ -52,5 +52,16 @@ describe('buildReportDeck', () => {
 
   it('nama file aman', () => {
     expect(deckFileName('Iklan GMV Max · 1/26 Okt: "uji"')).toBe('Iklan GMV Max · 1-26 Okt- -uji-.pptx')
+  })
+})
+
+describe('buildReportDeck · campaign', () => {
+  it('cover memakai nama campaign; tabel varian memuat harga aktual', async () => {
+    const camp = { name: 'Campaign Uji', periods: [{ start: '2026-10-02', end: '2026-10-20' }], items: [{ productId: 'x', varIdx: 0, sku: 'A', name: 'Varian A', price: '90000' }] }
+    const snap = buildCampaignSnapshot({ brandName: 'Toko Contoh', campaign: camp, lines: [ln('2026-10-02', 'a', 100000), ln('2026-09-20', 'b', 50000)] })
+    const xml = (await slidesOf(buildReportDeck(PptxGenJS, { name: 'Campaign', report_type: 'campaign', snapshot: snap, show: DEFAULT_SHOW }, {}))).join('\n')
+    expect(xml).toContain('Campaign Uji')
+    expect(xml).toContain('Harga aktual')
+    expect(xml).toContain('Varian A')
   })
 })

@@ -112,11 +112,14 @@ function ProductTable({ rows, prevLabel, full = false }) {
     { h: 'GMV', w: '13%', cell: (r) => <span className="font-medium">{isNum(r.gmv) ? money(r.gmv) : '—'}</span> },
     { h: `vs ${prevLabel.split(' ')[0]}`, w: '10%', cell: (r) => <Delta cur={r.gmv} prev={r.prevGmv} unit="rp" /> },
     { h: 'Porsi', w: '8%', cell: (r) => pct01(r.share) },
-    { h: 'Pesanan', w: '9%', cell: (r) => fmtVal(r.orders, 'num', { dense: true }) },
+    ...(any('orders') ? [{ h: 'Pesanan', w: '9%', cell: (r) => fmtVal(r.orders, 'num', { dense: true }) }] : []),
     ...(any('units') ? [{ h: 'Unit', w: '8%', cell: (r) => fmtVal(r.units, 'num', { dense: true }) }] : []),
     ...(any('cancelRate') ? [{ h: 'Batal', w: '8%', cell: (r) => <span className={isNum(r.cancelRate) && r.cancelRate >= 10 ? 'text-red-600 font-medium' : ''}>{isNum(r.cancelRate) ? `${koma(r.cancelRate, 0)}%` : '—'}</span> }] : []),
     ...(any('cost') ? [{ h: 'Biaya iklan', w: '11%', cell: (r) => (isNum(r.cost) ? money(r.cost) : '—') }] : []),
     ...(any('roas') ? [{ h: 'ROAS', w: '8%', cell: (r) => fmtVal(r.roas, 'x', { dense: true }) }] : []),
+    ...(any('price') ? [{ h: 'Harga aktual', w: '11%', cell: (r) => (isNum(r.price) ? fmtRpRingkas(r.price) : '—') }] : []),
+    ...(any('campaignPrice') ? [{ h: 'Harga campaign', w: '11%', cell: (r) => (isNum(r.campaignPrice) ? fmtRpRingkas(r.campaignPrice) : '—') }] : []),
+    ...(any('margin') ? [{ h: 'Margin', w: '8%', cell: (r) => <span className={isNum(r.margin) && r.margin < 0 ? 'text-red-600 font-medium' : ''}>{isNum(r.margin) ? `${koma(r.margin, 0)}%` : '—'}</span> }] : []),
   ]
   return (
     <table className="w-full table-fixed text-[11px] border-collapse">
@@ -191,6 +194,13 @@ const DEFINITIONS = {
     ['Channel', 'Video, Product card, atau Live (campaign bernama LIVE).'],
     ['Estimasi margin kotor', 'Margin rata-rata varian di Kalkulator × omzet iklan produk itu.'],
   ],
+  campaign: [
+    ['GMV SKU campaign', 'Omzet pesanan sah untuk varian yang ikut campaign (tidak dikecualikan), hanya di hari-hari periode campaign.'],
+    ['Pembanding', 'Varian yang sama, pada hari yang sama banyaknya tepat sebelum periode pertama campaign.'],
+    ['Harga aktual', 'Omzet ÷ unit terjual — harga yang benar-benar dibayar pembeli.'],
+    ['Margin aktual', 'Laba sebelum iklan pada harga aktual (potongan marketplace & HPP dari Kalkulator) ÷ omzet.'],
+    ['Pencocokan SKU', 'Varian dicocokkan ke pesanan lewat TikTok SKU ID, lalu Seller SKU.'],
+  ],
   common: [
     ['Video terbaik', 'Video dengan omzet iklan tertinggi.'],
     ['Video boros', 'Biaya ≥ lantai spend dan ROAS di bawah ambang buruk.'],
@@ -213,7 +223,9 @@ function DocPages({ report, texts, edit, onTextsChange }) {
   const num = (id) => pages.findIndex(p => p.id === id) + 1
   const sub = `Report ${typeLabel} · ${s.period?.label || report.period_label || ''}`
   const prevLabel = s.prev?.label || 'periode lalu'
-  const isStore = type === 'store_monthly'
+  const isStore = type === 'store_monthly' || type === 'store_custom'
+  const isAds = type === 'ads_gmvmax'
+  const camp = s.campaign
   const pnlBase = s.pnl?.rows?.[0]?.cur
   const page = (id, title, body) => pages.some(p => p.id === id) && (
     <Page key={id} n={num(id)} total={total} brand={brand} title={title} sub={sub}>{body}</Page>
@@ -225,6 +237,12 @@ function DocPages({ report, texts, edit, onTextsChange }) {
       <div className="mb-6">
         <p className="text-2xl font-bold">{brand}</p>
         <p className="text-sm text-gray-500">Report {typeLabel} · {s.period?.label} · dibandingkan {prevLabel}</p>
+        {camp && (
+          <p className="text-[12px] text-gray-600 mt-1.5">
+            <b>{camp.name}</b>{camp.platform ? ` · ${camp.platform === 'shopee' ? 'Shopee' : 'TikTok'}` : ''} · {camp.items} varian{camp.excluded ? ` (+${camp.excluded} dikecualikan)` : ''} · {camp.activeDays} hari aktif
+            {camp.periods.length > 1 && <span className="block text-gray-500">{camp.periods.map(p => `${p.label} ${tglPendek(p.start)}–${tglPendek(p.end)}`).join(' · ')}</span>}
+          </p>
+        )}
       </div>
       <div className="grid grid-cols-3 gap-2.5 mb-6">{(s.kpis || []).map(k => <Kpi key={k.key} k={k} />)}</div>
       <H3>Ringkasan</H3>
@@ -277,14 +295,14 @@ function DocPages({ report, texts, edit, onTextsChange }) {
       <p className="text-[11px] text-gray-500 mb-2">Garis tebal = {s.period?.label} · garis putus = {prevLabel}</p>
       <WeekChart weeks={s.trend?.weeks || []} />
       <table className="w-full text-[12px] mt-3 mb-7">
-        <thead><tr className="text-[11px] text-gray-400"><th className="text-left font-semibold py-1">Minggu</th><th className="text-right font-semibold">{s.period?.label}</th><th className="text-right font-semibold">{prevLabel}</th>{!isStore && <th className="text-right font-semibold">Biaya iklan</th>}<th className="text-right font-semibold">Selisih</th></tr></thead>
+        <thead><tr className="text-[11px] text-gray-400"><th className="text-left font-semibold py-1">Minggu</th><th className="text-right font-semibold">{s.period?.label}</th><th className="text-right font-semibold">{prevLabel}</th>{isAds && <th className="text-right font-semibold">Biaya iklan</th>}<th className="text-right font-semibold">Selisih</th></tr></thead>
         <tbody>
           {(s.trend?.weeks || []).map(w => (
             <tr key={w.label} className="border-t border-gray-50">
               <td className="py-1.5">{w.label}</td>
               <td className="text-right tabular-nums">{fmtVal(w.cur, 'rp', { dense: true })}</td>
               <td className="text-right tabular-nums text-gray-500">{fmtVal(w.prev, 'rp', { dense: true })}</td>
-              {!isStore && <td className="text-right tabular-nums">{fmtVal(w.cost, 'rp', { dense: true })}</td>}
+              {isAds && <td className="text-right tabular-nums">{fmtVal(w.cost, 'rp', { dense: true })}</td>}
               <td className="text-right tabular-nums"><Delta cur={w.cur} prev={w.prev} unit="rp" /></td>
             </tr>
           ))}
@@ -296,7 +314,7 @@ function DocPages({ report, texts, edit, onTextsChange }) {
           {s.sources.rows.map((r, i) => <div key={r.label} style={{ width: `${(r.share || 0) * 100}%`, background: ['#6366f1', '#f59e0b', '#9ca3af', '#10b981'][i % 4] }} />)}
         </div>
         <table className="w-full text-[12.5px]">
-          <thead><tr className="text-[11px] text-gray-400"><th className="text-left font-semibold py-1">Sumber</th><th className="text-right font-semibold">{s.period?.label}</th><th className="text-right font-semibold">Porsi</th><th className="text-right font-semibold">Pesanan</th>{!isStore && <th className="text-right font-semibold">ROAS</th>}<th className="text-right font-semibold">vs {prevLabel}</th></tr></thead>
+          <thead><tr className="text-[11px] text-gray-400"><th className="text-left font-semibold py-1">Sumber</th><th className="text-right font-semibold">{s.period?.label}</th><th className="text-right font-semibold">Porsi</th><th className="text-right font-semibold">Pesanan</th>{isAds && <th className="text-right font-semibold">ROAS</th>}<th className="text-right font-semibold">vs {prevLabel}</th></tr></thead>
           <tbody>
             {s.sources.rows.map((r, i) => (
               <tr key={r.label} className="border-t border-gray-50">
@@ -304,7 +322,7 @@ function DocPages({ report, texts, edit, onTextsChange }) {
                 <td className="text-right tabular-nums">{fmtRpRingkas(r.cur)}</td>
                 <td className="text-right tabular-nums">{pct01(r.share)}</td>
                 <td className="text-right tabular-nums">{fmtAngka(r.orders)}</td>
-                {!isStore && <td className="text-right tabular-nums">{fmtVal(r.roas, 'x', { dense: true })}</td>}
+                {isAds && <td className="text-right tabular-nums">{fmtVal(r.roas, 'x', { dense: true })}</td>}
                 <td className="text-right tabular-nums"><Delta cur={r.cur} prev={r.prev} unit="rp" /></td>
               </tr>
             ))}
@@ -346,7 +364,7 @@ function DocPages({ report, texts, edit, onTextsChange }) {
     </>)}
 
     {page('iklan', 'Iklan', !s.ads ? <Empty text="tidak ada data GMV Max di periode ini." /> : <>
-      {isStore && s.ads.totals && (
+      {!isAds && s.ads.totals && (
         <div className="grid grid-cols-4 gap-2.5 mb-5">
           <Kpi k={{ label: 'Biaya iklan GMV Max', unit: 'rp', cur: s.ads.totals.cost }} />
           <Kpi k={{ label: 'Omzet iklan', unit: 'rp', cur: s.ads.totals.revenue }} />
@@ -462,7 +480,7 @@ function DocPages({ report, texts, edit, onTextsChange }) {
     {page('lampDefinisi', 'Lampiran C · Definisi', (
       <table className="w-full text-[12px]">
         <tbody>
-          {[...(DEFINITIONS[type] || []), ...DEFINITIONS.common].map(([k, d]) => (
+          {[...(DEFINITIONS[type === 'store_custom' ? 'store_monthly' : type] || []), ...DEFINITIONS.common].map(([k, d]) => (
             <tr key={k} className="border-t border-gray-50 align-top"><td className="py-1.5 pr-4 font-medium w-48">{k}</td><td className="text-gray-600">{d}</td></tr>
           ))}
         </tbody>

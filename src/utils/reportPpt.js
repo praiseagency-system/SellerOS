@@ -95,7 +95,8 @@ export function buildReportDeck(Pptx, report, texts) {
   const brand = s0.brandName || report.name || ''
   const period = s0.period?.label || report.period_label || ''
   const prevLabel = s0.prev?.label || 'periode lalu'
-  const isStore = type === 'store_monthly'
+  const isStore = type === 'store_monthly' || type === 'store_custom'
+  const isCampaign = type === 'campaign'
   const on = new Set(visiblePages(s0, report.show).map(p => p.id))
   const right = `${brand} · ${period}`
 
@@ -115,8 +116,8 @@ export function buildReportDeck(Pptx, report, texts) {
     s.addShape('ellipse', { x: 11.8, y: 5.9, w: 3.0, h: 3.0, fill: { color: '131834' }, line: { type: 'none' } })
     s.addShape('rect', { x: 0.9, y: 2.02, w: 0.5, h: 0.055, fill: { color: C.blue }, line: { type: 'none' } })
     s.addText(`REPORT ${typeLabel.toUpperCase()}`, { x: 0.9, y: 2.18, w: 11.5, h: 0.5, fontSize: 14, bold: true, color: C.blueSoft, charSpacing: 3, fontFace: FONT })
-    s.addText(brand, { x: 0.9, y: 2.68, w: 11.5, h: 1.1, fontSize: 44, bold: true, color: C.white, fontFace: FONT })
-    s.addText(`Dibandingkan ${prevLabel}`, { x: 0.9, y: 3.78, w: 11.5, h: 0.6, fontSize: 20, color: C.body, fontFace: FONT })
+    s.addText(isCampaign && s0.campaign?.name ? s0.campaign.name : brand, { x: 0.9, y: 2.68, w: 11.5, h: 1.1, fontSize: isCampaign ? 36 : 44, bold: true, color: C.white, fontFace: FONT, fit: 'shrink' })
+    s.addText(isCampaign ? `${brand} · dibandingkan ${prevLabel}` : `Dibandingkan ${prevLabel}`, { x: 0.9, y: 3.78, w: 11.5, h: 0.6, fontSize: 20, color: C.body, fontFace: FONT })
     s.addShape('roundRect', { x: 0.9, y: 4.55, w: 4.2, h: 0.52, rectRadius: 0.26, fill: { color: C.pillBg }, line: { type: 'none' } })
     s.addText(`Periode  ${period}`, { x: 0.9, y: 4.55, w: 4.2, h: 0.52, fontSize: 13, bold: true, color: C.pillText, align: 'center', fontFace: FONT })
     s.addShape('rect', { x: 0, y: 6.6, w: W, h: 0.05, fill: { color: C.blue }, line: { type: 'none' } })
@@ -195,11 +196,19 @@ export function buildReportDeck(Pptx, report, texts) {
     const top = (s0.products?.top || []).slice(0, isStore ? 8 : 10)
     if (!top.length) emptyNote(s, 'tidak ada penjualan produk di periode ini.')
     else {
-      const ads = !isStore
-      table(s, ['Produk', 'Omzet', `vs ${prevLabel.split(' ')[0]}`, 'Porsi', 'Pesanan', ads ? 'Biaya iklan' : 'Batal', ads ? 'ROAS' : 'Kelas'],
+      const ads = type === 'ads_gmvmax'
+      const head = isCampaign
+        ? ['Varian', 'Omzet', `vs ${prevLabel.split(' ')[0]}`, 'Porsi', 'Unit', 'Harga aktual', 'Margin']
+        : ['Produk', 'Omzet', `vs ${prevLabel.split(' ')[0]}`, 'Porsi', 'Pesanan', ads ? 'Biaya iklan' : 'Batal', ads ? 'ROAS' : 'Kelas']
+      table(s, head,
         top.map(p => {
           const d = deltaRun(p.gmv, p.prevGmv, 'rp')
-          return [short(p.name, 70), { text: fmtRpRingkas(p.gmv), bold: true, color: C.white }, { text: d.text, color: d.color }, pct01(p.share), fmtAngka(p.orders),
+          const base = [short(p.name, 70), { text: fmtRpRingkas(p.gmv), bold: true, color: C.white }, { text: d.text, color: d.color }, pct01(p.share)]
+          if (isCampaign) {
+            return [...base, fmtAngka(p.units), isNum(p.price) ? fmtRpRingkas(p.price) : '—',
+              { text: isNum(p.margin) ? `${Math.round(p.margin)}%` : '—', color: isNum(p.margin) && p.margin < 0 ? C.red : C.body }]
+          }
+          return [...base, fmtAngka(p.orders),
             ads ? (isNum(p.cost) ? fmtRpRingkas(p.cost) : '—') : (isNum(p.cancelRate) ? `${Math.round(p.cancelRate)}%` : '—'),
             ads ? fmtVal(p.roas, 'x', { dense: true }) : (p.abc || '—')]
         }),

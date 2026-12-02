@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   buildStoreMonthlySnapshot, buildAdsSnapshot, prevRange, rangeLabel, prevMonth, monthRange,
   teamSection, adsSection, quadrantSection, cleanShow, cleanTexts, visiblePages, DEFAULT_SHOW, trimText,
-  skuMarginIndex, storeMarginEstimate, productMarginIndex,
+  skuMarginIndex, storeMarginEstimate, productMarginIndex, buildStoreCustomSnapshot, buildCampaignSnapshot,
 } from '../reportSnapshot'
 import { productVariations } from '../product'
 
@@ -285,7 +285,6 @@ describe('bagian lain', () => {
 })
 
 // ── Fase 2: toko periode bebas & campaign ──
-import { buildStoreCustomSnapshot, buildCampaignSnapshot } from '../reportSnapshot'
 
 describe('buildStoreCustomSnapshot', () => {
   const s = buildStoreCustomSnapshot({ start: '2026-10-01', end: '2026-10-14', lines: storeLines })
