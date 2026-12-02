@@ -15,7 +15,7 @@ kulit dan struktur tampilan.
 | Tahap | Isi | Status |
 |---|---|---|
 | 0 | Persiapan: branch, baseline screenshot, inventaris, keputusan identitas | ✅ |
-| 1 | Fondasi: komponen `ui/` (PageHeader, KpiCard, SectionCard, Badge, Button, SegmentedControl, PeriodPicker) + token radius/bayangan | ⏳ |
+| 1 | Fondasi: komponen `ui/` (PageHeader, KpiCard, SectionCard, Badge, Button, SegmentedControl, PeriodButton, Skeleton) + token bayangan/nada + font angka | ✅ (§5) |
 | 2 | Kerangka: sidebar ala Pikat, topbar → PageHeader, kontrol kanan atas | ⏳ |
 | 3 | Halaman pilot: Overview + GMV Max Dashboard | ⏳ |
 | 4 | Sisa halaman per kelompok (4a GMV Max · 4b Marketplace · 4c Pengaturan/Login/Portal/modal) | ⏳ |
@@ -103,7 +103,67 @@ Diputuskan 2026-12-02:
   `.tabular-nums` (Tahap 1). Mono hanya untuk ID/kode (video ID, kode spark)
   bila perlu.
 
-## 5. Aturan pengerjaan
+## 5. Tahap 1 — Fondasi (selesai 2026-12-02)
+
+Pratinjau semua komponen (hanya dev, tanpa login, data contoh statis):
+`npm run dev` → **http://localhost:5173/ui-preview**.
+Screenshot: [after/tahap1-ui-preview-dark.jpg](after/tahap1-ui-preview-dark.jpg),
+[after/tahap1-ui-preview-light.jpg](after/tahap1-ui-preview-light.jpg).
+
+### Yang berubah untuk SELURUH app
+- **Font angka**: `.tabular-nums` tidak lagi memaksa JetBrains Mono → angka
+  memakai Plus Jakarta Sans dengan digit lebar-sama (diukur: `1.111.111` dan
+  `8.888.888` sama-sama 89,2px), jadi kolom tetap lurus. `font-mono` (88 tempat:
+  ID video, kode spark) kini eksplisit JetBrains Mono via `fontFamily.mono`.
+  Contoh: [after/tahap1-12-kuadran-font-angka.jpg](after/tahap1-12-kuadran-font-angka.jpg)
+  vs [before/12-kuadran-traffic.jpg](before/12-kuadran-traffic.jpg).
+- Selain itu tidak ada halaman yang berubah: komponen baru belum dipasang.
+
+### Token baru
+| Token | Di mana | Kegunaan |
+|---|---|---|
+| `--shadow-card`, `--shadow-pop` → `shadow-card`, `shadow-pop` | `index.css`, `tailwind.config.js` | Bayangan kartu & popover, beda dark/light |
+| `.tone-{blue,indigo,cyan,violet,green,amber,orange,pink,red,muted}` | `index.css` | Latar tipis + teks berwarna (tile ikon, Badge, Button soft); dark & light |
+| `.text-up`, `.text-down` | `index.css` | Warna delta ▲ / ▼ |
+| `bg-sidebar` (warna) | `tailwind.config.js` | Disiapkan untuk sidebar Tahap 2 |
+| `fontFamily.sans/mono` | `tailwind.config.js` | Jakarta untuk UI, JetBrains hanya `font-mono` |
+
+### Komponen (`src/components/ui/`, impor dari `components/ui`)
+| Komponen | Ringkas API |
+|---|---|
+| `PageHeader` | `title, subtitle, eyebrow?, actions?, meta?` — judul besar + kontrol kanan atas |
+| `KpiCard` | `icon, tone, label, value, sub?, cur, prev, fmtDelta?, goodDown?` atau `delta` (node) · `onClick?` |
+| `Delta`, `IconTile` | Delta ▲▼ mandiri; tile ikon `size: sm/md/lg` |
+| `SectionCard`, `PeriodChip` | `icon, title, subtitle?, right?, flush?` — `flush` untuk tabel selebar kartu |
+| `Badge` | `tone, outline?, dot?, size: xs/sm` |
+| `Button` | `variant: primary/secondary/ghost/soft/danger, tone?, size: sm/md, icon?, iconOnly?` |
+| `SegmentedControl` | `options [{value,label?,icon?,count?,title?}], value, onChange, size: sm/md` — satu gaya untuk tab & toggle |
+| `PeriodButton` | `label, value, open` — kulit pemicu periode saja; logika picker tetap di halaman |
+| `Skeleton`, `SkeletonKpi`, `SkeletonRows` | Pengganti spinner layar kosong |
+
+Pemformat baru `src/utils/format.js` (+ 7 tes): `fmtRpRingkas` ("Rp 12,3 Jt",
+"Rp 457 rb", naik satuan di titik pembulatan), `fmtAngka`, `fmtRp`,
+`fmtPersen`, `deltaInfo`. Pemformat lama TIDAK diganti — dipindah per halaman
+di Tahap 3–4.
+
+### Catatan untuk Tahap 3–4
+- `StatCard`/`StatCompact` di `components/gmvmax/ui.jsx` sengaja dibuat compact
+  atas permintaan user (2026-07-12). Rencana: implementasinya diarahkan ke
+  `KpiCard` (API dipertahankan) supaya semua pemakai ikut — perlu persetujuan
+  user karena membatalkan keputusan itu.
+- Saat uji Tahap 1, Overview menampilkan GMV Max "Rp 0" dan data toko kosong.
+  Diuji A/B dengan kode `main` (perubahan di-stash): **hasil sama** → bukan
+  regresi redesign; kemungkinan dari backend/Supabase (console mencatat respons
+  500). Perlu dicek terpisah.
+
+### Verifikasi
+- `npx vitest run`: 591 lulus (584 lama + 7 baru).
+- `npx eslint src`: 2 error, keduanya lama di `src/contexts/AuthContext.jsx`
+  (sama dengan baseline) — tidak ada error baru.
+- `npx vite build` + `check-tailwind-opacity.mjs`: 237/237 kelas ter-generate;
+  chunk pratinjau tidak ada di bundle produksi.
+
+## 6. Aturan pengerjaan
 
 - Nama kelas lama (`.glass-card`, `.glass-panel`, `.glass-modal`, `.app-glow`) dipertahankan.
 - Satu tahap = satu PR/merge, dideploy terpisah; screenshot "sesudah" disimpan di `after/` dengan nomor yang sama.

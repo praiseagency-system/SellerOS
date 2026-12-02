@@ -1,4 +1,4 @@
-﻿import { useState, useEffect, useRef } from 'react'
+﻿import { useState, useEffect, useRef, lazy, Suspense } from 'react'
 import Layout from './components/Layout'
 import OverviewPage from './pages/OverviewPage'
 import QuadrantPage from './pages/QuadrantPage'
@@ -22,6 +22,10 @@ import Privasi from './pages/publik/Privasi'
 import Ketentuan from './pages/publik/Ketentuan'
 import { listWorkspaces, createWorkspace } from './data/workspaces'
 import { getCurrentWorkspaceId, setCurrentWorkspace, PRESET_COLORS } from './utils/workspace'
+
+// Pratinjau komponen ui/ (redesign Pikat) — hanya dev. `import.meta.env.DEV`
+// diganti konstanta saat build, jadi chunk-nya tidak ikut ke produksi.
+const UiPreviewPage = import.meta.env.DEV ? lazy(() => import('./pages/dev/UiPreviewPage')) : null
 
 const PAGE_KEYS = ['overview', 'quadrant', 'calculator', 'products', 'performance', 'campaign', 'reports', 'ai']
 // Halaman tanpa key i18n — judul ditetapkan manual.
@@ -59,6 +63,9 @@ export default function App() {
   if (window.location.pathname === '/tentang') return <Tentang />
   if (window.location.pathname === '/privasi') return <Privasi />
   if (window.location.pathname === '/ketentuan') return <Ketentuan />
+  if (UiPreviewPage && window.location.pathname === '/ui-preview') {
+    return <Suspense fallback={null}><UiPreviewPage /></Suspense>
+  }
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-app">
