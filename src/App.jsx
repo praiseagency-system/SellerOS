@@ -8,6 +8,8 @@ import StorePerformancePage from './pages/StorePerformancePage'
 import CampaignPage from './pages/CampaignPage'
 import SettingsPage from './pages/SettingsPage'
 import NextTodoPage from './pages/NextTodoPage'
+import DailyTaskPopup from './components/DailyTaskPopup'
+import DailyTaskBuilder from './components/DailyTaskBuilder'
 import GmvMaxModule from './pages/gmvmax/GmvMaxModule'
 import { GmvMaxProvider } from './contexts/GmvMaxContext'
 import { QuadrantProvider } from './contexts/QuadrantContext'
@@ -32,7 +34,7 @@ const PAGE_KEYS = ['overview', 'quadrant', 'calculator', 'products', 'performanc
 // Halaman tanpa key i18n — judul ditetapkan manual.
 const PAGE_META = {
   settings: { title: 'Pengaturan', subtitle: 'Akun & privasi data' },
-  next_todo: { title: 'Next To-do', subtitle: 'Daftar kerja dari iklan & campaign — tindakan paling penting di atas' },
+  next_todo: { title: 'Next To-do', subtitle: 'Daftar kerja dari iklan, campaign & produk — tindakan paling penting di atas' },
   gmv_dashboard: { title: 'GMV Max Ads', subtitle: 'Ringkasan performa GMV MAX' },
   gmv_campaign:  { title: 'Campaign Ads', subtitle: 'Budget, target ROAS & auto-budget per campaign + riwayat perubahan' },
   gmv_overview:  { title: 'Performa Video', subtitle: 'Semua video: filter status/kandidat scale + rekomendasi aksi' },
@@ -265,6 +267,8 @@ function MainApp() {
         {/* Next To-do ikut provider yang sama: tab Iklan memakai video & ambang GMV Max. */}
         {(currentPage === 'overview' || currentPage === 'next_todo' || currentPage.startsWith('gmv_')) && (
           <GmvMaxProvider key="gmv">
+            {/* Menyusun "Tugas hari ini" di latar; Next To-do menyusunnya sendiri. */}
+            {currentPage !== 'next_todo' && <DailyTaskBuilder />}
             {currentPage === 'overview'
               ? <OverviewPage onNavigate={handleNavigate} />
               : currentPage === 'next_todo'
@@ -278,6 +282,8 @@ function MainApp() {
             <p className="text-ink-faint text-sm">{t('page.wip')}</p>
           </div>
         )}
+        {/* Popup "Tugas hari ini" — di halaman mana pun, 09–19 WIB. */}
+        <DailyTaskPopup onNavigate={handleNavigate} />
       </Layout>
     </QuadrantProvider>
   )

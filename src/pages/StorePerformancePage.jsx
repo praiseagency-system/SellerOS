@@ -57,6 +57,10 @@ export default function StorePerformancePage() {
   const [tab, setTab] = useState('ringkasan')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
+  // Gagal MEMUAT (mis. timeout 57014) ≠ belum ada data: tanpa pembeda ini layar
+  // kosong "Upload sekali…" muncul padahal datanya utuh di server.
+  const [loadError, setLoadError] = useState(null)
+  const [reloadTick, setReloadTick] = useState(0)
   const [warning, setWarning] = useState(null)
   const [mpFilter, setMpFilter] = useState('all')
   const [period, setPeriod] = useState({ mode: 'lifetime', month: null })  // { mode:'lifetime'|'month', month:'YYYY-MM' }
@@ -79,12 +83,13 @@ export default function StorePerformancePage() {
   // Muat dataset toko dari Supabase (di-scope ke workspace aktif).
   useEffect(() => {
     let active = true
-    loadStore()
-      .then(s => { if (active) setStore(s) })
-      .catch(e => { console.error(e); if (active) setError('Gagal memuat data toko.') })
+    loadStore({ force: reloadTick > 0 })
+      .then(s => { if (active) { setStore(s); setLoadError(null) } })
+      .catch(e => { console.error(e); if (active) setLoadError(supaErr(e)) })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [])
+  }, [reloadTick])
+  const retryLoad = () => { setLoading(true); setLoadError(null); setReloadTick(t => t + 1) }
 
   // Bulan yang ADA datanya (YYYY-MM), untuk pemilih periode Per Bulan/Lifetime.
   const monthOptions = useMemo(
@@ -211,6 +216,18 @@ export default function StorePerformancePage() {
         // Skeleton bentuk tab Ringkasan (8 kartu KPI) — pemuatan bisa ±20 dtk.
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3" role="status" aria-label="Memuat data toko">
           {Array.from({ length: 8 }).map((_, i) => <SkeletonKpi key={i} />)}
+        </div>
+      ) : loadError && !store.lines.length ? (
+        <div className="mt-6 bg-surface rounded-2xl border border-red-500/25 shadow-sm flex flex-col items-center justify-center text-center p-12 min-h-[260px]" role="alert">
+          <div className="w-12 h-12 rounded-2xl bg-red-500/10 flex items-center justify-center mb-3">
+            <AlertTriangle className="w-6 h-6 text-red-500" />
+          </div>
+          <p className="text-sm font-medium text-ink">Data toko gagal dimuat</p>
+          <p className="text-xs text-ink-faint mt-1 max-w-[340px]">
+            Datanya tidak hilang — server sedang lambat atau memutus permintaan. Coba lagi sebentar lagi.
+          </p>
+          <p className="text-[11px] text-ink-faint mt-2 max-w-[340px] [overflow-wrap:anywhere]">{loadError}</p>
+          <Button variant="primary" onClick={retryLoad} className="mt-4">Coba lagi</Button>
         </div>
       ) : !stats ? (
         <div className="mt-6 bg-surface rounded-2xl border border-line/10 shadow-sm flex flex-col items-center justify-center text-center p-12 min-h-[260px]">
