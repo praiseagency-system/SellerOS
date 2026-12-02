@@ -353,8 +353,10 @@ export default function CampaignPanel({ products }) {
 
   return (
     <div>
-      <div className="flex items-center justify-between gap-2 mb-4">
-        <p className="text-sm text-ink-muted">
+      {/* flex-wrap (QA Tahap 5): di HP teks ringkasan dulu terjepit jadi kolom
+          sempit dan tombol "Campaign Baru" terdorong keluar layar. */}
+      <div className="flex items-center justify-between flex-wrap gap-x-2 gap-y-3 mb-4">
+        <p className="text-sm text-ink-muted min-w-[16rem] flex-1">
           {campaigns.length} campaign terdaftar
           {(() => { const r = campaigns.filter(c => campaignStatus(c).key === 'running').length
             return r > 0 ? <> · <span className="text-green-400 font-medium">{r} berjalan</span></> : null })()}

@@ -19,7 +19,7 @@ kulit dan struktur tampilan.
 | 2 | Kerangka: sidebar ala Pikat, topbar → PageHeader, kontrol kanan atas | ✅ (§5b) |
 | 3 | Halaman pilot: Overview + GMV Max Dashboard | ✅ (§5c) |
 | 4 | Sisa halaman per kelompok (4a GMV Max · 4b Marketplace · 4c Pengaturan/Login/Portal/modal) | ✅ (§5d, §5e) |
-| 5 | QA: light mode, mobile, a11y, before/after, test/lint, rilis bertahap | ⏳ |
+| 5 | QA: light mode, mobile, a11y, before/after, test/lint, rilis bertahap | ✅ QA (§5f) · rilis via satu PR (§7) |
 
 ## 1. Inventaris halaman (baseline)
 
@@ -353,8 +353,88 @@ Screenshot: [after/tahap4-11-performa-toko-header.jpg](after/tahap4-11-performa-
   Campaign Pricing, Pengaturan, Portal; mobile 375px: Performa Toko; light:
   Produk.
 
+## 5f. Tahap 5 — QA (2026-12-02)
+
+**Perbandingan before/after semua halaman:** [compare.html](compare.html)
+(buka lokal, mis. `python3 -m http.server -d docs/redesign-pikat` →
+`/compare.html`). Screenshot "sesudah" bernomor sama dengan baseline ada di
+`after/NN-*.jpg|png` (18 dari 19; Login belum — perlu keluar dari akun).
+
+### Mode terang — diperbaiki
+- **±760 teks aksen pucat** (`text-red-400`, `text-amber-300`, `text-blue-300`,
+  …) dipetakan ke nada -600/-700 saat `html.light` (`index.css`), meniru cara
+  Pikat memetakan ulang kelas untuk dark. Tanpa ini kontrasnya < 3:1 di putih.
+- **10 grafik Performa Toko**: tooltip `#1a1a1a` & grid `#ffffff10` (gelap
+  saja) → `utils/chartTheme.js` (`CHART_TOOLTIP` memakai token tema,
+  `CHART_GRID`/`CHART_AXIS` abu netral).
+- **13 badge abu** (`bg-gray-600/20 text-gray-400`) → `tone-muted`
+  (utils kuadran, campaign, metrik, Trend/Funnel/Priority, Portal, Approval).
+  Satu tes (`campaignUrgency.test.js`) diperbarui: kelas netral kini `tone-muted`.
+
+### Mobile — diperbaiki
+- Campaign Pricing: baris "N campaign terdaftar…" + tombol kini membungkus
+  (`flex-wrap`); dulu teks jadi kolom sempit & "Campaign Baru" keluar layar
+  (ada sejak sebelum redesign).
+- Overview: KPI di dalam kartu GMV/Toko 2 kolom di HP (dulu 1 kolom panjang).
+- Bar tab yang meluber: scrollbar tebal (aturan tabel) disembunyikan
+  (`.seg-scroll`); tab tetap bisa digeser.
+
+### Aksesibilitas
+- Pemindaian DOM (Campaign Pricing, Performa Video — 63 & 126 tombol): **0**
+  tombol tanpa nama, **0** gambar tanpa `alt`, **0** input tanpa label.
+- Fokus keyboard: garis `2px` biru aksen terlihat (diuji dengan Tab).
+- `prefers-reduced-motion`: maskot AI & sorotan Top list berhenti (sudah ada).
+- **Temuan terbuka — kontras teks "faint"** (`--c-ink-faint`, label kecil):
+  dark `#77777f` di `#1b1b1f` = **3,87:1**; light `#9ca3af` di putih =
+  **2,54:1** — keduanya di bawah WCAG AA 4,5:1. Nilai ini **sama dengan Pikat**,
+  jadi mengubahnya menyimpang dari keputusan "token persis Pikat".
+  **Diputuskan user 2026-12-02: perbaiki dua-duanya.** Dark → `#85858d`
+  (4,69:1 surface · 5,03:1 app); light → `#6a707c` (4,97:1 putih · 4,56:1
+  `#f4f5f7`; usulan awal `#6f7480` hanya 4,29:1 di latar halaman). Konsekuensi:
+  di light, faint hampir sama dengan `muted` (#6b7280).
+
+### Temuan di luar redesign
+- **Performa Toko menampilkan layar "Upload sekali, dashboard langsung jadi"
+  saat pemuatan data gagal/timeout** (terlihat 2026-12-02 ±17:10 setelah ±80
+  dtk memuat), seolah belum ada data. `loadStore()` menelan galat dan
+  mengembalikan dataset kosong. Ini lanjutan dari insiden timeout Supabase
+  (`57014`) yang diselidiki sesi terpisah; sebaiknya tampilkan pesan galat +
+  tombol coba lagi alih-alih empty state.
+
+### Verifikasi (setara CI `validate.yml`)
+- Worker tests `node --test src/gmvmax/**/*.test.mjs`: 474 lulus.
+- `npm test` (vitest): 591 lulus.
+- `npx eslint src/gmvmax`: bersih. (`eslint src` penuh: hanya 2 error lama di
+  `AuthContext.jsx`, sama dengan baseline; CI memang tidak meng-gate ini.)
+- `npm run build` + `scripts/gmvmax-vps-build.sh`: sukses, bundle shadow ada.
+- Secret-pattern scan (termasuk `docs/`): bersih.
+- `check-tailwind-opacity.mjs`: 236/236.
+- Tidak dijalankan lokal: `supabase/tests/run-proof.sh` (butuh Postgres sekali
+  pakai; redesign tidak menyentuh migrasi).
+
 ## 6. Aturan pengerjaan
 
 - Nama kelas lama (`.glass-card`, `.glass-panel`, `.glass-modal`, `.app-glow`) dipertahankan.
 - Satu tahap = satu PR/merge, dideploy terpisah; screenshot "sesudah" disimpan di `after/` dengan nomor yang sama.
 - Setiap tahap lolos `npm test`, `npm run lint`, `node scripts/check-tailwind-opacity.mjs`.
+
+## 7. Rencana rilis
+
+Konteks: produksi = Vercel dari `main`; perubahan masuk lewat Pull Request
+(CI `validate.yml` jalan di PR ke `main`). Branch ini = 7 commit berurutan
+(Tahap 0 → 5) yang saling bergantung, jadi dirilis sebagai **satu PR**, dengan
+pengecekan bertahap di preview sebelum merge:
+
+1. Push `redesign/pikat-look` → buka PR ke `main` (deskripsi: ringkasan tahap +
+   tautan `compare.html` + temuan terbuka).
+2. Tunggu CI hijau. Buka **preview deployment** Vercel untuk PR itu.
+3. Uji asap di preview (akun nyata, workspace dengan data):
+   - Login (belum pernah dicek visual) → Overview → tiap menu sidebar sekali.
+   - Pemilih periode GMV Max & Kuadran, Import Data Performa Toko (buka modal saja).
+   - Sidebar ciut + flyout, mode terang, satu halaman di HP.
+4. Merge → produksi. Pantau 1 hari; rollback = revert merge commit (semua
+   perubahan hanya UI, tanpa migrasi/skema/API).
+
+Alternatif bila ingin benar-benar bertahap di produksi: PR terpisah per tahap
+(1+2 kerangka → 3 pilot → 4 sisa → 5 QA). Lebih lambat; tiap PR tetap harus
+membawa tahap sebelumnya.

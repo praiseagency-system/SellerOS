@@ -35,7 +35,10 @@
   --c-ink: #f1f1f3;         /* teks utama (Praise --text-primary) */
   --c-ink-strong: #ffffff;  /* judul / penekanan */
   --c-ink-muted: #a9a9b2;   /* teks sekunder (Praise --text-muted) */
-  --c-ink-faint: #77777f;   /* teks samar (Praise --text-faint)    */
+  /* Teks samar. Dulu #77777f (= Pikat) → 3,87:1 di surface, di bawah WCAG AA.
+     QA Tahap 5 (keputusan user 2026-12-02): #85858d → 4,69:1 (surface),
+     5,03:1 (app). */
+  --c-ink-faint: #85858d;
 
   /* Bayangan (redesign Pikat, Tahap 1). Dark: kartu nyaris rata seperti Pikat;
      pop = dropdown/flyout/modal kecil. Dipakai via shadow-card / shadow-pop. */
@@ -56,7 +59,9 @@ html.light {
   --c-ink: #111827;
   --c-ink-strong: #111827;
   --c-ink-muted: #6b7280;
-  --c-ink-faint: #9ca3af;
+  /* Dulu #9ca3af (= Pikat) → 2,54:1 di putih. QA Tahap 5: #6a707c → 4,97:1
+     (putih) / 4,56:1 (#f4f5f7). Konsekuensi: hampir sama dengan --c-ink-muted. */
+  --c-ink-faint: #6a707c;
   --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.05);
   --shadow-pop: 0 12px 32px rgba(31, 60, 130, 0.16);
 }
@@ -90,6 +95,23 @@ html.light .tone-orange { background: #fff7ed; color: #ea580c; }
 html.light .tone-pink   { background: #fdf2f8; color: #db2777; }
 html.light .tone-red    { background: #fef2f2; color: #dc2626; }
 html.light .tone-muted  { background: rgb(var(--c-fill) / 0.05); }
+
+/* ===== Mode terang: warna aksen pucat (-300/-400) dirancang untuk latar gelap
+   — di latar putih kontrasnya jatuh di bawah 3:1. Seperti Pikat (yang memetakan
+   ulang kelas untuk dark), di sini kelas yang sama dipetakan ke nada -600/-700
+   saat html.light, tanpa menyentuh ±760 pemakaian di JSX. (QA Tahap 5) ===== */
+html.light .text-red-300, html.light .text-red-400, html.light .text-rose-400 { color: #dc2626; }
+html.light .text-blue-300, html.light .text-blue-400, html.light .text-sky-400 { color: #2563eb; }
+html.light .text-amber-300, html.light .text-amber-400 { color: #b45309; }
+html.light .text-yellow-400 { color: #a16207; }
+html.light .text-emerald-300, html.light .text-emerald-400 { color: #059669; }
+html.light .text-green-300, html.light .text-green-400 { color: #16a34a; }
+html.light .text-orange-300, html.light .text-orange-400 { color: #ea580c; }
+html.light .text-violet-300, html.light .text-violet-400 { color: #7c3aed; }
+html.light .text-purple-300, html.light .text-purple-400 { color: #9333ea; }
+html.light .text-indigo-400 { color: #4f46e5; }
+html.light .text-teal-300 { color: #0d9488; }
+html.light .text-cyan-400 { color: #0891b2; }
 
 /* Warna delta naik/turun (▲ hijau / ▼ merah) — sama di semua komponen. */
 .text-up   { color: #22c55e; }
@@ -218,6 +240,11 @@ html.light .hover-lift:hover { box-shadow: 0 8px 28px rgba(0, 0, 0, 0.09); }
    keduanya tampil dan terlihat seperti kontrol dobel. */
 .tbl-scroll { scrollbar-width: none; }
 .tbl-scroll::-webkit-scrollbar { height: 0; display: none; }
+
+/* Bar tab/segmen yang meluber di HP tetap bisa digeser, tapi tanpa scrollbar
+   tebal milik aturan .overflow-x-auto di atas (dirancang untuk tabel). */
+.seg-scroll { scrollbar-width: none; }
+.seg-scroll::-webkit-scrollbar { height: 0; display: none; }
 
 /* Kolom pertama dipaku di kiri untuk tabel lebar: identitas baris (nama video
    /produk) tetap terbaca saat kolom metrik digeser. Latar WAJIB solid — sel

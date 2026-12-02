@@ -86,7 +86,7 @@ export default function OverviewPage({ onNavigate }) {
           </>}
         >
           {hasGmv ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 gap-3">
               <KpiCard className={INNER} icon={TrendingUp} tone="indigo" label="Total GMV"
                 value={fmtRpRingkas(tt.all.revenue)} valueTitle={fmtRp(tt.all.revenue)}
                 cur={tt.all.revenue} prev={pt?.all.revenue} fmtDelta={fmtRpRingkas} />
@@ -112,11 +112,11 @@ export default function OverviewPage({ onNavigate }) {
           right={storeStats && <OpenButton onClick={() => onNavigate?.('performance')} />}
         >
           {store == null ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3" role="status" aria-label="Memuat data toko">
+            <div className="grid grid-cols-2 gap-3" role="status" aria-label="Memuat data toko">
               {[0, 1, 2, 3].map(i => <SkeletonKpi key={i} />)}
             </div>
           ) : storeStats ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 gap-3">
               <KpiCard className={INNER} icon={TrendingUp} tone="green" label="GMV Toko"
                 value={fmtRpRingkas(storeStats.overview.gmv)} valueTitle={fmtRp(storeStats.overview.gmv)} />
               <KpiCard className={INNER} icon={Package} tone="cyan" label="Pesanan"

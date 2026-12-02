@@ -6,6 +6,7 @@ import {
   ShoppingCart, Users, Receipt, XCircle, Trophy, Award,
 } from 'lucide-react'
 import UiKpiCard from '../components/ui/KpiCard'
+import { CHART_TOOLTIP, CHART_GRID } from '../utils/chartTheme'
 import HeaderSlot from '../components/ui/HeaderSlot'
 import Button from '../components/ui/Button'
 import { SkeletonKpi } from '../components/ui/Skeleton'
@@ -530,7 +531,7 @@ function Marketplace({ stats }) {
               <Pie data={donut} dataKey="value" nameKey="name" innerRadius={55} outerRadius={85} paddingAngle={2}>
                 {donut.map(d => <Cell key={d.name} fill={MP_COLOR[d.name] || '#6b7280'} />)}
               </Pie>
-              <Tooltip formatter={v => fmtRp(v)} contentStyle={{ background: '#1a1a1a', border: '1px solid #333', borderRadius: 12, fontSize: 12 }} />
+              <Tooltip formatter={v => fmtRp(v)} contentStyle={CHART_TOOLTIP} />
               <Legend />
             </PieChart>
           </ResponsiveContainer>
@@ -541,7 +542,7 @@ function Marketplace({ stats }) {
             <BarChart data={data} layout="vertical" margin={{ left: 10 }}>
               <XAxis type="number" tickFormatter={fmtRpShort} tick={{ fontSize: 11, fill: '#888' }} />
               <YAxis type="category" dataKey="name" width={80} tick={{ fontSize: 12, fill: '#aaa' }} />
-              <Tooltip formatter={v => fmtRp(v)} contentStyle={{ background: '#1a1a1a', border: '1px solid #333', borderRadius: 12, fontSize: 12 }} />
+              <Tooltip formatter={v => fmtRp(v)} contentStyle={CHART_TOOLTIP} />
               <Bar dataKey="gmv" radius={[0, 6, 6, 0]}>
                 {data.map(d => <Cell key={d.name} fill={MP_COLOR[d.name] || '#6b7280'} />)}
               </Bar>
@@ -592,10 +593,10 @@ function Mingguan({ stats }) {
         <h3 className="text-sm font-semibold text-ink-strong mb-3">Tren GMV Mingguan</h3>
         <ResponsiveContainer width="100%" height={240}>
           <LineChart data={data} margin={{ left: 5, right: 10 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="#ffffff10" />
+            <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} />
             <XAxis dataKey="name" tick={{ fontSize: 12, fill: '#aaa' }} />
             <YAxis tickFormatter={fmtRpShort} tick={{ fontSize: 11, fill: '#888' }} />
-            <Tooltip formatter={v => fmtRp(v)} contentStyle={{ background: '#1a1a1a', border: '1px solid #333', borderRadius: 12, fontSize: 12 }} />
+            <Tooltip formatter={v => fmtRp(v)} contentStyle={CHART_TOOLTIP} />
             <Line type="monotone" dataKey="gmv" stroke="#3b82f6" strokeWidth={2.5} dot={{ r: 4 }} />
           </LineChart>
         </ResponsiveContainer>
@@ -649,11 +650,11 @@ function Produk({ stats }) {
         <h3 className="text-sm font-semibold text-ink-strong mb-3">Pareto / ABC (Top 12)</h3>
         <ResponsiveContainer width="100%" height={260}>
           <ComposedChart data={pareto} margin={{ left: 5, right: 5 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="#ffffff10" />
+            <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} />
             <XAxis dataKey="name" tick={{ fontSize: 10, fill: '#888' }} interval={0} angle={-30} textAnchor="end" height={60} />
             <YAxis yAxisId="l" tickFormatter={fmtRpShort} tick={{ fontSize: 11, fill: '#888' }} />
             <YAxis yAxisId="r" orientation="right" domain={[0, 100]} tickFormatter={v => v + '%'} tick={{ fontSize: 11, fill: '#888' }} />
-            <Tooltip formatter={(v, n) => n === 'cum' ? v + '%' : fmtRp(v)} contentStyle={{ background: '#1a1a1a', border: '1px solid #333', borderRadius: 12, fontSize: 12 }} />
+            <Tooltip formatter={(v, n) => n === 'cum' ? v + '%' : fmtRp(v)} contentStyle={CHART_TOOLTIP} />
             <Bar yAxisId="l" dataKey="gmv" fill="#3b82f6" radius={[4, 4, 0, 0]} />
             <Line yAxisId="r" dataKey="cum" stroke="#f97316" strokeWidth={2} dot={{ r: 3 }} />
           </ComposedChart>
@@ -719,7 +720,7 @@ function Kategori({ stats }) {
             <Pie data={donut} dataKey="value" nameKey="name" innerRadius={55} outerRadius={88} paddingAngle={2}>
               {donut.map((d, i) => <Cell key={d.name} fill={PAL[i % PAL.length]} />)}
             </Pie>
-            <Tooltip formatter={v => fmtRp(v)} contentStyle={{ background: '#1a1a1a', border: '1px solid #333', borderRadius: 12, fontSize: 12 }} />
+            <Tooltip formatter={v => fmtRp(v)} contentStyle={CHART_TOOLTIP} />
             <Legend />
           </PieChart>
         </ResponsiveContainer>
@@ -820,10 +821,10 @@ function Waktu({ stats }) {
         <h3 className="text-sm font-semibold text-ink-strong mb-3">GMV per Jam</h3>
         <ResponsiveContainer width="100%" height={200}>
           <BarChart data={time.byHour} margin={{ left: 5, right: 5 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="#ffffff10" />
+            <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} />
             <XAxis dataKey="hour" tick={{ fontSize: 10, fill: '#888' }} interval={1} />
             <YAxis tickFormatter={fmtRpShort} tick={{ fontSize: 11, fill: '#888' }} />
-            <Tooltip formatter={v => fmtRp(v)} labelFormatter={h => `Jam ${h}:00`} contentStyle={{ background: '#1a1a1a', border: '1px solid #333', borderRadius: 12, fontSize: 12 }} />
+            <Tooltip formatter={v => fmtRp(v)} labelFormatter={h => `Jam ${h}:00`} contentStyle={CHART_TOOLTIP} />
             <Bar dataKey="gmv" fill="#3b82f6" radius={[3, 3, 0, 0]} />
           </BarChart>
         </ResponsiveContainer>
@@ -873,7 +874,7 @@ function Lokasi({ stats, mp, lsf }) {
           <BarChart data={prov} layout="vertical" margin={{ left: 10 }}>
             <XAxis type="number" tickFormatter={fmtRpShort} tick={{ fontSize: 11, fill: '#888' }} />
             <YAxis type="category" dataKey="name" width={160} tick={{ fontSize: 10, fill: '#aaa' }} />
-            <Tooltip formatter={v => fmtRp(v)} contentStyle={{ background: '#1a1a1a', border: '1px solid #333', borderRadius: 12, fontSize: 12 }} />
+            <Tooltip formatter={v => fmtRp(v)} contentStyle={CHART_TOOLTIP} />
             <Bar dataKey="gmv" fill="#3b82f6" radius={[0, 5, 5, 0]} />
           </BarChart>
         </ResponsiveContainer>
@@ -1002,7 +1003,7 @@ function Transaksi({ stats, vouchers = [] }) {
               </Pie>
               <Tooltip
                 formatter={(v, n) => [`${fmtNum(v)} pesanan`, n]}
-                contentStyle={{ background: '#1a1a1a', border: '1px solid #333', borderRadius: 12, fontSize: 12 }} />
+                contentStyle={CHART_TOOLTIP} />
             </PieChart>
           </ResponsiveContainer>
         </div>
@@ -1068,7 +1069,7 @@ function Transaksi({ stats, vouchers = [] }) {
                   <Cell fill="rgba(255,255,255,0.08)" />
                 </Pie>
                 <Tooltip formatter={(v, n) => [`${fmtNum(v)} pesanan`, n]}
-                  contentStyle={{ background: '#1a1a1a', border: '1px solid #333', borderRadius: 12, fontSize: 12 }} />
+                  contentStyle={CHART_TOOLTIP} />
               </PieChart>
             </ResponsiveContainer>
             <div className="space-y-2 mt-1">
@@ -1145,7 +1146,7 @@ function Transaksi({ stats, vouchers = [] }) {
                   <Cell fill="rgba(255,255,255,0.08)" />
                 </Pie>
                 <Tooltip formatter={(v, n) => [`${fmtNum(v)} pesanan`, n]}
-                  contentStyle={{ background: '#1a1a1a', border: '1px solid #333', borderRadius: 12, fontSize: 12 }} />
+                  contentStyle={CHART_TOOLTIP} />
               </PieChart>
             </ResponsiveContainer>
             <div className="space-y-2 mt-1">

@@ -22,8 +22,8 @@ const METRICS = [
 const CAUSE_CLS = {
   [CAUSE.BENCHMARK]: 'bg-blue-600/15 text-blue-300',
   [CAUSE.NEW]: 'bg-blue-600/15 text-blue-300',
-  [CAUSE.INACTIVE]: 'bg-gray-600/20 text-gray-400',
-  [CAUSE.MISSING]: 'bg-gray-600/20 text-gray-400',
+  [CAUSE.INACTIVE]: 'tone-muted',
+  [CAUSE.MISSING]: 'tone-muted',
 }
 const pctTxt = v => v == null ? '—' : `${v >= 0 ? '+' : ''}${v.toFixed(1)}%`
 const ppTxt = v => v == null ? '—' : `${v >= 0 ? '+' : ''}${v.toFixed(1)} pp`

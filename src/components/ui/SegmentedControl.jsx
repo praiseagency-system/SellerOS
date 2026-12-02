@@ -9,7 +9,7 @@ export default function SegmentedControl({ options, value, onChange, size = 'md'
     <div
       role="group"
       aria-label={ariaLabel}
-      className={`inline-flex items-center max-w-full overflow-x-auto ${
+      className={`inline-flex items-center max-w-full overflow-x-auto seg-scroll ${
         sm
           ? 'rounded-full border border-line/10 bg-surface p-0.5 gap-0.5'
           : 'rounded-xl border border-line/10 bg-surface p-1 gap-1'

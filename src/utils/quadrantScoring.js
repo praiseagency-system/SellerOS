@@ -238,9 +238,9 @@ export const PRIORITY_BANDS = [
   { key: 'urgent', min: 80, label: 'Segera', cls: 'bg-red-500/12 text-red-300' },
   { key: 'medium', min: 50, label: 'Menengah', cls: 'bg-amber-500/12 text-amber-300' },
   { key: 'watch', min: 20, label: 'Pantau', cls: 'bg-blue-600/15 text-blue-300' },
-  { key: 'low', min: 0, label: 'Rendah', cls: 'bg-gray-600/20 text-gray-400' },
+  { key: 'low', min: 0, label: 'Rendah', cls: 'tone-muted' },
 ]
-export const INSUFFICIENT = { key: 'insufficient', label: 'Data belum cukup', cls: 'bg-gray-600/20 text-gray-400' }
+export const INSUFFICIENT = { key: 'insufficient', label: 'Data belum cukup', cls: 'tone-muted' }
 
 export function bandOf(score, sufficient) {
   if (!sufficient) return INSUFFICIENT
