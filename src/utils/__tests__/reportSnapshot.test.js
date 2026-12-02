@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   buildStoreMonthlySnapshot, buildAdsSnapshot, prevRange, rangeLabel, prevMonth, monthRange,
-  teamSection, adsSection, quadrantSection, cleanShow, cleanTexts, visiblePages, DEFAULT_SHOW,
+  teamSection, adsSection, quadrantSection, cleanShow, cleanTexts, visiblePages, DEFAULT_SHOW, trimText,
   skuMarginIndex, storeMarginEstimate, productMarginIndex,
 } from '../reportSnapshot'
 import { productVariations } from '../product'
@@ -30,6 +30,20 @@ const storeLines = [
   line('2026-09-05', 'p1', 150000),
   line('2026-09-20', 'p2', 150000, { src: 'tiktok', m: 'TikTok', p: 'Produk B', k: 'SKU-B' }),
 ]
+
+describe('trimText', () => {
+  const lone = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/
+  it('tak memotong emoji di tengah (JSON tetap valid untuk PostgREST)', () => {
+    const s = `${'a'.repeat(118)}🚨🚨🔥`
+    const out = trimText(s, 120)
+    expect(lone.test(out)).toBe(false)
+    expect(Array.from(out)).toHaveLength(120)
+    expect(out.endsWith('…')).toBe(true)
+  })
+  it('membuang surrogate yatim dari data sumber', () => {
+    expect(trimText('judul \ud83d rusak', 50)).toBe('judul  rusak')
+  })
+})
 
 describe('helper periode', () => {
   it('prevRange = rentang sama panjang tepat sebelumnya', () => {

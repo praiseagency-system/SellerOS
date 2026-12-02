@@ -107,7 +107,7 @@ function WeekChart({ weeks }) {
             <circle cx={x(i)} cy={y(w.cur)} r="3" fill="#4f46e5" />
             <text x={x(i)} y={y(w.cur) - 8} fontSize="10" textAnchor="middle" fill="#374151">{fmtRpRingkas(w.cur).replace('Rp ', '')}</text>
           </>}
-          <text x={x(i)} y="170" fontSize="9.5" textAnchor="middle" fill="#6b7280">{w.label}</text>
+          <text x={x(i)} y="170" fontSize="9.5" textAnchor="middle" fill="#6b7280">{w.label.split(' (')[0]}</text>
         </g>
       ))}
     </svg>
@@ -122,7 +122,7 @@ function ProductTable({ rows, prevLabel, full = false }) {
     { h: 'Produk', w: '34%', left: true, cell: (r) => (
       <>
         <span className="font-medium block leading-snug" style={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }} title={r.name}>{r.name}</span>
-        {(r.abc || r.marketplaces?.length) && <span className="block text-[9.5px] text-gray-500 mt-0.5">{[r.abc && `Kelas ${r.abc}`, ...(r.marketplaces || [])].filter(Boolean).join(' · ')}</span>}
+        {(r.abc || r.marketplaces?.length) && <span className="block text-[9.5px] text-gray-500">{[r.abc && `Kelas ${r.abc}`, ...(r.marketplaces || [])].filter(Boolean).join(' · ')}</span>}
       </>
     ) },
     { h: 'GMV', w: '13%', cell: (r) => <span className="font-medium">{isNum(r.gmv) ? money(r.gmv) : '—'}</span> },
@@ -145,7 +145,7 @@ function ProductTable({ rows, prevLabel, full = false }) {
       <tbody>
         {rows.map((r, ri) => (
           <tr key={`${r.name}-${ri}`} className="border-t border-gray-100 align-top" style={{ breakInside: 'avoid' }}>
-            {cols.map((c, i) => <td key={i} className={`py-1.5 ${c.left ? 'pr-2' : 'pl-1 text-right tabular-nums whitespace-nowrap'}`}>{c.cell(r)}</td>)}
+            {cols.map((c, i) => <td key={i} className={`py-1 ${c.left ? 'pr-2' : 'pl-1 text-right tabular-nums whitespace-nowrap'}`}>{c.cell(r)}</td>)}
           </tr>
         ))}
       </tbody>
@@ -184,6 +184,7 @@ function CreatorList({ rows, empty, tone }) {
   ))
 }
 
+const ACTIONS_SHOWN = 6
 const ACTION_LABEL = { selesai: 'Selesai', tunda: 'Tunda', naik: 'Naik ke Owner' }
 const TAB_LABEL = { iklan: 'Iklan', campaign: 'Campaign', produk: 'Produk', lain: 'Lainnya' }
 
@@ -330,7 +331,7 @@ function DocPages({ report, texts, edit, onTextsChange }) {
 
     {page('produk', 'Produk', <>
       {!(s.products?.top || []).length ? <Empty text="tidak ada penjualan produk di periode ini." /> : <>
-        <p className="text-[11px] text-gray-500 mb-3">
+        <p className="text-[11px] text-gray-500 mb-2">
           {fmtAngka(s.products.count)} produk terjual.
           {isNum(s.products.top20Share) && ` 20% produk teratas menyumbang ${pct01(s.products.top20Share, 0)} GMV.`}
           {s.products.abc && ` Kelas A ${s.products.abc.A} · B ${s.products.abc.B} · C ${s.products.abc.C}.`}
@@ -340,18 +341,18 @@ function DocPages({ report, texts, edit, onTextsChange }) {
         <Dash />
       </>}
       {isStore && <>
-        <H3 className="mt-7">Kuadran traffic × konversi</H3>
+        <H3 className="mt-4">Kuadran traffic × konversi</H3>
+        <p className="text-[10.5px] text-gray-500 mb-1.5">HT/LT = traffic tinggi/rendah · HC/LC = konversi tinggi/rendah. Nama = produk ber-GMV terbesar di kuadran itu.</p>
         {!s.products?.quadrant ? <Empty text="data Kuadran untuk bulan ini belum di-import." /> : (
           <div className="grid grid-cols-2 gap-2.5">
             {[3, 1, 4, 2].map(q => {
               const g = s.products.quadrant.groups.find(x => x.q === q) || { count: 0, gmv: 0, top: [] }
               const cfg = QUADRANT_CONFIG[q]
               return (
-                <div key={q} className="rounded-lg border px-3 py-2.5" style={{ borderColor: `${cfg.color}40`, background: cfg.fill, breakInside: 'avoid' }}>
-                  <p className="text-[10px] font-bold tracking-wide" style={{ color: cfg.color }}>{cfg.short} · {cfg.label}</p>
-                  <p className="text-sm font-semibold tabular-nums">{g.count} produk <span className="text-[11px] font-normal text-gray-500">· {fmtRpRingkas(g.gmv)}</span></p>
-                  <p className="text-[10.5px] text-gray-500 mb-1">{cfg.desc}</p>
-                  {g.top.map(x => <p key={x.name} className="text-[11px] truncate">• {x.name}</p>)}
+                <div key={q} className="rounded-lg border px-3 py-2" style={{ borderColor: `${cfg.color}40`, background: cfg.fill, breakInside: 'avoid' }} title={cfg.desc}>
+                  <p className="text-[10px] font-bold tracking-wide truncate" style={{ color: cfg.color }}>{cfg.short} · {cfg.label}</p>
+                  <p className="text-[13px] font-semibold tabular-nums">{g.count} produk <span className="text-[11px] font-normal text-gray-500">· {fmtRpRingkas(g.gmv)}</span></p>
+                  <p className="text-[10.5px] text-gray-600 truncate">{g.top.length ? g.top.map(x => x.name).join(' · ') : '—'}</p>
                 </div>
               )
             })}
@@ -384,15 +385,18 @@ function DocPages({ report, texts, edit, onTextsChange }) {
         <table className="w-full table-fixed text-[11px]">
           <colgroup><col style={{ width: '12%' }} /><col style={{ width: '14%' }} /><col style={{ width: '74%' }} /></colgroup>
           <tbody>
-            {s.ads.actions.recent.map((a, i) => (
+            {s.ads.actions.recent.slice(0, ACTIONS_SHOWN).map((a, i) => (
               <tr key={i} className="border-t border-gray-100 align-top" style={{ breakInside: 'avoid' }}>
                 <td className="py-1 tabular-nums text-gray-500">{tglPendek(a.date)}</td>
-                <td className="py-1 font-medium">{a.tag}</td>
-                <td className="py-1 text-gray-700">{[a.title, a.body].filter(Boolean).join(' — ') || '—'}</td>
+                <td className="py-1 font-medium truncate pr-1">{a.tag}</td>
+                <td className="py-1 text-gray-700 truncate" title={[a.title, a.body].filter(Boolean).join(' — ')}>{[a.title, a.body].filter(Boolean).join(' — ') || '—'}</td>
               </tr>
             ))}
           </tbody>
         </table>
+        {s.ads.actions.count > Math.min(ACTIONS_SHOWN, s.ads.actions.recent.length) && (
+          <p className="text-[10.5px] text-gray-400 mt-1">Menampilkan {Math.min(ACTIONS_SHOWN, s.ads.actions.recent.length)} tindakan terbaru dari {fmtAngka(s.ads.actions.count)}.</p>
+        )}
       </>}
     </>)}
 

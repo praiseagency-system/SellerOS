@@ -72,7 +72,15 @@ export function rangeLabel(start, end) {
 const num = (x) => (typeof x === 'number' && Number.isFinite(x) ? x : null)
 const sum = (arr, f) => arr.reduce((s, x) => s + (f(x) || 0), 0)
 const div = (a, b) => (num(a) !== null && num(b) !== null && b !== 0 ? a / b : null)
-const trimText = (s, n) => { const t = String(s ?? '').trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t }
+// Potong per KARAKTER UTUH (code point), bukan per unit UTF-16: memotong emoji
+// di tengah meninggalkan surrogate tanpa pasangan → JSON yang dikirim ke
+// PostgREST tidak valid ("Empty or invalid json", PGRST102). Surrogate yatim
+// yang sudah ada di data sumber ikut dibuang.
+export function trimText(s, n) {
+  const t = String(s ?? '').replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, '').trim()
+  const cp = Array.from(t)
+  return cp.length > n ? `${cp.slice(0, n - 1).join('')}…` : t
+}
 
 // ── Margin dari Kalkulator (calc_products) ───────────────────────────────────
 // Toko: baris pesanan dicocokkan ke varian Kalkulator lewat TikTok SKU ID
@@ -201,11 +209,11 @@ export function adsSection({ rows = [], thresholds = DEFAULT_THRESHOLDS, actionL
       byTag: Object.entries(byTag).map(([tag, n]) => ({ tag, n })).sort((a, b) => b.n - a.n),
       recent: [...actions]
         .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
-        .slice(0, 15)
+        .slice(0, 10)
         .map(a => ({
           date: a.snapshot_date || hariWib(a.created_at), tag: a.action_tag || 'lainnya',
-          title: trimText(a.video_title, 100), account: a.tiktok_account || null,
-          body: trimText(a.body, 220), roas: num(a.roas),
+          title: trimText(a.video_title, 80), account: a.tiktok_account || null,
+          body: trimText(a.body, 160), roas: num(a.roas),
         })),
     },
     appendixVideos: videos.sort((a, b) => b.lifetime.revenue - a.lifetime.revenue).slice(0, APPENDIX_MAX).map(videoRow),
