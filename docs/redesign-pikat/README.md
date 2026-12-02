@@ -18,7 +18,7 @@ kulit dan struktur tampilan.
 | 1 | Fondasi: komponen `ui/` (PageHeader, KpiCard, SectionCard, Badge, Button, SegmentedControl, PeriodButton, Skeleton) + token bayangan/nada + font angka | ✅ (§5) |
 | 2 | Kerangka: sidebar ala Pikat, topbar → PageHeader, kontrol kanan atas | ✅ (§5b) |
 | 3 | Halaman pilot: Overview + GMV Max Dashboard | ✅ (§5c) |
-| 4 | Sisa halaman per kelompok (4a GMV Max · 4b Marketplace · 4c Pengaturan/Login/Portal/modal) | ⏳ |
+| 4 | Sisa halaman per kelompok (4a GMV Max · 4b Marketplace · 4c Pengaturan/Login/Portal/modal) | 🟡 kartu KPI global selesai (§5d); tabel, tab, filter, modal belum |
 | 5 | QA: light mode, mobile, a11y, before/after, test/lint, rilis bertahap | ⏳ |
 
 ## 1. Inventaris halaman (baseline)
@@ -267,10 +267,9 @@ halaman penuh) vs [before/02-gmv-dashboard.jpg](before/02-gmv-dashboard.jpg);
   sorotan bergilir (pilihan user 2026-07-12) dipertahankan.
 
 ### Tidak berubah
-- `StatCard`/`StatCompact` di `components/gmvmax/ui.jsx` **tidak** disentuh —
-  dua halaman ini memakai `KpiCard` langsung. Halaman lain masih memakai
-  StatCard compact sampai Tahap 4 (mengganti StatCard secara global perlu
-  persetujuan user, lihat §5).
+- `StatCard`/`StatCompact` di `components/gmvmax/ui.jsx` tidak disentuh di
+  tahap ini — dua halaman ini memakai `KpiCard` langsung. (Diganti global di
+  Tahap 4, §5d.)
 - Semua perhitungan, sumber data, dan navigasi.
 
 ### Verifikasi
@@ -279,6 +278,37 @@ halaman penuh) vs [before/02-gmv-dashboard.jpg](before/02-gmv-dashboard.jpg);
 - Dicek manual: Overview & Dashboard dark (desktop penuh), light (Overview),
   mobile 375px (Dashboard + popover tanggal), dropdown periode desktop,
   Performa Video tetap normal dengan periode di header.
+
+## 5d. Tahap 4 (bagian 1) — Kartu KPI di semua halaman (2026-12-02)
+
+Keputusan user 2026-12-02: **"ya, ganti semua"** — kartu statistik compact
+(pilihan 2026-07-12) diganti gaya KPI Pikat di seluruh app.
+
+- `components/gmvmax/ui.jsx`: `StatCard` & `StatCompact` kini merender
+  `KpiCard` (API sama: icon/label/value/sub/delta/tone) → otomatis berlaku di
+  Performa Video, Performa Produk, Creator, Campaign Ads (22 kartu).
+- `DeltaBadge` disamakan dengan `<Delta>`: ▲/▼ 11px tebal `text-up/down`,
+  "— Sama", persen berkoma (logika lewat `deltaInfo`). Tetap `<span>` inline,
+  jadi juga berlaku di matriks status campaign & panel performa Boost.
+- `ProductsPage.jsx`: `StatCard` lokal dihapus → 5 `KpiCard` bertile ikon
+  (Total, Sehat, Tidak Sehat, Margin, ROAS BEP); desimal berkoma.
+- `StorePerformancePage.jsx`: `KpiCard` lokal compact → pembungkus `ui/KpiCard`
+  + ikon & nada untuk 17 kartu (Ringkasan, Produk, Kategori, Waktu, Lokasi).
+- Nilai/format angka di halaman-halaman itu **tidak** diubah (hanya kartunya);
+  peringkasan angka per halaman menyusul bersama tabelnya.
+
+Screenshot: [after/tahap4-07-gmv-creator.jpg](after/tahap4-07-gmv-creator.jpg),
+[after/tahap4-03-gmv-campaign-ads.jpg](after/tahap4-03-gmv-campaign-ads.jpg),
+[after/tahap4-14-produk.jpg](after/tahap4-14-produk.jpg),
+[after/tahap4-11-performa-toko.jpg](after/tahap4-11-performa-toko.jpg).
+
+Sisa Tahap 4: tabel (header HURUF BESAR, delta di bawah nilai), tab → satu
+gaya `SegmentedControl`, filter/toolbar → `Button`, pemilih "Lifetime" Performa
+Toko ke kanan atas, Pengaturan/Login/Portal/Approval, modal, mobile Performa Toko.
+
+Verifikasi: vitest 591 lulus; eslint hanya 2 error lama di `AuthContext.jsx`;
+build + `check-tailwind-opacity.mjs` 237/237. Dicek manual: Creator, Campaign
+Ads, Performa Video, Performa Produk, Produk, Performa Toko (dark, desktop).
 
 ## 6. Aturan pengerjaan
 

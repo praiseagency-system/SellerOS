@@ -3,7 +3,9 @@ import { useState, useMemo, useRef, useEffect } from 'react'
 import {
   Upload, FileSpreadsheet, X, TrendingUp, Store, CalendarRange, Sparkles, AlertTriangle,
   Package, Tags, Clock, MapPin, CreditCard, Truck, BookOpen, ChevronDown, Check,
+  ShoppingCart, Users, Receipt, XCircle, Trophy, Award,
 } from 'lucide-react'
+import UiKpiCard from '../components/ui/KpiCard'
 import {
   ResponsiveContainer, PieChart, Pie, Cell, BarChart, Bar, LineChart, Line,
   ComposedChart, XAxis, YAxis, Tooltip, Legend, CartesianGrid,
@@ -492,15 +494,10 @@ function ExportGuide({ platform }) {
   )
 }
 
-// Compact (2026-07-12) — resep sama dgn StatCard/StatCompact di menu lain.
-function KpiCard({ label, value, sub }) {
-  return (
-    <div className="glass-card rounded-lg px-3 py-2 min-w-0">
-      <p className="text-[10px] font-medium uppercase tracking-wide text-ink-faint truncate">{label}</p>
-      <p className="text-sm font-semibold text-ink-strong tabular-nums mt-0.5">{value}</p>
-      {sub && <p className="text-[10px] text-ink-faint mt-0.5 truncate leading-tight">{sub}</p>}
-    </div>
-  )
+// Kartu KPI Performa Toko. Compact sejak 2026-07-12; redesign Pikat Tahap 4
+// (2026-12-02, user: "ya, ganti semua") → KpiCard gaya Pikat bertile ikon.
+function KpiCard({ label, value, sub, icon, tone }) {
+  return <UiKpiCard label={label} value={value} sub={sub || null} icon={icon} tone={tone} />
 }
 
 function Ringkasan({ stats, insights }) {
@@ -508,14 +505,14 @@ function Ringkasan({ stats, insights }) {
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
-        <KpiCard label="Total GMV" value={fmtRpShort(o.gmv)} sub={fmtRp(o.gmv)} />
-        <KpiCard label="Total Pesanan" value={fmtNum(o.orders)} />
-        <KpiCard label="Total Pembeli" value={fmtNum(o.buyers)} />
-        <KpiCard label="Unit Terjual" value={fmtNum(o.units)} />
-        <KpiCard label="AOV (Nilai/Pesanan)" value={fmtRp(o.aov)} />
-        <KpiCard label="ASP (Harga/Unit)" value={fmtRp(o.asp)} />
-        <KpiCard label="Tingkat Pembatalan" value={`${o.cancelRate.toFixed(1)}%`} />
-        <KpiCard label="Marketplace" value={fmtNum(stats.marketplaces.length)} sub={stats.marketplaces.map(m => m.name).join(', ')} />
+        <KpiCard icon={TrendingUp} tone="green" label="Total GMV" value={fmtRpShort(o.gmv)} sub={fmtRp(o.gmv)} />
+        <KpiCard icon={ShoppingCart} tone="cyan" label="Total Pesanan" value={fmtNum(o.orders)} />
+        <KpiCard icon={Users} tone="blue" label="Total Pembeli" value={fmtNum(o.buyers)} />
+        <KpiCard icon={Package} tone="orange" label="Unit Terjual" value={fmtNum(o.units)} />
+        <KpiCard icon={Receipt} tone="amber" label="AOV (Nilai/Pesanan)" value={fmtRp(o.aov)} />
+        <KpiCard icon={Tags} tone="violet" label="ASP (Harga/Unit)" value={fmtRp(o.asp)} />
+        <KpiCard icon={XCircle} tone="red" label="Tingkat Pembatalan" value={`${o.cancelRate.toFixed(1)}%`} />
+        <KpiCard icon={Store} tone="indigo" label="Marketplace" value={fmtNum(stats.marketplaces.length)} sub={stats.marketplaces.map(m => m.name).join(', ')} />
       </div>
 
       <div className="bg-surface rounded-2xl border border-line/10 shadow-sm p-4">
@@ -658,9 +655,9 @@ function Produk({ stats }) {
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <KpiCard label="Total Produk" value={fmtNum(stats.products.length)} />
-        <KpiCard label="Top 20% Produk" value={fmtNum(stats.top20Count)} sub={`menyumbang ${stats.top20Share.toFixed(0)}% revenue`} />
-        <KpiCard label="Produk Kelas A" value={fmtNum(stats.products.filter(p => p.abc === 'A').length)} sub="≤80% revenue kumulatif" />
+        <KpiCard icon={Package} tone="blue" label="Total Produk" value={fmtNum(stats.products.length)} />
+        <KpiCard icon={Trophy} tone="amber" label="Top 20% Produk" value={fmtNum(stats.top20Count)} sub={`menyumbang ${stats.top20Share.toFixed(0)}% revenue`} />
+        <KpiCard icon={Award} tone="green" label="Produk Kelas A" value={fmtNum(stats.products.filter(p => p.abc === 'A').length)} sub="≤80% revenue kumulatif" />
       </div>
 
       <div className="bg-surface rounded-2xl border border-line/10 shadow-sm p-4">
@@ -727,8 +724,8 @@ function Kategori({ stats }) {
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <KpiCard label="Total Kategori" value={fmtNum(cats.length)} />
-        <KpiCard label="Kategori Teratas" value={cats[0]?.name || '—'} sub={cats[0] ? `${cats[0].share.toFixed(0)}% GMV` : ''} />
+        <KpiCard icon={Tags} tone="violet" label="Total Kategori" value={fmtNum(cats.length)} />
+        <KpiCard icon={Trophy} tone="amber" label="Kategori Teratas" value={cats[0]?.name || '—'} sub={cats[0] ? `${cats[0].share.toFixed(0)}% GMV` : ''} />
       </div>
       <div className="bg-surface rounded-2xl border border-line/10 shadow-sm p-4">
         <h3 className="text-sm font-semibold text-ink-strong mb-3">Kontribusi GMV per Kategori (Top 8)</h3>
@@ -755,8 +752,8 @@ function Waktu({ stats }) {
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <KpiCard label="Hari Terlaris" value={time.bestDay?.day || '—'} sub={time.bestDay ? `${fmtRp(time.bestDay.gmv)} · ${fmtNum(time.bestDay.orders)} pesanan` : ''} />
-        <KpiCard label="Jam Puncak" value={time.bestHour ? `${String(time.bestHour.hour).padStart(2, '0')}:00` : '—'} sub={time.bestHour ? `${fmtRp(time.bestHour.gmv)} · ${fmtNum(time.bestHour.orders)} pesanan` : ''} />
+        <KpiCard icon={CalendarRange} tone="indigo" label="Hari Terlaris" value={time.bestDay?.day || '—'} sub={time.bestDay ? `${fmtRp(time.bestDay.gmv)} · ${fmtNum(time.bestDay.orders)} pesanan` : ''} />
+        <KpiCard icon={Clock} tone="cyan" label="Jam Puncak" value={time.bestHour ? `${String(time.bestHour.hour).padStart(2, '0')}:00` : '—'} sub={time.bestHour ? `${fmtRp(time.bestHour.gmv)} · ${fmtNum(time.bestHour.orders)} pesanan` : ''} />
       </div>
 
       {/* Top 5 Hari + Top 5 Jam — 2 kolom */}
@@ -882,8 +879,8 @@ function Lokasi({ stats, mp, lsf }) {
     <div className="space-y-3">
       {showLSF && <LogisticsCard lsf={lsf} />}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <KpiCard label="Provinsi Teratas" value={stats.provinces[0]?.name || '—'} sub={stats.provinces[0] ? `${stats.provinces[0].share.toFixed(0)}% GMV` : ''} />
-        <KpiCard label="Kota Teratas" value={stats.cities[0]?.name || '—'} sub={stats.cities[0] ? `${stats.cities[0].share.toFixed(0)}% GMV` : ''} />
+        <KpiCard icon={MapPin} tone="pink" label="Provinsi Teratas" value={stats.provinces[0]?.name || '—'} sub={stats.provinces[0] ? `${stats.provinces[0].share.toFixed(0)}% GMV` : ''} />
+        <KpiCard icon={MapPin} tone="orange" label="Kota Teratas" value={stats.cities[0]?.name || '—'} sub={stats.cities[0] ? `${stats.cities[0].share.toFixed(0)}% GMV` : ''} />
       </div>
       <div className="bg-surface rounded-2xl border border-line/10 shadow-sm p-4">
         <h3 className="text-sm font-semibold text-ink-strong mb-3">Top Provinsi (GMV)</h3>

@@ -2,7 +2,10 @@ import { TableScroll } from '../components/ui/DataTable'
 import { useState, useMemo, useEffect, useCallback } from 'react'
 import {
   Package, Search, Copy, Trash2, Pencil, X, BarChart3, Plus, GitCompare, Ticket, Upload,
+  HeartPulse, AlertTriangle, Percent, Target,
 } from 'lucide-react'
+// Kartu ringkasan produk = KpiCard gaya Pikat (redesign Tahap 4, 2026-12-02).
+import KpiCard from '../components/ui/KpiCard'
 import { PlatformIcon } from '../components/PlatformIcon'
 import { listProducts, deleteProduct, duplicateProduct, saveProduct } from '../data/calcProducts'
 import { computeCalc, productStatus, computePriceTiers } from '../utils/calc'
@@ -169,11 +172,11 @@ export default function ProductsPage({ onOpenProduct, onNewProduct }) {
       <>
       {/* Dashboard */}
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 mb-6">
-        <StatCard label="Total Produk" value={dash.total} icon={Package} accent="blue" />
-        <StatCard label="Produk Sehat" value={dash.sehat} accent="green" />
-        <StatCard label="Tidak Sehat" value={dash.tidakSehat} accent="red" />
-        <StatCard label="Margin Rata-rata" value={dash.marginAvg != null ? `${dash.marginAvg.toFixed(1)}%` : '—'} accent="ink" />
-        <StatCard label="ROAS BEP Rata-rata" value={dash.roasAvg != null ? `${dash.roasAvg.toFixed(1)}×` : '—'} accent="ink" />
+        <KpiCard label="Total Produk" value={dash.total} icon={Package} tone="blue" />
+        <KpiCard label="Produk Sehat" value={dash.sehat} icon={HeartPulse} tone="green" />
+        <KpiCard label="Tidak Sehat" value={dash.tidakSehat} icon={AlertTriangle} tone="red" />
+        <KpiCard label="Margin Rata-rata" value={dash.marginAvg != null ? `${dash.marginAvg.toFixed(1).replace('.', ',')}%` : '—'} icon={Percent} tone="indigo" />
+        <KpiCard label="ROAS BEP Rata-rata" value={dash.roasAvg != null ? `${dash.roasAvg.toFixed(1).replace('.', ',')}×` : '—'} icon={Target} tone="violet" />
       </div>
 
       {/* Toolbar */}
@@ -256,19 +259,6 @@ export default function ProductsPage({ onOpenProduct, onNewProduct }) {
           onAddVariation={() => handleAddVariation(detailProduct)}
           onOpen={() => { const prod = detailProduct; setDetailProduct(null); onOpenProduct(prod) }} />
       )}
-    </div>
-  )
-}
-
-function StatCard({ label, value, icon: Icon, accent }) {
-  const color = accent === 'green' ? 'text-green-400' : accent === 'red' ? 'text-red-400' : accent === 'blue' ? 'text-blue-400' : 'text-ink-strong'
-  return (
-    <div className="bg-surface rounded-2xl border border-line/10 shadow-sm p-4">
-      <div className="flex items-center gap-1.5 mb-1">
-        {Icon && <Icon className="w-3.5 h-3.5 text-ink-faint" />}
-        <p className="text-[11px] text-ink-faint">{label}</p>
-      </div>
-      <p className={`text-2xl font-bold tabular-nums ${color}`}>{value}</p>
     </div>
   )
 }

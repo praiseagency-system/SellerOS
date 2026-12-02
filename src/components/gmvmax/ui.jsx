@@ -5,6 +5,8 @@ import { useState, useMemo } from 'react'
 import { ExternalLink, ChevronUp, ChevronDown, ChevronsUpDown, Copy, Check } from 'lucide-react'
 import { fmtNum, fmtCompact } from '../../utils/quadrantUtils'
 import { roasBadge, STATUS_META } from '../../utils/gmvmaxClassify'
+import KpiCard from '../ui/KpiCard'
+import { deltaInfo } from '../../utils/format'
 
 // ─── Sortir tabel: setiap kolom metrik bisa diurut turun ↔ naik ↔ default ───
 // accessors = { key: (row) => number }. 3-state: klik → turun → naik → kembali
@@ -141,62 +143,32 @@ export function DeliveryPills({ counts }) {
   )
 }
 
-// Kartu statistik COMPACT glass (opsi 1, dipilih user 2026-07-12): micro-label
-// uppercase + ikon garis kecil, angka & delta sejajar satu baris. Dipakai
-// halaman full-glass (Overview, GMV Max Dashboard).
-export function StatCompact({ icon: Icon, label, value, delta, sub }) {
-  return (
-    <div className="glass-card rounded-xl px-3.5 py-2.5 min-w-0">
-      <p className="text-[10px] font-medium uppercase tracking-widest text-ink-faint flex items-center gap-1.5 mb-1">
-        {Icon && <Icon className="w-3 h-3 text-blue-400/80 flex-shrink-0" />}
-        <span className="truncate">{label}</span>
-      </p>
-      <div className="flex items-baseline gap-1.5 flex-wrap">
-        <span className="text-[15px] font-semibold text-ink-strong tabular-nums whitespace-nowrap">{value}</span>
-        {delta}
-      </div>
-      {sub && <p className="text-[10px] text-ink-faint mt-0.5 truncate">{sub}</p>}
-    </div>
-  )
+// Kartu statistik. Riwayat: 2026-07-12 dibuat COMPACT (micro-label + angka
+// satu baris) atas permintaan user; 2026-12-02 (redesign Pikat Tahap 4, user:
+// "ya, ganti semua") keduanya diarahkan ke KpiCard gaya Pikat — tile ikon
+// berwarna, angka besar tebal, delta di bawah. API lama dipertahankan
+// (icon/label/value/sub/delta/tone) supaya semua pemakai ikut tanpa diubah.
+export function StatCompact({ icon, label, value, delta, sub, tone = 'blue' }) {
+  return <KpiCard icon={icon} tone={tone} label={label} value={value} sub={sub} delta={delta || null} />
 }
 
-// Kartu statistik — sejak 2026-07-12 dibuat COMPACT (resep sama dgn StatCompact
-// di Overview/Dashboard, permintaan user "seluruh menu"). API lama dipertahankan
-// (icon/label/value/sub/delta/tone) agar semua pemakai ikut tanpa diubah;
-// `tone` kini mewarnai ikon kecil, bukan tile besar.
-const ICON_TONE = {
-  green: 'text-emerald-500', amber: 'text-amber-400', red: 'text-red-400',
-  blue: 'text-blue-400', muted: 'text-ink-faint', violet: 'text-violet-400',
-}
-export function StatCard({ icon: Icon, label, value, sub, delta, tone = 'blue' }) {
-  return (
-    <div className="glass-card rounded-xl px-3.5 py-2.5 min-w-0">
-      <p className="text-[10px] font-medium uppercase tracking-widest text-ink-faint flex items-center gap-1.5 mb-1">
-        {Icon && <Icon className={`w-3 h-3 flex-shrink-0 ${ICON_TONE[tone] || ICON_TONE.blue}`} />}
-        <span className="truncate">{label}</span>
-      </p>
-      <div className="flex items-baseline gap-1.5 flex-wrap">
-        <span className="text-[15px] font-semibold text-ink-strong tabular-nums whitespace-nowrap">{value}</span>
-        {delta}
-      </div>
-      {sub && <p className="text-[10px] text-ink-faint mt-0.5 truncate">{sub}</p>}
-    </div>
-  )
+export function StatCard({ icon, label, value, sub, delta, tone = 'blue' }) {
+  return <KpiCard icon={icon} tone={tone} label={label} value={value} sub={sub} delta={delta || null} />
 }
 
 // Delta vs periode sebelumnya (bulan lalu), gaya Monitoring Praise:
 // ▲ hijau (naik = baik) · ▼ merah (turun) · → Sama. `goodDown` membalik warna
 // untuk metrik yang "naik = buruk" (mis. Cost). prev null → tak dirender.
 export function DeltaBadge({ cur, prev, fmt = (v) => v.toLocaleString('id-ID'), goodDown = false, percent = true }) {
-  if (prev == null || cur == null) return null
-  const diff = cur - prev
-  if (Math.abs(diff) < 1e-9) return <span className="text-xs font-medium text-ink-faint">→ Sama</span>
-  const up = diff > 0
-  const good = goodDown ? !up : up
-  const pct = prev !== 0 ? Math.abs(diff / prev) * 100 : null
+  // Redesign Pikat Tahap 4: warna & ukuran disamakan dengan <Delta> (ui/KpiCard)
+  // — ▲ hijau / ▼ merah 11px tebal, "— Sama" abu, persen berkoma. Tetap <span>
+  // inline karena juga dipakai di sel tabel (CampaignStatusMatrix) & panel Boost.
+  const d = deltaInfo(cur, prev, { goodDown })
+  if (!d) return null
+  if (d.arah === 'sama') return <span className="text-[11px] font-medium text-ink-faint">— Sama</span>
   return (
-    <span className={`text-xs font-medium ${good ? 'text-emerald-500' : 'text-red-500'}`}>
-      {up ? '▲' : '▼'} {fmt(Math.abs(diff))}{percent && pct != null ? ` (${pct.toFixed(1)}%)` : ''}
+    <span className={`text-[11px] font-semibold tabular-nums ${d.baik ? 'text-up' : 'text-down'}`}>
+      {d.arah === 'naik' ? '▲' : '▼'} {fmt(d.selisih)}{percent && d.persen != null ? ` (${d.persen.toFixed(1).replace('.', ',')}%)` : ''}
     </span>
   )
 }
