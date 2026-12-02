@@ -4,7 +4,7 @@ import {
   LayoutGrid, Calculator, TrendingUp,
   ChevronsLeft, ChevronsRight, ChevronDown,
   Menu, Package, Megaphone, Home, Settings, Sparkles, Store, Zap, LogOut,
-  LayoutDashboard, PlaySquare, Users, Upload, LineChart, ClipboardList, Rocket
+  LayoutDashboard, PlaySquare, Users, Upload, LineChart, ClipboardList, Rocket, ListTodo
 } from 'lucide-react'
 import WorkspaceSwitcher from './WorkspaceSwitcher'
 import HeaderControls from './HeaderControls'
@@ -29,6 +29,8 @@ const NAV = [
     flat: true,
     items: [
       { id: 'overview', icon: Home },
+      // Daftar kerja lintas modul (iklan & campaign) — gaya Next to-do Pikat.
+      { id: 'next_todo', icon: ListTodo },
     ],
   },
   {
@@ -412,7 +414,7 @@ function SidebarContent({
 // kanan atas. Halaman lain punya pemilih sendiri di konten (GMV Max: date
 // range; Performa Toko: Lifetime) — disatukan ke kanan atas di Tahap 4.
 const usesQuadrantPeriod = (page) =>
-  !page.startsWith('gmv_') && !['overview', 'import', 'calculator', 'products', 'performance', 'settings'].includes(page)
+  !page.startsWith('gmv_') && !['overview', 'next_todo', 'import', 'calculator', 'products', 'performance', 'settings'].includes(page)
 
 export default function Layout({
   currentPage, onNavigate,
