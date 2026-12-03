@@ -1,11 +1,13 @@
 #!/bin/zsh
 # Pengambilan data harian SellerOS di laptop (launchd com.praise.selleros-daily, 07:30).
-# Terpisah dari sync GMV Max (com.praise.gmvmaxsync) supaya TIDAK ikut berhenti bila
-# sync itu gagal (mis. token MCP habis) dan tak bergantung pada branch checkout utama.
+# Menggantikan job lama com.praise.gmvmaxsync: sync GMV Max kini dipanggil dari sini
+# (paralel, NON-FATAL) supaya memakai kode origin/main, bukan branch checkout utama.
 #
 # Berjalan dari checkout "runner" khusus (git worktree terpisah) yang SELALU
 # disamakan dengan origin/main di awal run — kode yang jalan = kode yang sudah
 # di-merge. Langkah (masing-masing NON-FATAL, hasil di log):
+#   0. sync GMV Max (scripts/gmvmax-daily-sync.sh, latar; log sendiri logs/gmvmax-sync.log
+#      di checkout utama) — token dari koneksi SellerOS, auto-refresh
 #   1. pemeriksa kode spark Pikat   (scripts/pikat-spark-check.mjs)  — read-only ke TikTok
 #   2. statistik publik video TikTok (scripts/video-stats-scrape.mjs) — halaman publik
 # Tak mencetak token. Butuh .env.local & .env.sync.local di root runner.
@@ -31,8 +33,11 @@ main() {
   fi
 
   local rc=0
+  /bin/zsh "$RUNNER/scripts/gmvmax-daily-sync.sh" &
+  local gmv=$!
   "$NODE" "$RUNNER/scripts/pikat-spark-check.mjs" || { echo "----- pikat-spark-check exit=$? -----"; rc=1 }
   "$NODE" "$RUNNER/scripts/video-stats-scrape.mjs" || { echo "----- video-stats-scrape exit=$? -----"; rc=1 }
+  wait $gmv || { echo "----- gmvmax-daily-sync exit=$? (lihat logs/gmvmax-sync.log) -----"; rc=1 }
   echo "===== $(date '+%F %T') END selleros-daily rc=$rc ====="
   return $rc
 }

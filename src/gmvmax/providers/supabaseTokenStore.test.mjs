@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { loadMcpTokenFromSupabase } from './supabaseTokenStore.mjs'
+import { loadMcpTokenFromSupabase, mcpConfigFor } from './supabaseTokenStore.mjs'
 import { refreshTiktokToken } from './tiktokTokenRefresh.mjs'
 
 const WS = 'ws-1'
@@ -73,4 +73,11 @@ test('refreshTiktokToken: server tak rotasi → pertahankan refresh lama', async
 test('refreshTiktokToken: error OAuth → throw', async () => {
   const fetchImpl = async () => ({ ok: false, status: 400, text: async () => JSON.stringify({ error: 'invalid_grant', error_description: 'expired' }) })
   await assert.rejects(() => refreshTiktokToken({ refreshToken: 'R', clientId: 'c', fetchImpl }), /expired/)
+})
+
+test('mcpConfigFor: server tiktok-ads http + Bearer; tanpa token → throw', () => {
+  const c = mcpConfigFor({ accessToken: 'TOK', serverUrl: 'https://x.test/mcp' })
+  assert.deepEqual(c, { mcpServers: { 'tiktok-ads': { type: 'http', url: 'https://x.test/mcp', headers: { Authorization: 'Bearer TOK' } } } })
+  assert.equal(mcpConfigFor({ accessToken: 'T' }).mcpServers['tiktok-ads'].url, 'https://business-api.tiktok.com/open_mcp/tt-ads-mcp-layer')
+  assert.throws(() => mcpConfigFor({ accessToken: '' }), /wajib/)
 })

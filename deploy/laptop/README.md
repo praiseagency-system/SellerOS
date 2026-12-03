@@ -6,14 +6,24 @@ Mac ini menjalankan pengambilan data SellerOS tiap pagi (bukan VPS):
 |---|---|---|
 | 06:00 | `pmset repeat` (sistem) | cadangan: bangunkan laptop bila sempat tidur (mis. tutup ditutup) |
 | 24 jam | `com.praise.keepawake` | `caffeinate` terus-menerus — laptop tak tidur sendiri (saat dicolok listrik) |
-| 07:30 | `com.praise.gmvmaxsync` | sync GMV Max (runbook, butuh token MCP `tiktok-ads`) |
-| 07:30 | `com.praise.selleros-daily` | pemeriksa kode Pikat + statistik video TikTok |
+| 07:30 | `com.praise.selleros-daily` | sync GMV Max + pemeriksa kode Pikat + statistik video TikTok |
+
+Job lama `com.praise.gmvmaxsync` **dilepas** — sync GMV Max kini dipanggil dari
+`selleros-daily` (kode origin/main). Token TikTok diambil dari koneksi SellerOS
+(Pengaturan → Integrasi, punya refresh token → diperpanjang otomatis); token `/mcp`
+Claude Code hanya cadangan. Bila refresh token itu sendiri habis: **Sambungkan
+ulang** di Pengaturan → Integrasi.
+
+Runbook dijalankan `claude -p`, jadi butuh login Claude yang tak habis sendiri:
+jalankan `claude setup-token` sekali di Terminal, lalu tambahkan baris
+`CLAUDE_CODE_OAUTH_TOKEN=<token>` ke `.env.sync.local` di folder runner.
 
 ## Pasang (sekali)
 ```bash
 # checkout runner khusus — selalu disamakan dengan origin/main tiap run
 git -C /Users/macbook/claude/tools/shopee-quadrant worktree add --detach /Users/macbook/claude/tools/selleros-runner origin/main
 cp /Users/macbook/claude/tools/shopee-quadrant/.env.local /Users/macbook/claude/tools/shopee-quadrant/.env.sync.local /Users/macbook/claude/tools/selleros-runner/
+launchctl bootout gui/$(id -u)/com.praise.gmvmaxsync 2>/dev/null; mv ~/Library/LaunchAgents/com.praise.gmvmaxsync.plist ~/Library/LaunchAgents/com.praise.gmvmaxsync.plist.disabled 2>/dev/null
 cp deploy/laptop/com.praise.selleros-daily.plist deploy/laptop/com.praise.keepawake.plist ~/Library/LaunchAgents/
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.praise.selleros-daily.plist
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.praise.keepawake.plist
