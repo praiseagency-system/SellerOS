@@ -18,7 +18,7 @@ const daysOf = (r) => (r?.start && r?.end ? Math.round((Date.parse(`${r.end}T00:
 
 // `range`/`periodName` = rentang tanggal halaman (GmvMaxContext): angka iklan
 // (tayangan, retensi, CTR) dihitung HANYA dari snapshot di rentang itu.
-export default function BrandConsiderationPanel({ videos, thresholds, query = '', range = null, periodName = '' }) {
+export default function BrandConsiderationPanel({ videos, thresholds, query = '', range = null, periodName = '', loading = false }) {
   // Interaksi organik dari Pikat (opsional) — gagal/tak tersambung = sinyal itu dilewati.
   const [erMap, setErMap] = useState(() => new Map())
   const [viewsMap, setViewsMap] = useState(() => new Map())   // video → total views sejak upload (scrape terakhir Pikat)
@@ -79,8 +79,8 @@ export default function BrandConsiderationPanel({ videos, thresholds, query = ''
           <p>
             Video yang <b className="text-ink-muted">kuat ditonton</b> dibanding median toko — bukan yang ROAS-nya tinggi. Sinyal: bertahan 6 detik (median {pct(med.hold)}),
             ditonton habis (median {pct(med.done)}), CTR (median {med.ctr == null ? '—' : pct(med.ctr * 100, 2)})
-            {med.er != null && <>, interaksi organik Pikat (median {pct(med.er * 100)})</>}. Hanya video ≥ {n(BC_MIN_IMPRESSIONS)} tayangan iklan
-            di rentang terpilih ({res.pool} video). Angka tak bisa menilai gaya konten — tinjau isinya sebelum dipakai.
+            {med.er != null && <>, interaksi organik Pikat (median {pct(med.er * 100)})</>}. Hanya video ≥ {n(BC_MIN_IMPRESSIONS)} tayangan produk di iklan
+            pada rentang terpilih ({res.pool} video). Angka tak bisa menilai gaya konten — tinjau isinya sebelum dipakai.
           </p>
         </div>
         <button onClick={copyList} disabled={!shown.length}
@@ -89,9 +89,16 @@ export default function BrandConsiderationPanel({ videos, thresholds, query = ''
         </button>
       </div>
 
+      {loading && (
+        <p className="text-[11.5px] text-blue-300 bg-blue-500/10 rounded-lg px-3 py-2 flex items-center gap-2" role="status">
+          <span className="w-3 h-3 border-2 border-blue-300 border-t-transparent rounded-full animate-spin" />
+          Memuat data iklan untuk {periodName || 'rentang baru'}… angka di bawah masih dari rentang sebelumnya.
+        </p>
+      )}
+
       {days != null && days < MIN_DAYS && (
         <p className="text-[11.5px] text-amber-400 bg-amber-500/10 rounded-lg px-3 py-2">
-          Rentang tanggal sekarang {periodName || `${days} hari`} ({days} hari) — tayangan iklan & retensi hanya dari {days} hari itu, jadi daftarnya belum stabil.
+          Rentang tanggal sekarang {periodName || `${days} hari`} ({days} hari) — tayangan produk & retensi iklan hanya dari {days} hari itu, jadi daftarnya belum stabil.
           Pilih rentang ≥ {MIN_DAYS} hari (mis. 30 hari) di pemilih tanggal kanan atas.
         </p>
       )}
@@ -101,12 +108,12 @@ export default function BrandConsiderationPanel({ videos, thresholds, query = ''
           {res.pool ? 'Belum ada video yang retensi tontonannya jelas di atas median di periode ini.' : `Belum ada video dengan ≥ ${n(BC_MIN_IMPRESSIONS)} tayangan di periode ini — pilih rentang tanggal yang lebih panjang.`}
         </p>
       ) : (
-        <div className="overflow-x-auto">
+        <div className={`overflow-x-auto transition-opacity ${loading ? 'opacity-40' : ''}`}>
           <table className="w-full text-sm min-w-[900px]">
             <thead>
               <tr className="text-[11px] uppercase tracking-wide text-ink-faint border-b border-line/10 text-left">
                 <th className="py-2 pr-3 font-semibold">Video</th>
-                <th className="py-2 px-2 font-semibold text-right" title={`Impresi produk dari iklan GMV Max, ${periodName || 'rentang terpilih'}`}>Tayangan iklan<span className="block normal-case tracking-normal font-normal text-[10px]">{periodName || 'rentang terpilih'}</span></th>
+                <th className="py-2 px-2 font-semibold text-right" title={`Berapa kali KARTU PRODUK tampil di iklan GMV Max (product_impressions), dijumlah untuk ${periodName || 'rentang terpilih'}. Ini bukan jumlah views video iklan — angkanya jauh lebih kecil.`}>Tayangan produk<span className="block normal-case tracking-normal font-normal text-[10px]">di iklan · {periodName || 'rentang terpilih'}</span></th>
                 <th className="py-2 px-2 font-semibold text-right" title="Total views video di TikTok SEJAK DIUNGGAH — bukan per rentang. Sumber: pengambil harian SellerOS (halaman publik TikTok), atau scrape Pikat untuk kreator Pikat. — = belum diambil (antre pengambil harian).">Total views<span className="block normal-case tracking-normal font-normal text-[10px]">sejak upload</span></th>
                 <th className="py-2 px-2 font-semibold text-right">Bertahan 6 dtk</th>
                 <th className="py-2 px-2 font-semibold text-right">Ditonton habis</th>

@@ -46,7 +46,7 @@ function sumVideos(arr) {
 }
 
 export default function OverviewPage({ onOpenUpload }) {
-  const { videos, thresholds, notes, productNames, hasData, prev, periodName, range } = useGmvMax()
+  const { videos, thresholds, notes, productNames, hasData, prev, periodName, range, creativesLoading } = useGmvMax()
   const [seg, setSeg] = useState('all')
   // Pencarian bisa di-seed drawer eksperimen ("Lihat di Performa Video"):
   // videoId dititip sekali lewat sessionStorage, langsung dihapus setelah dibaca.
@@ -199,7 +199,7 @@ export default function OverviewPage({ onOpenUpload }) {
       )}
 
       {seg === 'brand' ? (
-        <BrandConsiderationPanel videos={videos} thresholds={thresholds} query={q} range={range} periodName={periodName} />
+        <BrandConsiderationPanel videos={videos} thresholds={thresholds} query={q} range={range} periodName={periodName} loading={creativesLoading} />
       ) : (
       <div className="bg-surface rounded-2xl border border-line/10 p-4 shadow-sm">
         <p className="text-xs text-ink-faint mb-2">{filtered.length} video</p>
