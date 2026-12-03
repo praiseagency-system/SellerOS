@@ -53,3 +53,24 @@ export async function saveVideoMeta(results) {
 
 const isRlsDenied = (e) =>
   e?.code === '42501' || /row-level security/i.test(e?.message || '')
+
+// Statistik publik video (gmvmax_video_stats, migrasi 0074) — total views sejak
+// upload dll., diisi pengambil harian di server. → Map video_id → { views, likes,
+// comments, shares, saves, postedAt, fetchedAt }. Tabel belum ada / gagal → Map kosong.
+export async function loadVideoStats(videoIds) {
+  const ids = [...new Set((videoIds || []).filter(id => /^\d{5,25}$/.test(String(id))))]
+  const out = new Map()
+  for (let i = 0; i < ids.length; i += 300) {
+    const { data, error } = await supabase.from('gmvmax_video_stats')
+      .select('video_id, views, likes, comments, shares, saves, posted_at, fetched_at, status')
+      .in('video_id', ids.slice(i, i + 300)).eq('status', 'ok')
+    if (error) return out
+    for (const r of data || []) {
+      out.set(String(r.video_id), {
+        views: Number(r.views) || 0, likes: Number(r.likes) || 0, comments: Number(r.comments) || 0,
+        shares: Number(r.shares) || 0, saves: Number(r.saves) || 0, postedAt: r.posted_at, fetchedAt: r.fetched_at,
+      })
+    }
+  }
+  return out
+}

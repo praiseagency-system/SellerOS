@@ -40,6 +40,9 @@ VERIFY_EXIT=$?
 #      NON-FATAL dan tak memengaruhi status sync. Dulu hanya jalan di browser selama
 #      halaman Boost Center terbuka, sehingga antrean ±1.000 kode tak pernah habis.
 "$NODE" "$REPO/scripts/pikat-spark-check.mjs" || echo "----- pikat-spark-check exit=$? (NON-FATAL) -----"
+# (3c) Statistik publik video TikTok (total views sejak upload) untuk Brand
+#      Consideration — hanya membaca halaman publik; NON-FATAL.
+"$NODE" "$REPO/scripts/video-stats-scrape.mjs" || echo "----- video-stats-scrape exit=$? (NON-FATAL) -----"
 
 # (4) Keputusan akhir: runbook non-zero TAK PERNAH boleh jadi SUCCESS (verify OK tak menutupi).
 if [ "$RUNBOOK_EXIT" -ne 0 ]; then

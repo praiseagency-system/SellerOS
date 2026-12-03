@@ -6,6 +6,8 @@ import { Copy, Check, Info } from 'lucide-react'
 import { VideoLabel, fmtRp, fmtRoasX, tiktokVideoUrl } from './ui'
 import { brandCandidates, engagementOf, BC_MIN_IMPRESSIONS } from '../../utils/brandConsideration'
 import { listInbox } from '../../data/pikatSpark'
+import { loadVideoStats } from '../../data/gmvmaxVideoMeta'
+import { engagementFromStats } from '../../utils/tiktokStats'
 
 const pct = (x, d = 1) => (x == null ? '—' : `${x.toFixed(d).replace('.', ',')}%`)
 const n = (x) => (x == null ? '—' : Math.round(x).toLocaleString('id-ID'))
@@ -35,7 +37,28 @@ export default function BrandConsiderationPanel({ videos, thresholds, query = ''
     return () => { alive = false }
   }, [])
 
-  const res = useMemo(() => brandCandidates(videos, { erByVideo: erMap, thresholds, limit: 100 }), [videos, erMap, thresholds])
+  // Statistik TikTok dari pengambil harian (0074) — sumber views & interaksi
+  // untuk video NON-Pikat (akun toko sendiri dsb.). Dimuat untuk video yang
+  // tayangan iklannya cukup (kolam penilaian), sekali per daftar video.
+  const [stats, setStats] = useState(() => new Map())
+  const poolIds = useMemo(() => videos.filter(v => (v.lifetime?.impressions || 0) >= BC_MIN_IMPRESSIONS).map(v => String(v.videoId)).sort().join(','), [videos])
+  useEffect(() => {
+    if (!poolIds) return undefined
+    let alive = true
+    loadVideoStats(poolIds.split(',')).then(m => { if (alive) setStats(m) }).catch(() => {})
+    return () => { alive = false }
+  }, [poolIds])
+  // Interaksi: Pikat dulu (kreator Pikat), lalu statistik TikTok.
+  const erAll = useMemo(() => {
+    const m = new Map(erMap)
+    for (const [id, st] of stats) if (!m.has(id)) { const e = engagementFromStats(st); if (e != null) m.set(id, e) }
+    return m
+  }, [erMap, stats])
+  // Total views sejak upload: statistik TikTok (lebih baru, semua video) lalu Pikat.
+  const viewsOf = (id) => stats.get(id)?.views || viewsMap.get(id) || null
+  const viewsSrc = (id) => (stats.get(id)?.views ? `TikTok · ${new Date(stats.get(id).fetchedAt).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })}` : viewsMap.get(id) ? 'Pikat' : '')
+
+  const res = useMemo(() => brandCandidates(videos, { erByVideo: erAll, thresholds, limit: 100 }), [videos, erAll, thresholds])
   const shown = useMemo(() => {
     const s = query.trim().toLowerCase()
     return s ? res.items.filter(x => `${x.video.title} ${x.video.account} ${x.video.videoId}`.toLowerCase().includes(s)) : res.items
@@ -84,7 +107,7 @@ export default function BrandConsiderationPanel({ videos, thresholds, query = ''
               <tr className="text-[11px] uppercase tracking-wide text-ink-faint border-b border-line/10 text-left">
                 <th className="py-2 pr-3 font-semibold">Video</th>
                 <th className="py-2 px-2 font-semibold text-right" title={`Impresi produk dari iklan GMV Max, ${periodName || 'rentang terpilih'}`}>Tayangan iklan<span className="block normal-case tracking-normal font-normal text-[10px]">{periodName || 'rentang terpilih'}</span></th>
-                <th className="py-2 px-2 font-semibold text-right" title="Total views video di TikTok SEJAK DIUNGGAH (playCount saat terakhir di-scrape Pikat) — bukan per rentang. — = video bukan dari kreator Pikat (mis. akun toko sendiri), belum ada sumber views-nya.">Total views<span className="block normal-case tracking-normal font-normal text-[10px]">sejak upload · Pikat</span></th>
+                <th className="py-2 px-2 font-semibold text-right" title="Total views video di TikTok SEJAK DIUNGGAH — bukan per rentang. Sumber: pengambil harian SellerOS (halaman publik TikTok), atau scrape Pikat untuk kreator Pikat. — = belum diambil (antre pengambil harian).">Total views<span className="block normal-case tracking-normal font-normal text-[10px]">sejak upload</span></th>
                 <th className="py-2 px-2 font-semibold text-right">Bertahan 6 dtk</th>
                 <th className="py-2 px-2 font-semibold text-right">Ditonton habis</th>
                 <th className="py-2 px-2 font-semibold text-right">CTR</th>
@@ -98,7 +121,7 @@ export default function BrandConsiderationPanel({ videos, thresholds, query = ''
                 <tr key={x.video.videoId} className="align-top">
                   <td className="py-2 pr-3 max-w-[280px]"><VideoLabel title={x.video.title} account={x.video.account} videoId={x.video.videoId} compact linkVideo /></td>
                   <td className="py-2 px-2 text-right tabular-nums">{n(x.video.lifetime.impressions)}</td>
-                  <td className="py-2 px-2 text-right tabular-nums">{n(viewsMap.get(String(x.video.videoId)))}</td>
+                  <td className="py-2 px-2 text-right tabular-nums" title={viewsSrc(String(x.video.videoId)) ? `sumber: ${viewsSrc(String(x.video.videoId))}` : 'belum diambil'}>{n(viewsOf(String(x.video.videoId)))}</td>
                   <td className="py-2 px-2 text-right tabular-nums">{pct(x.hold)}</td>
                   <td className="py-2 px-2 text-right tabular-nums">{pct(x.done)}</td>
                   <td className="py-2 px-2 text-right tabular-nums">{x.ctr == null ? '—' : pct(x.ctr * 100, 2)}</td>
