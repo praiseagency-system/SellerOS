@@ -9,6 +9,7 @@ import { Badge, Button, IconTile } from '../../components/ui'
 import {
   putuskanTunda, teksEskalasi, rpRingkas, SEVERITY, HASIL, ALASAN_TUNDA, TUNDA_ESKALASI, TUNDA_HARI,
 } from '../../utils/nextTodo'
+import { setBoostStage } from '../../utils/boostStage'
 
 const KIND_ICON = {
   stale: DatabaseZap, boros: Flame, boost: Rocket, izin: KeyRound, 'spark-exp': ShieldAlert,
@@ -63,7 +64,7 @@ export default function TodoItem({ t, access, onAct, onNavigate }) {
         </div>
         <div className="flex flex-col sm:flex-row gap-1.5 flex-shrink-0 items-end sm:items-start">
           {t.link && onNavigate && (
-            <Button size="sm" onClick={() => onNavigate(t.link.page)}>{t.link.label}</Button>
+            <Button size="sm" onClick={() => { if (t.link.stage) setBoostStage(t.link.stage); onNavigate(t.link.page) }}>{t.link.label}</Button>
           )}
           <Button size="sm" variant="ghost" disabled={busy || !!lock || tunda === 'forbidden'}
             title={lock || (tunda === 'forbidden' ? 'Sudah naik ke Owner — hanya Owner yang boleh menunda.' : `Sembunyikan ${TUNDA_HARI} hari — pilih alasannya`)}

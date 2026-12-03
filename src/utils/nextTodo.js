@@ -142,7 +142,7 @@ export function iklanTodos({ groups = [], freshness = null, pikatOpen = [], vide
       reason: `Butuh izin tapi sudah menghasilkan — ${it.detail}${it.akun ? ` · @${it.akun}` : ''}.`,
       stake: it.video?.lifetime?.revenue || 0, stakeNote: 'omzet tanpa iklan',
       videoId: it.id, account: it.akun || null, roas: it.video?.lifetime?.roas ?? null,
-      link: { page: 'gmv_boost', label: 'Buka Boost Center' },
+      link: { page: 'gmv_boost', label: 'Buka Boost Center', stage: 'kandidat' },
     })
   }
 
@@ -186,7 +186,7 @@ export function iklanTodos({ groups = [], freshness = null, pikatOpen = [], vide
       key: `iklan:pikat:${newest}`, tab: 'iklan', kind: 'pikat', severity: 'warning',
       title: `${pikatOpen.length} kode spark dari Pikat menunggu keputusan`,
       reason: `${parts.join(' · ')}. Ikat yang cocok supaya videonya bisa dipakai GMV Max.`,
-      stake: 0, link: { page: 'gmv_boost', label: 'Buka Boost Center' },
+      stake: 0, link: { page: 'gmv_boost', label: n('READY') ? 'Ajukan yang siap' : 'Buka Boost Center', stage: n('READY') ? 'siap' : 'masuk' },
     })
   }
   return out

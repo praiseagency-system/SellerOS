@@ -12,7 +12,7 @@
 // `Pptx` = konstruktor pptxgenjs (disuntik supaya bisa di-import dinamis di UI
 // dan diuji di Node).
 import { REPORT_TYPES, visiblePages, cleanTexts } from './reportSnapshot'
-import { NA, isNum, pct01, fmtVal, deltaOf, textLines } from './reportFormat'
+import { NA, isNum, pct01, fmtVal, deltaOf, textLines, tagLabel } from './reportFormat'
 import { fmtRpRingkas, fmtAngka } from './format'
 
 const C = {
@@ -253,7 +253,7 @@ export function buildReportDeck(Pptx, report, texts) {
       s.addText('KREATOR RUGI', { x: 6.73, y: 3.65, w: 6, h: 0.3, fontSize: 10.5, bold: true, color: C.red, charSpacing: 2, fontFace: FONT })
       if (a.losers.length) table(s, ['Kreator', 'Video', 'Omzet', 'ROAS'], a.losers.map(crow), { x: 6.73, y: 3.95, w: 6.0, colW: [2.9, 0.8, 1.3, 1.0], fontSize: 9, rowH: 0.3 })
       else none(6.73, 3.95, 'Tidak ada kreator rugi.')
-      const tags = a.actions.byTag.map(x => `${x.tag} ${x.n}`).join(' · ')
+      const tags = a.actions.byTag.map(x => `${tagLabel(x.tag)} ${x.n}`).join(' · ')
       s.addText([
         { text: `Tindakan optimasi: ${fmtAngka(a.actions.count)}`, options: { bold: true, color: C.white } },
         { text: tags ? `  (${tags})` : '', options: { color: C.muted } },

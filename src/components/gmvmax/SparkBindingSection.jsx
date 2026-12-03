@@ -4,14 +4,13 @@
 // read-back. Tabel bawah = sumber kebenaran ikatan (tt_video_list_get).
 import { TableScroll, usePaged, Pager } from '../ui/DataTable'
 import { useState, useEffect, useCallback } from 'react'
-import { Link2, Loader2, RefreshCw, Send, AlertCircle, CheckCircle2, Copy, Check } from 'lucide-react'
+import { Loader2, RefreshCw, Send, AlertCircle, CheckCircle2, Copy, Check } from 'lucide-react'
 import { fetchSparkInfo, fetchSparkList, bindSparkNow, unbindSparkNow } from '../../data/gmvmaxSpark'
 import { listImports, loadCreatives } from '../../data/gmvmaxImports'
 import { fmtRpC, tiktokVideoUrl } from './ui'
 import PikatInboxSection from './PikatInboxSection'
 import { loadBindTimes } from '../../data/gmvmaxSparkAuth'
 import { izinInfo, waktuIkat } from '../../utils/sparkBindTime'
-import SegmentedControl from '../ui/SegmentedControl'
 
 // Kartu panel strategi supply (E2).
 const PANEL_TONE = {
@@ -37,10 +36,13 @@ const pickItemId = (info) => info?.item_id || info?.item_info?.item_id || info?.
 const pickTitle = (info) => info?.text || info?.item_info?.text || info?.video_info?.title || info?.title || ''
 const pickAuthor = (info) => info?.user_name || info?.item_info?.user_name || info?.author_name || ''
 
-// Tab Boost Center (29 Sep 2026): panel supply selalu tampil; di bawahnya tab.
-// `tab`/`onTab` dipegang halaman, `extraTabs` = tab milik halaman (rekomendasi,
-// pipeline) yang isinya dirender halaman sendiri lewat `children`.
-export default function SparkBindingSection({ tab = 'kode', onTab = () => {}, extraTabs = [], children = null }) {
+// Alur bertahap Boost Center (3 Des 2026) — menggantikan 4 tab. Tahap dipegang
+// BoostPage (strip alur): kandidat · diminta · masuk · siap · lonceng · terikat.
+// Komponen ini mengisi tahap Spark: kotak kode Pikat (masuk/siap/lonceng, selalu
+// hidup supaya jumlahnya terhitung), tempel kode manual (masuk), dan daftar
+// video ter-otorisasi + panel kedaluwarsa (terikat). Panel supply "butuh izin" &
+// "pilar" tampil di tahap kandidat. Isi tahap milik halaman lewat `children`.
+export default function SparkBindingSection({ stage = 'masuk', onInboxCounts, onTerikat, children = null }) {
   const [codes, setCodes] = useState('')
   const [busy, setBusy] = useState(false)
   const [results, setResults] = useState([])   // [{code, ok, msg}]
@@ -100,6 +102,11 @@ export default function SparkBindingSection({ tab = 'kode', onTab = () => {}, ex
     finally { setLoadingList(false) }
   }, [])
   useEffect(() => { const t = setTimeout(loadList, 0); return () => clearTimeout(t) }, [loadList])
+  // Jumlah video ter-otorisasi → strip alur: undefined = memuat, null = gagal dimuat.
+  useEffect(() => {
+    if (list) onTerikat?.(list.page_info?.total_number ?? (list.list || []).length)
+    else onTerikat?.(loadingList ? undefined : null)
+  }, [list, loadingList, onTerikat])
 
   async function copyCode(id, code) {
     try { await navigator.clipboard.writeText(code); setCopied(id); setTimeout(() => setCopied(null), 1600) } catch { /* clipboard ditolak browser */ }
@@ -207,15 +214,10 @@ export default function SparkBindingSection({ tab = 'kode', onTab = () => {}, ex
 
   return (
     <section>
-      <div className="flex items-center gap-2 mb-3">
-        <span className="w-7 h-7 rounded-lg bg-blue-500/15 text-blue-500 flex items-center justify-center"><Link2 className="w-4 h-4" /></span>
-        <h3 className="text-sm font-bold text-ink-strong">Spark Binding</h3>
-        <span className="text-xs text-ink-faint">daftarkan kode → video masuk kolam GMV Max</span>
-      </div>
-
       {/* ── Panel strategi supply (E2): Gap · Pilar · Kedaluwarsa ── */}
-      {(gap.length > 0 || pilar.length > 0 || soon.length > 0 || expiredCount > 0) && (
-        <div className="grid md:grid-cols-3 gap-3 mb-3">
+      {((stage === 'kandidat' && (gap.length > 0 || pilar.length > 0)) || (stage === 'terikat' && (soon.length > 0 || expiredCount > 0))) && (
+        <div className={`grid ${stage === 'kandidat' ? 'md:grid-cols-2' : 'md:grid-cols-1'} gap-3 mb-3`}>
+          {stage === 'kandidat' && <>
           <SupplyPanel tone="amber" title={`Butuh izin · ${gap.length}`}
             sub={`TikTok mau memakai video ini tapi kreator belum memberi izin${snapDate ? ` (snapshot ${snapDate})` : ''}`}
             action={gap.length > 0 && (
@@ -245,6 +247,8 @@ export default function SparkBindingSection({ tab = 'kode', onTab = () => {}, ex
             ))}
           </SupplyPanel>
 
+          </>}
+          {stage === 'terikat' && (
           <SupplyPanel tone="red" title={`Otorisasi habis ≤7 hari · ${soon.length}`}
             sub={`Minta kreator PERPANJANG dari Ad settings (tanpa kode baru)${expiredCount ? ` · ${expiredCount} sudah EXPIRED — bersihkan via Lepas` : ''}`}
             action={soon.length > 0 && (
@@ -258,20 +262,14 @@ export default function SparkBindingSection({ tab = 'kode', onTab = () => {}, ex
               </p>
             ))}
           </SupplyPanel>
+          )}
         </div>
       )}
 
-      <SegmentedControl className="mb-3" ariaLabel="Boost Center" value={tab} onChange={onTab}
-        options={[
-          { id: 'kode', label: 'Kode dari Pikat' },
-          { id: 'otorisasi', label: 'Video ter-otorisasi', count: list ? (list.page_info?.total_number ?? rows.length) : (loadingList ? '…' : '!') },
-          ...extraTabs,
-        ].map(t => ({ value: t.id, label: t.label, count: t.count }))} />
+      {/* Kode spark dari Pikat — selalu hidup (menghitung tahap), tampil di masuk/siap/lonceng/abaikan */}
+      <PikatInboxSection boundIds={boundIds} onBound={loadList} stage={stage} onCounts={onInboxCounts} />
 
-      {tab === 'kode' && (<>
-      {/* Kode spark dari Pikat — ditarik otomatis, dipratinjau, dipilih tim Ads */}
-      <PikatInboxSection boundIds={boundIds} onBound={loadList} />
-
+      {stage === 'masuk' && (<>
       <div className="bg-surface rounded-2xl border border-line/10 p-4 space-y-3">
         <p className="text-[10px] font-semibold uppercase tracking-widest text-ink-faint">Tempel kode manual</p>
         <div className="flex items-start gap-2.5">
@@ -302,7 +300,7 @@ export default function SparkBindingSection({ tab = 'kode', onTab = () => {}, ex
       </div>
       </>)}
 
-      {tab === 'otorisasi' && (
+      {stage === 'terikat' && (
       <div className="bg-surface rounded-2xl border border-line/10 p-4 space-y-3">
         {/* Daftar terikat — sumber kebenaran tt_video_list_get */}
         <div>
