@@ -15,6 +15,8 @@ import { loadVideosDaily } from '../../data/gmvmaxImports'
 import { boostStatus, boostWindow, computeBoostPerf } from '../../utils/boostPerf'
 import SparkBindingSection from '../../components/gmvmax/SparkBindingSection'
 import { harvestPikat, PIKAT_HARVEST_EVENT } from '../../data/pikatSpark'
+import { loadLatestSparkAuth } from '../../data/gmvmaxSparkAuth'
+import { buildRecommendations, RENEW_DAYS } from '../../utils/gmvmaxRecommendations'
 // Tahap diingat per perangkat; Next To-do menitipkan tahap tujuan lewat kunci yang sama.
 import { BOOST_STAGE_KEY, BOOST_STAGES } from '../../utils/boostStage'
 
@@ -100,7 +102,7 @@ function PerfCell({ label, value, delta, tone = 'text-ink-strong' }) {
 
 // Strip alur: satu kotak per tahap (angka + arti), klik = buka tahap itu.
 // Angka null = belum termuat ("…"), bukan 0.
-function StageStrip({ stage, onPick, counts, loading, sub }) {
+function StageStrip({ stage, onPick, counts, loading, sub, warn = {} }) {
   return (
     <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-2">
       {BOOST_STAGES.map((st, i) => {
@@ -115,7 +117,7 @@ function StageStrip({ stage, onPick, counts, loading, sub }) {
               : 'border-line/10 bg-surface hover:bg-fill/5'}`}>
             <p className="text-[10px] font-semibold uppercase tracking-wider text-ink-faint">{i + 1} · {st.label}</p>
             <p className={`text-xl font-bold tabular-nums leading-tight ${hot ? 'text-amber-400' : 'text-ink-strong'}`}>{isLoading ? '…' : n == null ? '—' : n.toLocaleString('id-ID')}</p>
-            <p className="text-[10.5px] text-ink-faint leading-snug truncate">{sub[st.id] || st.hint}</p>
+            <p className={`text-[10.5px] leading-snug truncate ${warn[st.id] ? 'text-red-400 font-semibold' : 'text-ink-faint'}`}>{sub[st.id] || st.hint}</p>
             {i < BOOST_STAGES.length - 1 && <span className="hidden xl:block absolute -right-[7px] top-1/2 -translate-y-1/2 text-ink-faint text-xs z-10" aria-hidden="true">›</span>}
           </button>
         )
@@ -162,6 +164,35 @@ export default function BoostPage() {
   const [terikat, setTerikat] = useState(undefined) // video ter-otorisasi (undefined = memuat, null = gagal)
   const onInboxCounts = useCallback((c) => setInbox(c), [])
   const onTerikat = useCallback((n) => setTerikat(n), [])
+
+  // Video jempolan yang otorisasinya habis ≤7 hari (potret harian worker) —
+  // aturan SAMA dengan kartu AI Insight & to-do Next To-do (buildRecommendations).
+  const [sparkAuth, setSparkAuth] = useState([])
+  useEffect(() => {
+    let alive = true
+    loadLatestSparkAuth().then(r => { if (alive) setSparkAuth(r || []) }).catch(() => {})
+    return () => { alive = false }
+  }, [])
+  const expiring = useMemo(
+    () => buildRecommendations({ videos, thresholds, sparkAuth }).find(g => g.key === 'AUTH_EXPIRING_WINNER')?.items || [],
+    [videos, thresholds, sparkAuth])
+  const belumDiminta = expiring.filter(x => boost[x.id]?.status !== 'diminta')
+  const [renewing, setRenewing] = useState(false)
+  const [renewNote, setRenewNote] = useState(null)
+  async function mintaPerpanjangan() {
+    setRenewing(true); setRenewNote(null)
+    let ok = 0, gagal = 0
+    for (const x of belumDiminta) {
+      try {
+        await requestBoost(x.video, { note: `perpanjang otorisasi (habis ${String(x.rawEnd).slice(0, 10)})`, body: `Minta perpanjangan otorisasi spark (habis ${x.daysLeft} hari lagi)` })
+        ok++
+      } catch { gagal++ }
+    }
+    // Pikat menagih kreator (DM reminder) — pesan berbunyi "perpanjang", lihat planRequests.
+    const h = await harvestPikat().catch(() => null)
+    setRenewNote(`${ok} video dimintakan perpanjangan${h?.diminta != null ? ` · ${h.diminta} ditagih ke kreator lewat Pikat` : ''}${h?.bukanPikat ? ` · ${h.bukanPikat} bukan kreator Pikat (minta manual)` : ''}${gagal ? ` · ${gagal} gagal` : ''}.`)
+    setRenewing(false)
+  }
 
   // Metrik harian per video yang punya tanggal boost → hitung performa sejak
   // boost. Di-load sekali; refresh saat daftar video-berjangka berubah.
@@ -214,12 +245,39 @@ export default function BoostPage() {
         siap: inbox?.connected === false ? null : inbox?.siap,
         lonceng: inbox?.connected === false ? null : inbox?.lonceng,
         terikat,
-      }} loading={{ inbox: inbox == null, terikat: terikat === undefined }} sub={{
+      }} warn={{ terikat: expiring.length > 0 }} loading={{ inbox: inbox == null, terikat: terikat === undefined }} sub={{
         masuk: inbox?.connected === false ? 'Pikat belum tersambung' : inbox ? `${inbox.baru} belum diperiksa · ${inbox.cek} bermasalah` : null,
-        terikat: terikat === null ? 'gagal memuat daftar TikTok' : counts.terpasang ? `${counts.terpasang} dari pipeline` : null,
+        terikat: expiring.length ? `${expiring.length} jempolan habis ≤${RENEW_DAYS} hari` : terikat === null ? 'gagal memuat daftar TikTok' : counts.terpasang ? `${counts.terpasang} dari pipeline` : null,
       }} />
 
       <SparkBindingSection stage={stage} onInboxCounts={onInboxCounts} onTerikat={onTerikat}>
+
+      {/* ── Terikat: video jempolan yang izinnya segera habis ───────── */}
+      {stage === 'terikat' && expiring.length > 0 && (
+        <section className="mb-4 rounded-2xl border border-red-500/30 bg-red-500/5 p-4">
+          <div className="flex items-start justify-between gap-3 flex-wrap mb-2">
+            <div>
+              <h3 className="text-sm font-bold text-ink-strong">Video jempolan · otorisasi habis ≤{RENEW_DAYS} hari · {expiring.length}</h3>
+              <p className="text-[11.5px] text-ink-faint">Tanpa perpanjangan video ini keluar dari iklan. Tombol di kanan menagih kreatornya lewat Pikat (DM reminder) dan mencatatnya di Log Optimasi.</p>
+            </div>
+            <button onClick={mintaPerpanjangan} disabled={renewing || belumDiminta.length === 0}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-accent text-white text-sm font-medium disabled:opacity-50">
+              <CalendarClock className="w-4 h-4" /> {renewing ? 'Memproses…' : belumDiminta.length ? `Minta perpanjangan (${belumDiminta.length})` : 'Semua sudah diminta'}
+            </button>
+          </div>
+          {renewNote && <p className="text-[11.5px] text-emerald-400 mb-2">{renewNote}</p>}
+          <div className="space-y-1.5">
+            {expiring.map(x => (
+              <div key={x.id} className="flex items-center gap-3 bg-surface rounded-xl border border-line/10 px-3 py-2">
+                <div className="flex-1 min-w-0"><VideoLabel title={x.judul} account={x.akun} videoId={x.id} compact linkVideo /></div>
+                <span className={`text-xs font-semibold tabular-nums ${x.daysLeft <= 2 ? 'text-red-400' : 'text-amber-400'}`}>{x.daysLeft === 0 ? 'habis hari ini' : `${x.daysLeft} hari lagi`}</span>
+                <span className="text-xs text-ink-faint tabular-nums whitespace-nowrap">{fmtRp(x.video.lifetime.revenue)} · {fmtRoasX(x.video.lifetime.roas)}</span>
+                {boost[x.id]?.status === 'diminta' && <span className="text-[11px] px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-300">sudah diminta</span>}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* ── Rekomendasi ─────────────────────────────────────────── */}
       {stage === 'kandidat' && (

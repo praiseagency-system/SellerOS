@@ -285,14 +285,38 @@ async function latestSparkAuth(workspaceId) {
 // F4 (keputusan user 30 Sep 2026): yang diminta ke kreator HANYA video yang tim Ads
 // klik "Minta kode" — baris pipeline gmvmax_boost berstatus 'diminta' — dan belum
 // terotorisasi di ad account. Bukan lagi semua video afiliasi yang berbelanja.
-export function planRequests(pipeline, authorizedIds) {
+//
+// Perpanjangan (3 Des 2026): video yang MASIH terotorisasi tapi habis ≤ RENEW_DAYS
+// hari boleh ditagih juga — `authorizedIds` cukup berisi otorisasi yang masih
+// lama berlaku (lihat stableAuthorizedIds), dan `expiring` (video → tanggal habis)
+// membuat pesan ke kreator berbunyi "perpanjang", bukan "kode baru".
+export const RENEW_DAYS = 7
+const tglWib = (iso) => new Date(iso).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', timeZone: 'Asia/Jakarta' })
+
+export function planRequests(pipeline, authorizedIds, expiring = new Map()) {
   return pipeline
     .filter(b => b.status === 'diminta' && /^\d{8,25}$/.test(String(b.video_id || '')) && !authorizedIds.has(String(b.video_id)))
-    .map(b => ({
-      videoId: String(b.video_id),
-      detail: `Diminta tim Ads ${new Date(b.created_at).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', timeZone: 'Asia/Jakarta' })}` +
-        (b.roas != null ? ` · ROAS ${Number(b.roas).toFixed(1).replace('.', ',')}x saat diminta` : ''),
-    }))
+    .map(b => {
+      const habis = expiring.get(String(b.video_id))
+      return {
+        videoId: String(b.video_id),
+        detail: (habis ? `Perpanjang otorisasi (habis ${tglWib(habis)}) · diminta tim Ads ${tglWib(b.created_at)}` : `Diminta tim Ads ${tglWib(b.created_at)}`) +
+          (b.roas != null ? ` · ROAS ${Number(b.roas).toFixed(1).replace('.', ',')}x saat diminta` : ''),
+      }
+    })
+}
+
+/** Otorisasi AKTIF yang masih berlaku > RENEW_DAYS hari, plus peta yang hampir habis. */
+export function stableAuthorizedIds(auth, nowMs = Date.now()) {
+  const batas = nowMs + RENEW_DAYS * 86400000
+  const stable = new Set(), expiring = new Map()
+  for (const a of auth || []) {
+    if (a.ad_auth_status !== 'AUTHORIZED') continue
+    const end = Date.parse(a.auth_end_time || '')
+    if (Number.isFinite(end) && end <= batas) expiring.set(String(a.item_id), a.auth_end_time)
+    else stable.add(String(a.item_id))
+  }
+  return { stable, expiring }
 }
 
 async function postPikat(token, path, body, fetchImpl) {
@@ -312,8 +336,9 @@ export async function harvestAndRequest(workspaceId, fetchImpl = fetch) {
   if (!token) throw new TeamError(404, 'not_connected', 'Pikat belum tersambung untuk workspace ini.')
   const ws = encodeURIComponent(workspaceId)
   const auth = await latestSparkAuth(workspaceId)
-  const aktif = auth.filter(a => a.ad_auth_status === 'AUTHORIZED')
-  const aktifIds = new Set(aktif.map(a => String(a.item_id)))
+  // "Terpasang" = otorisasi aktif yang masih lama berlaku. Yang habis ≤7 hari
+  // dianggap belum beres: boleh ditagih perpanjangannya (lihat planRequests).
+  const { stable: aktifIds, expiring } = stableAuthorizedIds(auth)
 
   // F3: kode aktif mengisi video Pikat yang kodenya kosong / ditolak; kode EXPIRED
   // hanya menandai video Pikat yang cocok sebagai Kedaluwarsa (tak mengisi kode).
@@ -325,7 +350,7 @@ export async function harvestAndRequest(workspaceId, fetchImpl = fetch) {
   const pipeline = await service(
     `gmvmax_boost?workspace_id=eq.${ws}&status=in.(diminta,ada_kode)&select=video_id,status,roas,created_at&limit=1000`
   ) || []
-  const minta = planRequests(pipeline, aktifIds)
+  const minta = planRequests(pipeline, aktifIds, expiring)
   const hasilMinta = await postPikat(token, '/api/v1/selleros/spark-requests', { items: minta }, fetchImpl)
 
   // Nasib tiap video di Pikat → kolom pikat_status pipeline (0067). Kolom belum ada =

@@ -48,6 +48,17 @@ describe('iklanTodos — dari kartu Aksi Hari Ini', () => {
     expect(exp[0].key).toBe('iklan:spark-exp:2026-09-01')
     expect(exp[0].stake).toBe(70000)
   })
+  it('otorisasi video jempolan habis ≤7 hari → to-do per video; kritis bila ≤2 hari', () => {
+    const vs = [vid({ id: 'jempol', cost: 100000, revenue: 900000, orders: 9, roas: 9 })]
+    const g = buildRecommendations({ videos: vs, thresholds: TH, now: NOW,
+      sparkAuth: [{ item_id: 'jempol', ad_auth_status: 'AUTHORIZED', tiktok_name: 'akun_contoh', auth_end_time: '2026-09-11T12:00:00Z' }] })
+    const r = byKind(iklanTodos({ groups: g, videos: vs }), 'renew')
+    expect(r).toHaveLength(1)
+    expect(r[0].key).toBe('iklan:renew:jempol:2026-09-11')
+    expect(r[0].severity).toBe('critical')
+    expect(r[0].stake).toBe(900000)
+    expect(r[0].link).toMatchObject({ page: 'gmv_boost', stage: 'terikat' })
+  })
   it('kunci memuat kondisi pemicu: ember belanja berubah → kunci baru', () => {
     const k1 = byKind(todos, 'boros')[0].key
     const g2 = buildRecommendations({ videos: [vid({ id: 'boros1', cost: 900000, revenue: 900000, roas: 1 })], thresholds: TH, now: NOW })

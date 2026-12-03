@@ -12,7 +12,7 @@ import {
 import { setBoostStage } from '../../utils/boostStage'
 
 const KIND_ICON = {
-  stale: DatabaseZap, boros: Flame, boost: Rocket, izin: KeyRound, 'spark-exp': ShieldAlert,
+  stale: DatabaseZap, boros: Flame, boost: Rocket, izin: KeyRound, renew: KeyRound, 'spark-exp': ShieldAlert,
   idle: Wallet, pikat: Inbox, daftar: ClipboardCheck, keputusan: Bell, rugi: BadgePercent,
   q3: Filter, turun: TrendingDown, 'produk-rugi': PackageX, tipis: Scale, batal: Ban,
 }

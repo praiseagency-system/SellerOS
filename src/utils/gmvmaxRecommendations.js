@@ -115,6 +115,10 @@ export function boostVerdict(v, { floor = 50000, medianCtr: med = null } = {}) {
 // sparkAuth   : baris gmvmax_spark_auth potret terbaru
 // excludes    : { keluar:Set, menunggu:Set } kunci `${videoId}|${campaignId}`
 //               dari loadCreativeExcludeState() — jejak antrean 🔔.
+// Hari sebelum otorisasi habis saat video jempolan mulai ditagih perpanjangannya
+// (sama dengan RENEW_DAYS di api/_lib/pikat.js).
+export const RENEW_DAYS = 7
+
 export function buildRecommendations({
   videos = [], thresholds = {}, settings = [], sparkAuth = [], excludes = null, now = Date.now(),
 } = {}) {
@@ -200,6 +204,28 @@ export function buildRecommendations({
       signature: sig({ aksi: 'REFRESH_AUTH', umur_kedaluwarsa_hari: Math.floor((now - t) / DAY) }),
     }))
 
+  // 2b) Otorisasi video JEMPOLAN habis ≤ RENEW_DAYS hari (3 Des 2026). Diberi
+  //     tahu SEBELUM habis — sesudahnya video sudah keluar dari iklan. Hanya video
+  //     yang layak dipertahankan: ROAS ≥ ambang bagus dengan order, atau omzet besar
+  //     (≥ 10× lantai spend) dengan ROAS ≥ ambang buruk. Video biasa tak dikejar.
+  const vidById = new Map(videos.map(v => [String(v.videoId), v]))
+  const layak = (v) => {
+    const l = v?.lifetime || {}
+    if (!(l.revenue > 0)) return false
+    return ((l.roas ?? 0) >= good && (l.orders || 0) >= 1) || (l.revenue >= floor * 10 && (l.roas ?? 0) >= bad)
+  }
+  const expiringWinners = sparkAuth
+    .filter(r => String(r.ad_auth_status || 'AUTHORIZED').toUpperCase() === 'AUTHORIZED')
+    .map(r => ({ r, t: Date.parse(r.auth_end_time), v: vidById.get(String(r.item_id)) }))
+    .filter(x => Number.isFinite(x.t) && x.t >= now && x.t <= now + RENEW_DAYS * DAY && layak(x.v))
+    .map(({ r, t, v }) => ({
+      id: r.item_id, judul: v.title || r.video_text || r.item_id, akun: v.account || r.tiktok_name, video: v,
+      rawEnd: r.auth_end_time, daysLeft: Math.max(0, Math.ceil((t - now) / DAY)),
+      detail: `izin habis ${new Date(t).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })} (${Math.max(0, Math.ceil((t - now) / DAY))} hari lagi) · omzet ${Math.round(v.lifetime.revenue).toLocaleString('id-ID')} · ROAS ${v.lifetime.roas == null ? '—' : v.lifetime.roas.toFixed(1) + '×'}`,
+      signature: sig({ aksi: 'RENEW_AUTH', roas_bucket: roasBucket(v.lifetime.roas), hari_tersisa: Math.max(0, Math.ceil((t - now) / DAY)) }),
+    }))
+    .sort((a, b) => a.daysLeft - b.daysLeft || (b.video.lifetime.revenue - a.video.lifetime.revenue))
+
   // 3) Campaign mati tapi budget masih terpasang — tak membakar uang, tapi
   //    mengaburkan angka rencana belanja.
   const idle = settings
@@ -284,6 +310,14 @@ export function buildRecommendations({
       subtitle: 'terbukti laku tanpa dibantu iklan — paling layak dikejar kodenya',
       actionLabel: 'Buka daftar',
       emptyNote: 'Semua video berdaya sudah punya kode spark.' },
+
+    { key: 'AUTH_EXPIRING_WINNER', tone: 'red', items: expiringWinners,
+      title: `Otorisasi video jempolan habis ≤${RENEW_DAYS} hari`,
+      subtitle: expiringWinners.length
+        ? `omzet berjalan ${rp(expiringWinners.reduce((s, x) => s + (x.video?.lifetime?.revenue || 0), 0))} akan keluar dari iklan bila tak diperpanjang`
+        : 'video yang layak dipertahankan dan izinnya segera habis',
+      actionLabel: 'Buka daftar',
+      emptyNote: `Tak ada video jempolan yang izinnya habis dalam ${RENEW_DAYS} hari.` },
 
     { key: 'AUTH_EXPIRED', tone: 'amber', items: expired,
       title: 'Otorisasi spark kedaluwarsa',
