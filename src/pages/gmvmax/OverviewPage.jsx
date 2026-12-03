@@ -10,6 +10,8 @@ import { NoteModal, ThresholdModal } from '../../components/gmvmax/modals'
 import { exportVideosCsv } from '../../utils/gmvmaxCsv'
 import { loadCampaignSettingsHistory, latestPerCampaign } from '../../data/gmvmaxCampaignSettings'
 import { VideoBoostDialog, VideoExcludeDialog } from '../../components/gmvmax/VideoExecActions'
+import BrandConsiderationPanel from '../../components/gmvmax/BrandConsiderationPanel'
+import { brandCandidates } from '../../utils/brandConsideration'
 
 // Segmen menggabungkan tier status (Scale/Watch/Kill) + preset diagnostik unik
 // "Kandidat Scale" (ROAS tinggi tapi spend masih di bawah lantai — layak dites
@@ -20,6 +22,8 @@ const SEGMENTS = [
   { id: 'candidate', label: 'Kandidat Scale', tone: 'violet' },
   { id: 'watch', label: 'Watch / Potensi', tone: 'amber' },
   { id: 'kill', label: 'Kill', tone: 'red' },
+  // Bukan tier penjualan: video yang kuat DITONTON (lihat utils/brandConsideration.js).
+  { id: 'brand', label: 'Brand Consideration', tone: 'blue' },
 ]
 
 const n = (v) => v.toLocaleString('id-ID')
@@ -115,12 +119,16 @@ export default function OverviewPage({ onOpenUpload }) {
     return list
   }, [videos, seg, q, statusFilter, thresholds])
 
+  // Jumlah di pil (tanpa sinyal Pikat — panel menghitung ulang dengan interaksi organik).
+  const brandCount = useMemo(() => brandCandidates(videos, { thresholds }).total, [videos, thresholds])
+
   if (!hasData) return <EmptyState title="Belum ada data" desc="Upload dulu di Input Data."
     action={<button onClick={onOpenUpload} className="px-4 py-2 rounded-lg bg-accent text-white text-sm font-medium">Upload Data</button>} />
 
   const counts = SEGMENTS.reduce((acc, s) => {
     acc[s.id] = s.id === 'all' ? videoBase(videos).length
       : s.id === 'candidate' ? videos.filter(v => isCandidate(v, thresholds)).length
+      : s.id === 'brand' ? brandCount
       : videos.filter(v => v.status === s.id).length
     return acc
   }, {})
@@ -190,11 +198,15 @@ export default function OverviewPage({ onOpenUpload }) {
         </div>
       )}
 
+      {seg === 'brand' ? (
+        <BrandConsiderationPanel videos={videos} thresholds={thresholds} query={q} />
+      ) : (
       <div className="bg-surface rounded-2xl border border-line/10 p-4 shadow-sm">
         <p className="text-xs text-ink-faint mb-2">{filtered.length} video</p>
         <VideoTable videos={filtered} thresholds={thresholds} notes={notes} productNames={productNames}
           onNote={setNoteVideo} showDelivery showStatus showCampaign showProduct showAction exec={exec} />
       </div>
+      )}
 
       {noteVideo && <NoteModal video={noteVideo} onClose={() => setNoteVideo(null)} />}
       {showThreshold && <ThresholdModal onClose={() => setShowThreshold(false)} />}
