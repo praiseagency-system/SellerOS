@@ -21,14 +21,38 @@ RUN_START_MS=$(( $(date +%s) * 1000 ))
 exec >> "$LOG" 2>&1
 echo "===== $(date '+%F %T') START gmvmaxsync target=$TARGET ====="
 
-# (1) PRE-CHECK token — gagal-keras bila expired/terlalu dekat (default margin 120m).
-if ! "$NODE" "$REPO/scripts/gmvmax-sync-preflight.mjs"; then
-  echo "===== $(date '+%F %T') FAILED gmvmaxsync target=$TARGET reason=TOKEN_PREFLIGHT exit=4 ====="
-  exit 4
+# (1) TOKEN. Utama: koneksi SellerOS (tiktok_connections, punya refresh_token →
+#     diperpanjang sendiri, tak perlu /mcp). Skrip diambil dari folder skrip INI
+#     (runner = origin/main bila dipanggil selleros-daily). MCP config berisi token
+#     → file chmod 600, dihapus saat keluar. Cadangan: token Keychain Claude Code
+#     (/mcp) dengan pre-check lama — gagal-keras bila expired/terlalu dekat.
+HERE="${0:A:h}"
+MCP_CFG="$(mktemp -t gmvmax-mcp)"; chmod 600 "$MCP_CFG"
+trap 'rm -f "$MCP_CFG"' EXIT
+MCP_ARGS=()
+if "$NODE" "$HERE/gmvmax-mcp-token.mjs" "$MCP_CFG"; then
+  MCP_ARGS=(--mcp-config "$MCP_CFG" --strict-mcp-config)
+  echo "----- token: koneksi SellerOS (auto-refresh) -----"
+else
+  echo "----- token SellerOS gagal exit=$? → cadangan Keychain (/mcp) -----"
+  if ! "$NODE" "$REPO/scripts/gmvmax-sync-preflight.mjs"; then
+    echo "===== $(date '+%F %T') FAILED gmvmaxsync target=$TARGET reason=TOKEN_PREFLIGHT exit=4 ====="
+    exit 4
+  fi
+fi
+
+# (1b) Login Claude untuk `claude -p`: token jangka panjang (`claude setup-token`,
+#      ±1 tahun) dari CLAUDE_CODE_OAUTH_TOKEN di .env.sync.local folder skrip ini.
+#      Tanpa itu `claude -p` memakai login CLI biasa, yang bisa habis diam-diam
+#      (3 Des 2026: "OAuth session expired"). Nilainya tak pernah dicetak.
+if [ -z "$CLAUDE_CODE_OAUTH_TOKEN" ] && [ -f "$HERE/../.env.sync.local" ]; then
+  _T="$(grep -E '^CLAUDE_CODE_OAUTH_TOKEN=' "$HERE/../.env.sync.local" | tail -1 | cut -d= -f2- | tr -d "\"'")"
+  [ -n "$_T" ] && export CLAUDE_CODE_OAUTH_TOKEN="$_T" && echo "----- login Claude: token jangka panjang (.env.sync.local) -----"
+  unset _T
 fi
 
 # (2) RUN runbook OLD (tak diubah); TANGKAP exit code segera.
-"$CLAUDE" -p "$(cat "$REPO/scripts/gmvmax-sync-runbook.md")" --dangerously-skip-permissions
+"$CLAUDE" -p "$(cat "$REPO/scripts/gmvmax-sync-runbook.md")" --dangerously-skip-permissions "${MCP_ARGS[@]}"
 RUNBOOK_EXIT=$?
 echo "----- $(date '+%F %T') runbook exit=$RUNBOOK_EXIT -----"
 

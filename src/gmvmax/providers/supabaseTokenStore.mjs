@@ -51,3 +51,11 @@ export async function loadMcpTokenFromSupabase({
     source: needRefresh ? 'supabase-refreshed' : 'supabase',
   }
 }
+
+// MCP config untuk `claude -p --mcp-config` (server http + header Bearer).
+// Nama server SAMA dengan yang dipakai runbook (`tiktok-ads`). Isinya rahasia —
+// pemanggil wajib menulisnya ke file chmod 600 dan menghapusnya setelah run.
+export function mcpConfigFor({ accessToken, serverUrl = SERVER_URL }) {
+  if (!accessToken) throw new Error('accessToken wajib')
+  return { mcpServers: { 'tiktok-ads': { type: 'http', url: serverUrl, headers: { Authorization: `Bearer ${accessToken}` } } } }
+}
