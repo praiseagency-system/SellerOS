@@ -10,16 +10,27 @@ import { listInbox } from '../../data/pikatSpark'
 const pct = (x, d = 1) => (x == null ? '—' : `${x.toFixed(d).replace('.', ',')}%`)
 const n = (x) => (x == null ? '—' : Math.round(x).toLocaleString('id-ID'))
 
-export default function BrandConsiderationPanel({ videos, thresholds, query = '' }) {
+// Rentang di bawah ini terlalu pendek untuk menilai retensi dengan tenang.
+const MIN_DAYS = 14
+const daysOf = (r) => (r?.start && r?.end ? Math.round((Date.parse(`${r.end}T00:00:00Z`) - Date.parse(`${r.start}T00:00:00Z`)) / 86400000) + 1 : null)
+
+// `range`/`periodName` = rentang tanggal halaman (GmvMaxContext): angka iklan
+// (tayangan, retensi, CTR) dihitung HANYA dari snapshot di rentang itu.
+export default function BrandConsiderationPanel({ videos, thresholds, query = '', range = null, periodName = '' }) {
   // Interaksi organik dari Pikat (opsional) — gagal/tak tersambung = sinyal itu dilewati.
   const [erMap, setErMap] = useState(() => new Map())
+  const [viewsMap, setViewsMap] = useState(() => new Map())   // video → total views sejak upload (scrape terakhir Pikat)
   useEffect(() => {
     let alive = true
     listInbox().then(rows => {
       if (!alive) return
-      const m = new Map()
-      for (const r of rows) { const e = engagementOf(r); if (e != null && !m.has(String(r.video_id))) m.set(String(r.video_id), e) }
-      setErMap(m)
+      const m = new Map(), vm = new Map()
+      for (const r of rows) {
+        const id = String(r.video_id)
+        const e = engagementOf(r); if (e != null && !m.has(id)) m.set(id, e)
+        const vw = Number(r.views); if (vw > 0 && !vm.has(id)) vm.set(id, vw)
+      }
+      setErMap(m); setViewsMap(vm)
     }).catch(() => {})
     return () => { alive = false }
   }, [])
@@ -35,6 +46,7 @@ export default function BrandConsiderationPanel({ videos, thresholds, query = ''
     try { await navigator.clipboard.writeText(lines.join('\n')); setCopied(true); setTimeout(() => setCopied(false), 1600) } catch { /* clipboard ditolak */ }
   }
   const med = res.medians
+  const days = daysOf(range)
 
   return (
     <div className="bg-surface rounded-2xl border border-line/10 p-4 shadow-sm space-y-3">
@@ -44,8 +56,8 @@ export default function BrandConsiderationPanel({ videos, thresholds, query = ''
           <p>
             Video yang <b className="text-ink-muted">kuat ditonton</b> dibanding median toko — bukan yang ROAS-nya tinggi. Sinyal: bertahan 6 detik (median {pct(med.hold)}),
             ditonton habis (median {pct(med.done)}), CTR (median {med.ctr == null ? '—' : pct(med.ctr * 100, 2)})
-            {med.er != null && <>, interaksi organik Pikat (median {pct(med.er * 100)})</>}. Hanya video ≥ {n(BC_MIN_IMPRESSIONS)} tayangan
-            ({res.pool} video). Angka tak bisa menilai gaya konten — tinjau isinya sebelum dipakai.
+            {med.er != null && <>, interaksi organik Pikat (median {pct(med.er * 100)})</>}. Hanya video ≥ {n(BC_MIN_IMPRESSIONS)} tayangan iklan
+            di rentang terpilih ({res.pool} video). Angka tak bisa menilai gaya konten — tinjau isinya sebelum dipakai.
           </p>
         </div>
         <button onClick={copyList} disabled={!shown.length}
@@ -53,6 +65,13 @@ export default function BrandConsiderationPanel({ videos, thresholds, query = ''
           {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />} {copied ? 'Tersalin' : `Salin daftar (${shown.length})`}
         </button>
       </div>
+
+      {days != null && days < MIN_DAYS && (
+        <p className="text-[11.5px] text-amber-400 bg-amber-500/10 rounded-lg px-3 py-2">
+          Rentang tanggal sekarang {periodName || `${days} hari`} ({days} hari) — tayangan iklan & retensi hanya dari {days} hari itu, jadi daftarnya belum stabil.
+          Pilih rentang ≥ {MIN_DAYS} hari (mis. 30 hari) di pemilih tanggal kanan atas.
+        </p>
+      )}
 
       {!shown.length ? (
         <p className="text-sm text-ink-faint py-4">
@@ -64,7 +83,8 @@ export default function BrandConsiderationPanel({ videos, thresholds, query = ''
             <thead>
               <tr className="text-[11px] uppercase tracking-wide text-ink-faint border-b border-line/10 text-left">
                 <th className="py-2 pr-3 font-semibold">Video</th>
-                <th className="py-2 px-2 font-semibold text-right">Tayangan</th>
+                <th className="py-2 px-2 font-semibold text-right" title={`Impresi produk dari iklan GMV Max, ${periodName || 'rentang terpilih'}`}>Tayangan iklan<span className="block normal-case tracking-normal font-normal text-[10px]">{periodName || 'rentang terpilih'}</span></th>
+                <th className="py-2 px-2 font-semibold text-right" title="Total views video di TikTok SEJAK DIUNGGAH (playCount saat terakhir di-scrape Pikat) — bukan per rentang. — = video bukan dari kreator Pikat (mis. akun toko sendiri), belum ada sumber views-nya.">Total views<span className="block normal-case tracking-normal font-normal text-[10px]">sejak upload · Pikat</span></th>
                 <th className="py-2 px-2 font-semibold text-right">Bertahan 6 dtk</th>
                 <th className="py-2 px-2 font-semibold text-right">Ditonton habis</th>
                 <th className="py-2 px-2 font-semibold text-right">CTR</th>
@@ -78,6 +98,7 @@ export default function BrandConsiderationPanel({ videos, thresholds, query = ''
                 <tr key={x.video.videoId} className="align-top">
                   <td className="py-2 pr-3 max-w-[280px]"><VideoLabel title={x.video.title} account={x.video.account} videoId={x.video.videoId} compact linkVideo /></td>
                   <td className="py-2 px-2 text-right tabular-nums">{n(x.video.lifetime.impressions)}</td>
+                  <td className="py-2 px-2 text-right tabular-nums">{n(viewsMap.get(String(x.video.videoId)))}</td>
                   <td className="py-2 px-2 text-right tabular-nums">{pct(x.hold)}</td>
                   <td className="py-2 px-2 text-right tabular-nums">{pct(x.done)}</td>
                   <td className="py-2 px-2 text-right tabular-nums">{x.ctr == null ? '—' : pct(x.ctr * 100, 2)}</td>
