@@ -19,7 +19,7 @@ const daysOf = (r) => (r?.start && r?.end ? Math.round((Date.parse(`${r.end}T00:
 export default function BrandConsiderationPanel({ videos, thresholds, query = '', range = null, periodName = '' }) {
   // Interaksi organik dari Pikat (opsional) — gagal/tak tersambung = sinyal itu dilewati.
   const [erMap, setErMap] = useState(() => new Map())
-  const [viewsMap, setViewsMap] = useState(() => new Map())   // video → views organik terbaru (Pikat)
+  const [viewsMap, setViewsMap] = useState(() => new Map())   // video → total views sejak upload (scrape terakhir Pikat)
   useEffect(() => {
     let alive = true
     listInbox().then(rows => {
@@ -84,7 +84,7 @@ export default function BrandConsiderationPanel({ videos, thresholds, query = ''
               <tr className="text-[11px] uppercase tracking-wide text-ink-faint border-b border-line/10 text-left">
                 <th className="py-2 pr-3 font-semibold">Video</th>
                 <th className="py-2 px-2 font-semibold text-right" title={`Impresi produk dari iklan GMV Max, ${periodName || 'rentang terpilih'}`}>Tayangan iklan<span className="block normal-case tracking-normal font-normal text-[10px]">{periodName || 'rentang terpilih'}</span></th>
-                <th className="py-2 px-2 font-semibold text-right" title="Total views video di TikTok, dari data terbaru Pikat (bukan per rentang). — = video bukan dari kreator Pikat (mis. akun toko sendiri)">Views organik<span className="block normal-case tracking-normal font-normal text-[10px]">terbaru · Pikat</span></th>
+                <th className="py-2 px-2 font-semibold text-right" title="Total views video di TikTok SEJAK DIUNGGAH (playCount saat terakhir di-scrape Pikat) — bukan per rentang. — = video bukan dari kreator Pikat (mis. akun toko sendiri), belum ada sumber views-nya.">Total views<span className="block normal-case tracking-normal font-normal text-[10px]">sejak upload · Pikat</span></th>
                 <th className="py-2 px-2 font-semibold text-right">Bertahan 6 dtk</th>
                 <th className="py-2 px-2 font-semibold text-right">Ditonton habis</th>
                 <th className="py-2 px-2 font-semibold text-right">CTR</th>
