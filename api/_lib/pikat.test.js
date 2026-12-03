@@ -104,7 +104,7 @@ describe('planInbox — metrik', () => {
   })
 })
 
-import { planRequests } from './pikat.js'
+import { planRequests, stableAuthorizedIds } from './pikat.js'
 
 describe('planRequests (F4) — hanya dari "Minta kode"', () => {
   it('pipeline berstatus diminta & belum terotorisasi → permintaan', () => {
@@ -117,6 +117,21 @@ describe('planRequests (F4) — hanya dari "Minta kode"', () => {
   })
   it('tanpa klik Minta kode → tak ada permintaan', () => {
     expect(planRequests([], new Set())).toEqual([])
+  })
+  it('otorisasi habis ≤7 hari: ditagih sebagai perpanjangan; yang masih lama tidak', () => {
+    const now = Date.parse('2026-12-03T00:00:00Z')
+    const { stable, expiring } = stableAuthorizedIds([
+      { item_id: '7550000000000000001', ad_auth_status: 'AUTHORIZED', auth_end_time: '2026-12-06T00:00:00Z' },
+      { item_id: '7550000000000000002', ad_auth_status: 'AUTHORIZED', auth_end_time: '2027-01-20T00:00:00Z' },
+      { item_id: '7550000000000000003', ad_auth_status: 'EXPIRED', auth_end_time: '2026-11-20T00:00:00Z' },
+    ], now)
+    expect([...stable]).toEqual(['7550000000000000002'])
+    const r = planRequests([
+      { video_id: '7550000000000000001', status: 'diminta', roas: 9, created_at: '2026-12-03T03:00:00Z' },
+      { video_id: '7550000000000000002', status: 'diminta', roas: 9, created_at: '2026-12-03T03:00:00Z' },
+    ], stable, expiring)
+    expect(r).toHaveLength(1)
+    expect(r[0].detail).toMatch(/^Perpanjang otorisasi \(habis 6 Des\)/)
   })
 })
 

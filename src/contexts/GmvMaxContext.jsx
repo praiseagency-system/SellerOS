@@ -508,14 +508,16 @@ export function GmvMaxProvider({ children }) {
   }
 
   // ── Boost Center ────────────────────────────────────────────────────────────
-  async function requestBoost(v) {
+  // opts.note / opts.body: mis. perpanjangan otorisasi video jempolan (Boost Center → Terikat).
+  async function requestBoost(v, opts = {}) {
     const row = await upsertBoost(v.videoId, {
       status: 'diminta', videoTitle: v.title, tiktokAccount: v.account, roas: v.lifetime?.roas ?? null,
+      ...(opts.note ? { note: opts.note } : {}),
     })
     setBoost(prev => ({ ...prev, [v.videoId]: row }))
     await logAction({
       videoId: v.videoId, videoTitle: v.title, tiktokAccount: v.account,
-      actionTag: 'Boost', body: 'Minta kode boost ke kreator', roas: v.lifetime?.roas ?? null,
+      actionTag: 'Boost', body: opts.body || 'Minta kode boost ke kreator', roas: v.lifetime?.roas ?? null,
     })
     return row
   }

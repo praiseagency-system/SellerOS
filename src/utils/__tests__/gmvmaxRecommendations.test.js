@@ -135,6 +135,23 @@ describe('buildRecommendations', () => {
     expect(g.items.map(i => i.id)).toEqual(['y', 'x'])
   })
 
+  it('otorisasi video JEMPOLAN habis ≤7 hari: yang biasa saja & yang masih lama tak ditagih', () => {
+    const videos = [
+      vid({ id: 'top', revenue: 2000000, roas: 9, orders: 20 }),
+      vid({ id: 'besar', revenue: 900000, roas: 4.5, orders: 5 }),   // omzet ≥ 10× lantai, ROAS ≥ buruk
+      vid({ id: 'biasa', revenue: 100000, roas: 3, orders: 2 }),
+      vid({ id: 'lama', revenue: 2000000, roas: 9, orders: 20 }),
+    ]
+    const sparkAuth = [
+      { item_id: 'top', ad_auth_status: 'AUTHORIZED', auth_end_time: '2026-08-30T00:00:00Z' },
+      { item_id: 'besar', ad_auth_status: 'AUTHORIZED', auth_end_time: '2026-09-03T00:00:00Z' },
+      { item_id: 'biasa', ad_auth_status: 'AUTHORIZED', auth_end_time: '2026-08-29T00:00:00Z' },
+      { item_id: 'lama', ad_auth_status: 'AUTHORIZED', auth_end_time: '2026-10-20T00:00:00Z' },
+    ]
+    const g = get(buildRecommendations({ videos, sparkAuth, thresholds: TH, now: NOW }), 'AUTH_EXPIRING_WINNER')
+    expect(g.items.map(i => [i.id, i.daysLeft])).toEqual([['top', 2], ['besar', 6]])
+  })
+
   it('campaign mati ber-budget: hanya yang benar-benar nonaktif DAN masih berbudget', () => {
     const settings = [
       { campaign_id: '1', campaign_name: 'mati berbudget', operation_status: 'DISABLE', budget: 7000000 },
@@ -156,7 +173,7 @@ describe('buildRecommendations', () => {
 
   it('kartu kosong TETAP ada — "tidak ada yang boros" itu informasi, bukan ruang kosong', () => {
     const groups = buildRecommendations({ videos: [], thresholds: TH, now: NOW })
-    expect(groups).toHaveLength(5)
+    expect(groups).toHaveLength(6)
     expect(groups.every(g => g.items.length === 0)).toBe(true)
     expect(get(groups, 'WASTEFUL').emptyNote).toMatch(/masih menghasilkan/)
     expect(totalActions(groups)).toBe(0)
