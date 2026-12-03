@@ -13,7 +13,6 @@ import { productSummary, productVariations, productVariationsRaw, productFees } 
 import CalcBreakdown from '../components/CalcBreakdown'
 import RoasIntelligence from '../components/RoasIntelligence'
 import VoucherPanel from '../components/VoucherPanel'
-import CatalogImportModal from '../components/CatalogImportModal'
 import SegmentedControl from '../components/ui/SegmentedControl'
 
 function fmt(n) {
@@ -55,10 +54,10 @@ function withMetrics(p) {
   return { ...p, summary, state, calc, status: summary.status, variations: productVariations(p) }
 }
 
-export default function ProductsPage({ onOpenProduct, onNewProduct }) {
+// Import Katalog pindah ke menu Import Data terpusat (2026-12-03).
+export default function ProductsPage({ onOpenProduct, onNewProduct, onNavigate }) {
   const [products, setProducts] = useState([])
   const [tab, setTab] = useState('produk') // 'produk' | 'voucher'
-  const [showCatalog, setShowCatalog] = useState(false)
 
   const [search, setSearch]   = useState('')
   const [fMarket, setFMarket] = useState('all')
@@ -186,7 +185,7 @@ export default function ProductsPage({ onOpenProduct, onNewProduct }) {
           className="w-28 bg-fill/5 border border-line/10 rounded-xl px-3 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-blue-600/40" />
         <input type="number" value={fRoas} onChange={e => setFRoas(e.target.value)} placeholder="ROAS ≤ ×"
           className="w-28 bg-fill/5 border border-line/10 rounded-xl px-3 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-blue-600/40" />
-        <button onClick={() => setShowCatalog(true)}
+        <button onClick={() => onNavigate?.('import', { tipe: 'katalog' })}
           className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-semibold border border-line/15 text-ink-muted hover:text-ink hover:border-line/30 transition-colors">
           <Upload className="w-4 h-4" /> Import Katalog
         </button>
@@ -237,9 +236,6 @@ export default function ProductsPage({ onOpenProduct, onNewProduct }) {
       </>
       )}
 
-      {showCatalog && (
-        <CatalogImportModal onClose={() => setShowCatalog(false)} onImported={reload} />
-      )}
 
       {showCompare && (
         <CompareModal products={compareProducts} onClose={() => setShowCompare(false)} />

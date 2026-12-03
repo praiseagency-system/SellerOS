@@ -14,7 +14,9 @@ function priceRange(variations) {
   return lo === hi ? fmtRp(lo) : `${fmtRp(lo)} – ${fmtRp(hi)}`
 }
 
-export default function CatalogImportModal({ onClose, onImported }) {
+// `inline` (menu Import Data terpusat): tampil langsung di halaman tanpa
+// bingkai modal; selesai import → "Import file lain" alih-alih menutup.
+export default function CatalogImportModal({ onClose, onImported, inline = false }) {
   const [parsed, setParsed] = useState(null)   // { source, products, skipped }
   const [busy, setBusy]     = useState(false)
   const [error, setError]   = useState(null)
@@ -68,11 +70,8 @@ export default function CatalogImportModal({ onClose, onImported }) {
     }
   }
 
-  return (
-    <Modal title="Import Katalog Produk"
-      subtitle="Dari file Kelola Harga & Stok (mass update / batch edit) Shopee atau TikTok"
-      onClose={onClose} maxWidth="max-w-lg">
-      <div className="p-5 space-y-4">
+  const body = (
+      <div className={inline ? 'space-y-4' : 'p-5 space-y-4'}>
         {/* Dropzone */}
         {!parsed && !done && (
           <div
@@ -106,7 +105,10 @@ export default function CatalogImportModal({ onClose, onImported }) {
             <p className="text-[11px] text-ink-faint mt-3 max-w-[330px] mx-auto">
               Harga yang masuk = <span className="text-ink-muted font-medium">harga sebelum diskon (coret)</span>. Lengkapi <span className="text-ink-muted font-medium">HPP & Harga Jual (net)</span> tiap varian di Kalkulator agar margin akurat.
             </p>
-            <button onClick={onClose} className="mt-4 px-4 py-2 text-sm font-semibold bg-blue-600 text-white rounded-xl hover:bg-blue-700 transition-colors">Selesai</button>
+            <button onClick={inline ? () => { setDone(null); setParsed(null) } : onClose}
+              className="mt-4 px-4 py-2 text-sm font-semibold bg-blue-600 text-white rounded-xl hover:bg-blue-700 transition-colors">
+              {inline ? 'Import file lain' : 'Selesai'}
+            </button>
           </div>
         )}
 
@@ -147,6 +149,13 @@ export default function CatalogImportModal({ onClose, onImported }) {
           </>
         )}
       </div>
+  )
+  if (inline) return body
+  return (
+    <Modal title="Import Katalog Produk"
+      subtitle="Dari file Kelola Harga & Stok (mass update / batch edit) Shopee atau TikTok"
+      onClose={onClose} maxWidth="max-w-lg">
+      {body}
     </Modal>
   )
 }

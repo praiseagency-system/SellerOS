@@ -1,9 +1,7 @@
 // Pembungkus modul GMV Max: kontrol periode (di header via HeaderSlot) lalu render
 // sub-halaman sesuai `page`. Dipakai App.jsx untuk semua route gmv_*.
-import { useState } from 'react'
 import { Loader2 } from 'lucide-react'
 import { useGmvMax } from '../../contexts/GmvMaxContext'
-import { UploadModal } from '../../components/gmvmax/modals'
 import GmvPeriodControl from '../../components/gmvmax/GmvPeriodControl'
 import DashboardPage from './DashboardPage'
 import OverviewPage from './OverviewPage'
@@ -31,7 +29,6 @@ const PAGES = {
 
 export default function GmvMaxModule({ page, onNavigate }) {
   const { hasData, loading } = useGmvMax()
-  const [showUpload, setShowUpload] = useState(false)
   const Page = PAGES[page] || DashboardPage
 
   if (loading) {
@@ -49,8 +46,8 @@ export default function GmvMaxModule({ page, onNavigate }) {
       {hasData && page !== 'gmv_input' && (
         <GmvPeriodControl />
       )}
-      <Page onOpenUpload={() => setShowUpload(true)} onNavigate={onNavigate} />
-      {showUpload && <UploadModal onClose={() => setShowUpload(false)} />}
+      {/* Upload pindah ke menu Import Data terpusat (2026-12-03). */}
+      <Page onOpenUpload={() => onNavigate?.('import', { tipe: 'gmvmax' })} onNavigate={onNavigate} />
     </div>
   )
 }
