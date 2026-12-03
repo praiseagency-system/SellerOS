@@ -33,6 +33,8 @@ const NAV = [
       { id: 'next_todo', icon: ListTodo },
       // Dokumen A4 untuk brand (Bulanan Toko, Iklan GMV Max) — gaya Report Pikat.
       { id: 'report', icon: FileText },
+      // Satu menu untuk semua upload (gaya Import Data Pikat, 2026-12-03).
+      { id: 'import', icon: Upload },
     ],
   },
   {
@@ -42,7 +44,6 @@ const NAV = [
       { id: 'gmv_dashboard', icon: LayoutDashboard },
       { id: 'gmv_campaign',  icon: Megaphone },
       { id: 'gmv_monitoring', icon: LineChart, children: [
-        { id: 'gmv_input',    icon: Upload },
         { id: 'gmv_overview', icon: PlaySquare },
         { id: 'gmv_product',  icon: Package },
         { id: 'gmv_creator',  icon: Users },

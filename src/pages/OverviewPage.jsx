@@ -106,7 +106,7 @@ export default function OverviewPage({ onNavigate }) {
             </div>
           ) : (
             <EmptyDomain text="Belum ada data GMV Max — import export creative TikTok Shop."
-              cta="Import" onClick={() => onNavigate?.('gmv_input')} />
+              cta="Import" onClick={() => onNavigate?.('import', { tipe: 'gmvmax' })} />
           )}
         </SectionCard>
 
@@ -135,7 +135,7 @@ export default function OverviewPage({ onNavigate }) {
               cta="Coba lagi" onClick={() => { setStore(null); setStoreTick(t => t + 1) }} />
           ) : (
             <EmptyDomain text="Belum ada data toko — import export pesanan Shopee / TikTok."
-              cta="Import" onClick={() => onNavigate?.('performance')} />
+              cta="Import" onClick={() => onNavigate?.('import', { tipe: 'toko' })} />
           )}
         </SectionCard>
       </div>
@@ -167,7 +167,7 @@ export default function OverviewPage({ onNavigate }) {
           </div>
         ) : (
           <EmptyDomain text="Belum ada data kuadran — import data performa produk marketplace."
-            cta="Import" onClick={() => onNavigate?.('quadrant')} />
+            cta="Import" onClick={() => onNavigate?.('import', { tipe: 'kuadran' })} />
         )}
       </SectionCard>
 

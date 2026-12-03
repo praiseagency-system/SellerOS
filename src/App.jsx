@@ -7,6 +7,7 @@ import ProductsPage from './pages/ProductsPage'
 import StorePerformancePage from './pages/StorePerformancePage'
 import CampaignPage from './pages/CampaignPage'
 import SettingsPage from './pages/SettingsPage'
+import ImportCenterPage from './pages/ImportCenterPage'
 import NextTodoPage from './pages/NextTodoPage'
 import ReportPage from './pages/ReportPage'
 import ReportPublicPage from './pages/ReportPublicPage'
@@ -37,6 +38,7 @@ const PAGE_KEYS = ['overview', 'quadrant', 'calculator', 'products', 'performanc
 const PAGE_META = {
   settings: { title: 'Pengaturan', subtitle: 'Akun & privasi data' },
   next_todo: { title: 'Next To-do', subtitle: 'Daftar kerja dari iklan, campaign & produk — tindakan paling penting di atas' },
+  import: { title: 'Import Data', subtitle: 'Satu tempat untuk semua upload — iklan GMV Max, pesanan toko, performa produk & katalog' },
   report: { title: 'Report', subtitle: 'Dokumen A4 Bulanan Toko & Iklan GMV Max — cetak ke PDF atau bagikan link baca-saja' },
   gmv_dashboard: { title: 'GMV Max Ads', subtitle: 'Ringkasan performa GMV MAX' },
   gmv_campaign:  { title: 'Campaign Ads', subtitle: 'Budget, target ROAS & auto-budget per campaign + riwayat perubahan' },
@@ -103,8 +105,11 @@ function MainApp() {
     const asked = q.get('page')
     // Hanya id yang dikenal PAGE_META/PAGE_KEYS yang diterima — query sembarang
     // tidak boleh mendudukkan app di halaman yang tak ada.
-    const page = !wantsIntegrasi && asked && (PAGE_KEYS.includes(asked) || PAGE_META[asked]) ? asked : null
-    return { wantsIntegrasi, page }
+    let page = !wantsIntegrasi && asked && (PAGE_KEYS.includes(asked) || PAGE_META[asked]) ? asked : null
+    // Import GMV Max pindah ke menu Import Data terpusat — link lama tetap jalan.
+    let tipe = q.get('tipe')
+    if (page === 'gmv_input') { page = 'import'; tipe = 'gmvmax' }
+    return { wantsIntegrasi, page, tipe }
   })()
   const wantsIntegrasi = deepLink.wantsIntegrasi
   // Landing default: Overview (command center). Data periode tetap di-restore
@@ -116,6 +121,10 @@ function MainApp() {
   const [editingProduct, setEditingProduct] = useState(null)
   const [calcKey, setCalcKey] = useState(0)
   const [settingsTab, setSettingsTab] = useState(wantsIntegrasi ? 'integrasi' : 'profil')
+  // Tipe awal menu Import Data (gmvmax|toko|kuadran|katalog); importKey memasang
+  // ulang halaman itu tiap kali dibuka dari tombol "Import" halaman lain.
+  const [importType, setImportType] = useState(deepLink.tipe || null)
+  const [importKey, setImportKey] = useState(0)
 
   // Bersihkan query deep-link sekali agar refresh tak mengulang.
   useEffect(() => {
@@ -170,6 +179,8 @@ function MainApp() {
   // sehingga "Simpan" malah menimpa produk lama, bukan membuat yang baru.
   function handleNavigate(target, opts) {
     if (target === 'calculator') { newProduct(); return }
+    if (target === 'gmv_input') { target = 'import'; opts = { tipe: 'gmvmax' } }
+    if (target === 'import') { setImportType(opts?.tipe || null); setImportKey(k => k + 1) }
     if (target === 'settings' && opts?.tab) setSettingsTab(opts.tab)
     setCurrentPage(target)
   }
@@ -251,7 +262,7 @@ function MainApp() {
         onSwitchWorkspace={handleSwitchWorkspace}
         onWorkspaceChange={refreshWorkspaces}
       >
-        {currentPage === 'quadrant' && <QuadrantPage />}
+        {currentPage === 'quadrant' && <QuadrantPage onNavigate={handleNavigate} />}
         {currentPage === 'calculator' && (
           <CalculatorPage
             key={calcKey}
@@ -260,9 +271,9 @@ function MainApp() {
           />
         )}
         {currentPage === 'products' && (
-          <ProductsPage onOpenProduct={openProduct} onNewProduct={newProduct} />
+          <ProductsPage onOpenProduct={openProduct} onNewProduct={newProduct} onNavigate={handleNavigate} />
         )}
-        {currentPage === 'performance' && <StorePerformancePage />}
+        {currentPage === 'performance' && <StorePerformancePage onNavigate={handleNavigate} />}
         {currentPage === 'campaign' && <CampaignPage onOpenProduct={openProduct} />}
         {currentPage === 'report' && <ReportPage key={currentWorkspace?.id ?? 'none'} currentWorkspace={currentWorkspace} />}
         {currentPage === 'settings' && (
@@ -271,19 +282,23 @@ function MainApp() {
         {/* Overview ikut provider GMV Max (baca-saja) supaya data tidak
             dimuat ulang saat berpindah Overview ↔ halaman gmv_*. */}
         {/* Next To-do ikut provider yang sama: tab Iklan memakai video & ambang GMV Max. */}
-        {(currentPage === 'overview' || currentPage === 'next_todo' || currentPage.startsWith('gmv_')) && (
+        {/* Import Data ikut provider GMV Max: tipe "Iklan GMV Max" memakai
+            upload & riwayat snapshot dari konteks yang sama. */}
+        {(currentPage === 'overview' || currentPage === 'next_todo' || currentPage === 'import' || currentPage.startsWith('gmv_')) && (
           <GmvMaxProvider key="gmv">
             {/* Menyusun "Tugas hari ini" di latar; Next To-do menyusunnya sendiri. */}
             {currentPage !== 'next_todo' && <DailyTaskBuilder />}
             {currentPage === 'overview'
               ? <OverviewPage onNavigate={handleNavigate} />
+              : currentPage === 'import'
+                ? <ImportCenterPage key={importKey} initialType={importType} onNavigate={handleNavigate} />
               : currentPage === 'next_todo'
                 ? <NextTodoPage onNavigate={handleNavigate} />
                 : <GmvMaxModule page={currentPage} onNavigate={handleNavigate} />}
           </GmvMaxProvider>
         )}
         {currentPage !== 'overview' && !currentPage.startsWith('gmv_') &&
-          !['overview', 'next_todo', 'report', 'quadrant', 'calculator', 'products', 'performance', 'campaign', 'settings'].includes(currentPage) && (
+          !['overview', 'next_todo', 'import', 'report', 'quadrant', 'calculator', 'products', 'performance', 'campaign', 'settings'].includes(currentPage) && (
           <div className="flex items-center justify-center min-h-[60vh]">
             <p className="text-ink-faint text-sm">{t('page.wip')}</p>
           </div>
