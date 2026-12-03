@@ -4,8 +4,8 @@ Mac ini menjalankan pengambilan data SellerOS tiap pagi (bukan VPS):
 
 | Jam | Job | Isi |
 |---|---|---|
-| 06:00 | `pmset repeat` (sistem) | bangunkan laptop dari tidur |
-| 06:00–12:00 | `com.praise.keepawake` | `caffeinate` 6 jam — laptop tak tidur sendiri |
+| 06:00 | `pmset repeat` (sistem) | cadangan: bangunkan laptop bila sempat tidur (mis. tutup ditutup) |
+| 24 jam | `com.praise.keepawake` | `caffeinate` terus-menerus — laptop tak tidur sendiri (saat dicolok listrik) |
 | 07:30 | `com.praise.gmvmaxsync` | sync GMV Max (runbook, butuh token MCP `tiktok-ads`) |
 | 07:30 | `com.praise.selleros-daily` | pemeriksa kode Pikat + statistik video TikTok |
 
