@@ -1,8 +1,13 @@
-// Boost Center — rekomendasi video jempolan untuk di-boost + pipeline kode boost
-// (diminta → ada kode → terpasang). Alur: Specialist minta kode ke kreator,
-// simpan kodenya, tim Ads pasang. Sumber rekomendasi = rollup videos; pipeline =
-// gmvmax_boost via context.
-import { useState, useMemo, useEffect } from 'react'
+// Boost Center — SATU alur bertahap (3 Des 2026, menggantikan 4 tab):
+//   1 Kandidat       video jempolan (ROAS ≥ ambang bagus, ada order) belum berkode
+//   2 Kode diminta   "Minta kode" → pipeline (gmvmax_boost) + ditagih lewat Pikat
+//   3 Kode masuk     kode dari Pikat: belum diperiksa / bermasalah (+ tempel manual)
+//   4 Siap diajukan  lolos pemeriksaan → ajukan ke 🔔
+//   5 Di lonceng     menunggu persetujuan
+//   6 Terikat        video ter-otorisasi di ad account (+ hasil sejak di-boost)
+// Pemeriksaan kode berjalan di server tiap pagi (scripts/pikat-spark-check.mjs);
+// halaman hanya memeriksa sedikit kode terbaru saat dibuka.
+import { useState, useMemo, useEffect, useCallback } from 'react'
 import { Rocket, Copy, Check, Trash2, Zap, Plus, Search, X, CalendarClock } from 'lucide-react'
 import { useGmvMax } from '../../contexts/GmvMaxContext'
 import { EmptyState, Pill, RoasBadge, VideoLabel, fmtRp, fmtRpC, fmtRoasX, DeltaBadge } from '../../components/gmvmax/ui'
@@ -10,6 +15,8 @@ import { loadVideosDaily } from '../../data/gmvmaxImports'
 import { boostStatus, boostWindow, computeBoostPerf } from '../../utils/boostPerf'
 import SparkBindingSection from '../../components/gmvmax/SparkBindingSection'
 import { harvestPikat, PIKAT_HARVEST_EVENT } from '../../data/pikatSpark'
+// Tahap diingat per perangkat; Next To-do menitipkan tahap tujuan lewat kunci yang sama.
+import { BOOST_STAGE_KEY, BOOST_STAGES } from '../../utils/boostStage'
 
 const STATUS = [
   { id: 'diminta', label: 'Diminta ke kreator', tone: 'amber' },
@@ -21,7 +28,6 @@ const STATUS_TONE = {
   amber: 'bg-amber-500/15 text-amber-500', blue: 'bg-blue-500/15 text-blue-500',
   green: 'bg-emerald-500/15 text-emerald-500', muted: 'bg-fill/10 text-ink-faint',
 }
-const TAB_KEY = 'boost_center_tab_v1'
 // Nasib video di Pikat setelah "Minta kode" (kolom pikat_status, migrasi 0067).
 const PIKAT_STATUS = {
   ditagih: { label: 'Ditagih lewat Pikat', tone: 'bg-blue-500/15 text-blue-300', sub: (b) => b.pikat_kreator ? `DM ke @${b.pikat_kreator} lewat Reminder Spark` : 'masuk Diminta tim Ads' },
@@ -92,6 +98,32 @@ function PerfCell({ label, value, delta, tone = 'text-ink-strong' }) {
   )
 }
 
+// Strip alur: satu kotak per tahap (angka + arti), klik = buka tahap itu.
+// Angka null = belum termuat ("…"), bukan 0.
+function StageStrip({ stage, onPick, counts, loading, sub }) {
+  return (
+    <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-2">
+      {BOOST_STAGES.map((st, i) => {
+        const active = st.id === stage
+        const n = counts[st.id]
+        const isLoading = (st.id === 'terikat' && loading.terikat) || (['masuk', 'siap', 'lonceng'].includes(st.id) && loading.inbox)
+        const hot = st.hot && n > 0
+        return (
+          <button key={st.id} type="button" onClick={() => onPick(st.id)} aria-pressed={active}
+            className={`relative text-left rounded-xl border px-3 py-2.5 transition-colors ${active
+              ? 'border-accent bg-accent/10'
+              : 'border-line/10 bg-surface hover:bg-fill/5'}`}>
+            <p className="text-[10px] font-semibold uppercase tracking-wider text-ink-faint">{i + 1} · {st.label}</p>
+            <p className={`text-xl font-bold tabular-nums leading-tight ${hot ? 'text-amber-400' : 'text-ink-strong'}`}>{isLoading ? '…' : n == null ? '—' : n.toLocaleString('id-ID')}</p>
+            <p className="text-[10.5px] text-ink-faint leading-snug truncate">{sub[st.id] || st.hint}</p>
+            {i < BOOST_STAGES.length - 1 && <span className="hidden xl:block absolute -right-[7px] top-1/2 -translate-y-1/2 text-ink-faint text-xs z-10" aria-hidden="true">›</span>}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
 export default function BoostPage() {
   const { videos, thresholds, boost, hasData, requestBoost, updateBoost, removeBoost, reloadBoost } = useGmvMax()
   const [filter, setFilter] = useState('all')
@@ -121,11 +153,15 @@ export default function BoostPage() {
     return () => window.removeEventListener(PIKAT_HARVEST_EVENT, onHarvest)
   }, [reloadBoost])
 
-  // Tab terakhir diingat per perangkat — kenyamanan saja, gagal baca/tulis diabaikan.
-  const [tab, setTab] = useState(() => {
-    try { return localStorage.getItem(TAB_KEY) || 'kode' } catch { return 'kode' }
+  // Tahap terakhir diingat per perangkat — kenyamanan saja, gagal baca/tulis diabaikan.
+  const [stage, setStage] = useState(() => {
+    try { const v = localStorage.getItem(BOOST_STAGE_KEY); return BOOST_STAGES.some(x => x.id === v) ? v : 'kandidat' } catch { return 'kandidat' }
   })
-  const pilihTab = (t) => { setTab(t); try { localStorage.setItem(TAB_KEY, t) } catch { /* abaikan */ } }
+  const pilihTahap = (t) => { setStage(t); try { localStorage.setItem(BOOST_STAGE_KEY, t) } catch { /* abaikan */ } }
+  const [inbox, setInbox] = useState(null)         // jumlah per tahap dari kotak Pikat (null = memuat)
+  const [terikat, setTerikat] = useState(undefined) // video ter-otorisasi (undefined = memuat, null = gagal)
+  const onInboxCounts = useCallback((c) => setInbox(c), [])
+  const onTerikat = useCallback((n) => setTerikat(n), [])
 
   // Metrik harian per video yang punya tanggal boost → hitung performa sejak
   // boost. Di-load sekali; refresh saat daftar video-berjangka berubah.
@@ -153,11 +189,13 @@ export default function BoostPage() {
       .slice(0, 30)
   }, [videos, boost, thresholds])
 
+  // Pipeline lama dipecah ke tahapnya: diminta/ada_kode/skip → Kode diminta,
+  // terpasang → Terikat (bersama panel hasil sejak di-boost).
   const pipeline = useMemo(() => {
-    let list = Object.values(boost)
-    if (filter !== 'all') list = list.filter(b => b.status === filter)
+    let list = Object.values(boost).filter(b => (stage === 'terikat' ? b.status === 'terpasang' : b.status !== 'terpasang'))
+    if (stage !== 'terikat' && filter !== 'all') list = list.filter(b => b.status === filter)
     return list.sort((a, b) => (a.updated_at < b.updated_at ? 1 : -1))
-  }, [boost, filter])
+  }, [boost, filter, stage])
 
   const counts = STATUS.reduce((acc, s) => {
     acc[s.id] = Object.values(boost).filter(b => b.status === s.id).length
@@ -169,14 +207,22 @@ export default function BoostPage() {
 
   return (
     <div className="p-6 space-y-6">
-      {/* ── Spark Binding + tab (Kode dari Pikat · Ter-otorisasi · Rekomendasi · Pipeline) ── */}
-      <SparkBindingSection tab={tab} onTab={pilihTab} extraTabs={[
-        { id: 'rekomendasi', label: 'Rekomendasi minta kode', count: recs.length },
-        { id: 'pipeline', label: 'Pipeline boost', count: counts.all },
-      ]}>
+      <StageStrip stage={stage} onPick={pilihTahap} counts={{
+        kandidat: recs.length,
+        diminta: (counts.diminta || 0) + (counts.ada_kode || 0),
+        masuk: inbox?.connected === false ? null : inbox?.masuk,
+        siap: inbox?.connected === false ? null : inbox?.siap,
+        lonceng: inbox?.connected === false ? null : inbox?.lonceng,
+        terikat,
+      }} loading={{ inbox: inbox == null, terikat: terikat === undefined }} sub={{
+        masuk: inbox?.connected === false ? 'Pikat belum tersambung' : inbox ? `${inbox.baru} belum diperiksa · ${inbox.cek} bermasalah` : null,
+        terikat: terikat === null ? 'gagal memuat daftar TikTok' : counts.terpasang ? `${counts.terpasang} dari pipeline` : null,
+      }} />
+
+      <SparkBindingSection stage={stage} onInboxCounts={onInboxCounts} onTerikat={onTerikat}>
 
       {/* ── Rekomendasi ─────────────────────────────────────────── */}
-      {tab === 'rekomendasi' && (
+      {stage === 'kandidat' && (
       <section>
         <div className="flex items-center gap-2 mb-3">
           <span className="w-7 h-7 rounded-lg bg-violet-500/15 text-violet-500 flex items-center justify-center"><Zap className="w-4 h-4" /></span>
@@ -217,11 +263,12 @@ export default function BoostPage() {
       )}
 
       {/* ── Pipeline ────────────────────────────────────────────── */}
-      {tab === 'pipeline' && (
-      <section>
+      {(stage === 'diminta' || (stage === 'terikat' && pipeline.length > 0)) && (
+      <section className={stage === 'terikat' ? 'mt-4' : ''}>
         <div className="flex items-center justify-between mb-3">
-          <h3 className="text-sm font-bold text-ink-strong">Pipeline boost</h3>
+          <h3 className="text-sm font-bold text-ink-strong">{stage === 'terikat' ? 'Hasil sejak di-boost (dari pipeline)' : 'Kode diminta ke kreator'}</h3>
           <button onClick={() => setShowAdd(s => !s)}
+            hidden={stage === 'terikat'}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium border transition-colors ${
               showAdd ? 'border-line/15 text-ink-muted' : 'border-accent/40 text-accent hover:bg-accent/10'
             }`}>
@@ -237,18 +284,18 @@ export default function BoostPage() {
               setShowAdd(false)
             }} />
         )}
-        {Object.values(boost).length === 0 ? (
+        {pipeline.length === 0 && filter === 'all' ? (
           <p className="text-sm text-ink-faint bg-surface rounded-2xl border border-line/10 p-4">
-            Belum ada video di pipeline. Klik "Minta kode" di rekomendasi, atau "Tambah kode" untuk memasukkan video mana pun.
+            Belum ada video yang dimintai kode. Klik "Minta kode" di tahap Kandidat, atau "Tambah kode" untuk memasukkan video mana pun.
           </p>
         ) : (
           <>
-            <div className="flex flex-wrap gap-1.5 mb-3">
-              <Pill active={filter === 'all'} tone="blue" count={counts.all} onClick={() => setFilter('all')}>Semua</Pill>
-              {STATUS.map(s => (
+            {stage !== 'terikat' && <div className="flex flex-wrap gap-1.5 mb-3">
+              <Pill active={filter === 'all'} tone="blue" count={counts.all - (counts.terpasang || 0)} onClick={() => setFilter('all')}>Semua</Pill>
+              {STATUS.filter(st => st.id !== 'terpasang').map(s => (
                 <Pill key={s.id} active={filter === s.id} tone={s.tone} count={counts[s.id]} onClick={() => setFilter(s.id)}>{s.label}</Pill>
               ))}
-            </div>
+            </div>}
             <div className="space-y-2">
               {pipeline.map(b => (
                 <BoostRow key={b.video_id} b={b} thresholds={thresholds}

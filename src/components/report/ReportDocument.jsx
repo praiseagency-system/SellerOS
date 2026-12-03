@@ -11,7 +11,7 @@ import { createPortal } from 'react-dom'
 import { QUADRANT_CONFIG } from '../../utils/quadrantUtils'
 import { REPORT_TYPES, visiblePages, cleanTexts } from '../../utils/reportSnapshot'
 import { fmtRpRingkas, fmtRp, fmtAngka } from '../../utils/format'
-import { NA, isNum, koma, pct01, fmtVal, deltaOf, textLines } from '../../utils/reportFormat'
+import { NA, isNum, koma, pct01, fmtVal, deltaOf, textLines, tagLabel } from '../../utils/reportFormat'
 
 const tgl = (iso) => (iso ? new Date(iso).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }) : '')
 const tglPendek = (ymd) => (ymd ? new Date(`${ymd}T00:00:00`).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' }) : '')
@@ -383,14 +383,14 @@ function DocPages({ report, texts, edit, onTextsChange }) {
       </div>
       <H3 className="mt-6">Tindakan optimasi ({fmtAngka(s.ads.actions.count)})</H3>
       {!s.ads.actions.count ? <p className="text-xs text-gray-400">Tidak ada tindakan tercatat di Log Optimasi pada periode ini.</p> : <>
-        <p className="text-[11px] text-gray-500 mb-1.5">{s.ads.actions.byTag.map(x => `${x.tag} ${x.n}`).join(' · ')}</p>
+        <p className="text-[11px] text-gray-500 mb-1.5">{s.ads.actions.byTag.map(x => `${tagLabel(x.tag)} ${x.n}`).join(' · ')}</p>
         <table className="w-full table-fixed text-[11px]">
           <colgroup><col style={{ width: '12%' }} /><col style={{ width: '14%' }} /><col style={{ width: '74%' }} /></colgroup>
           <tbody>
             {s.ads.actions.recent.slice(0, ACTIONS_SHOWN).map((a, i) => (
               <tr key={i} className="border-t border-gray-100 align-top" style={{ breakInside: 'avoid' }}>
                 <td className="py-1 tabular-nums text-gray-500">{tglPendek(a.date)}</td>
-                <td className="py-1 font-medium truncate pr-1">{a.tag}</td>
+                <td className="py-1 font-medium truncate pr-1">{tagLabel(a.tag)}</td>
                 <td className="py-1 text-gray-700 truncate" title={[a.title, a.body].filter(Boolean).join(' — ')}>{[a.title, a.body].filter(Boolean).join(' — ') || '—'}</td>
               </tr>
             ))}

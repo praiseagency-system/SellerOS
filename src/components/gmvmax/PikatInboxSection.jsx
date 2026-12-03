@@ -15,7 +15,12 @@ import { usePaged, Pager } from '../ui/DataTable'
 import { prioritasIkat, bandingPrioritas, roasTerpercaya, engagementRate, STATUS_TAYANG, MIN_SPEND } from '../../utils/pikatPriority'
 
 const TARIK_ULANG_MS = 30 * 60 * 1000   // tarik otomatis bila tarikan terakhir > 30 menit
-const PRATINJAU_MAKS = 1000            // semua kode baru diperiksa selama halaman terbuka
+const PRATINJAU_MAKS = 1000            // tombol "Periksa semua sekarang"
+// Saat halaman dibuka, browser hanya memeriksa sedikit kode terbaru: sisanya
+// diperiksa server tiap pagi (scripts/pikat-spark-check.mjs, sync 07:30).
+// Dulu SEMUA kode diperiksa di browser (±1,2 dtk/kode) dan antrean ±1.000 kode
+// tak pernah habis karena halaman ditutup sebelum selesai.
+const PRATINJAU_OTOMATIS = 25
 const JEDA_PRATINJAU_MS = 1200          // tt-video dibatasi 60/menit per user
 
 const STATUS = {
@@ -34,6 +39,15 @@ const SUMBER = { campaign: 'Campaign', sample: 'Sampel', manual: 'Input manual' 
 const diLonceng = (r) => r.status === 'READY' && !!r.approval_id
 const LONCENG = { label: 'Menunggu di lonceng', tone: 'bg-blue-500/15 text-blue-300' }
 
+// Tahap alur Boost Center (BoostPage) → baris kotak masuk yang tampil.
+const cekMatch = r => ['INVALID', 'MISMATCH', 'FAILED'].includes(r.status)
+const STAGE_MATCH = {
+  masuk: r => r.status === 'NEW' || cekMatch(r),
+  siap: r => r.status === 'READY' && !r.approval_id,
+  lonceng: r => r.status === 'READY' && !!r.approval_id,
+  abaikan: r => r.status === 'DISMISSED',
+}
+
 const FILTERS = [
   { id: 'open', label: 'Perlu keputusan', match: r => OPEN_STATUSES.includes(r.status) && !diLonceng(r) },
   { id: 'ready', label: 'Siap diajukan', match: r => r.status === 'READY' && !r.approval_id },
@@ -43,6 +57,13 @@ const FILTERS = [
   { id: 'dismissed', label: 'Diabaikan', match: r => r.status === 'DISMISSED' },
 ]
 
+const STAGE_TITLE = { masuk: 'Kode masuk', siap: 'Siap diajukan', lonceng: 'Menunggu di lonceng', abaikan: 'Diabaikan' }
+const STAGE_EMPTY = {
+  masuk: 'Tak ada kode baru atau bermasalah.',
+  siap: 'Belum ada kode yang lolos pemeriksaan. Kode baru diperiksa tiap pagi — atau periksa di tahap Kode masuk.',
+  lonceng: 'Tak ada ikatan yang menunggu persetujuan.',
+  abaikan: 'Tak ada kode yang diabaikan.',
+}
 const fmtViews = (n) => n == null ? '—' : n >= 1e6 ? `${(n / 1e6).toFixed(1).replace('.', ',')} jt` : n >= 1e3 ? `${(n / 1e3).toFixed(1).replace('.', ',')} rb` : String(n)
 const jam = (iso) => iso ? new Date(iso).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : '—'
 const sleep = (ms) => new Promise(r => setTimeout(r, ms))
@@ -55,10 +76,14 @@ const angka = (n) => (n == null ? '—' : Number(n).toLocaleString('id-ID'))
 // Status di Spark Center Pikat ikut diperbarui; gagal lapor tak mengganggu kerja tim Ads.
 const lapor = () => { reportPikat().catch(() => {}) }
 
-export default function PikatInboxSection({ boundIds: boundFromList, onBound }) {
+// `stage` (opsional) = tahap alur yang dipegang BoostPage: masuk | siap | lonceng |
+// abaikan → kotak hanya menampilkan baris tahap itu, tanpa chip saringan sendiri;
+// tahap lain → komponen tetap hidup (memuat & menghitung) tapi tak merender apa pun.
+// `onCounts` menerima jumlah per tahap setiap kali kotak dimuat ulang.
+export default function PikatInboxSection({ boundIds: boundFromList, onBound, stage, onCounts }) {
   const [link, setLink] = useState(undefined)       // undefined = memuat, null = belum tersambung
   const [rows, setRows] = useState([])
-  const [loadedAt, setLoadedAt] = useState(0)  // patokan hitung umur (Date.now di luar render)
+  const [loadedAt, setLoadedAt] = useState(0)  // patokan hitung umur (Date.now di luar render); 0 = belum termuat
   const [filter, setFilter] = useState('open')
   const [selected, setSelected] = useState(() => new Set())
   const [pulling, setPulling] = useState(false)
@@ -79,8 +104,8 @@ export default function PikatInboxSection({ boundIds: boundFromList, onBound }) 
   }, [])
 
   // Pratinjau baris NEW satu per satu (read-only ke TikTok), hasil langsung terlihat.
-  const checkNew = useCallback(async (data) => {
-    const antre = data.filter(r => r.status === 'NEW').slice(0, PRATINJAU_MAKS)
+  const checkNew = useCallback(async (data, maks = PRATINJAU_OTOMATIS) => {
+    const antre = data.filter(r => r.status === 'NEW').slice(0, maks)
     if (!antre.length) return
     setChecking(true)
     setProgress({ done: 0, total: antre.length })
@@ -159,15 +184,31 @@ export default function PikatInboxSection({ boundIds: boundFromList, onBound }) 
     return () => { clearTimeout(t); window.removeEventListener(APPROVAL_EVENT, onChange) }
   }, [refresh, onBound])
 
+  // Jumlah per tahap → BoostPage (strip alur). Sebelum termuat: null, bukan 0.
+  useEffect(() => {
+    if (!onCounts) return
+    if (link === null) { onCounts({ connected: false }); return }
+    if (!loadedAt) { onCounts(null); return }
+    const n = (fn) => rows.filter(fn).length
+    onCounts({
+      connected: true,
+      masuk: n(STAGE_MATCH.masuk), baru: n(r => r.status === 'NEW'), cek: n(cekMatch),
+      siap: n(STAGE_MATCH.siap), lonceng: n(STAGE_MATCH.lonceng), abaikan: n(STAGE_MATCH.abaikan),
+      terikat: n(r => ['ALREADY', 'BOUND'].includes(r.status)),
+    })
+  }, [rows, loadedAt, link, onCounts])
+
   // M1: satu baris = { row, ads, p }, diurut prioritas ikat (lihat utils/pikatPriority).
-  const f = FILTERS.find(x => x.id === filter) || FILTERS[0]
+  const controlled = !!stage
+  const f = controlled ? { id: stage, match: STAGE_MATCH[stage] || (() => false) } : (FILTERS.find(x => x.id === filter) || FILTERS[0])
   const items = rows.filter(f.match)
     .map(row => { const a = ads.get(String(row.video_id)); return { row, ads: a, p: prioritasIkat(row, a) } })
     .sort(bandingPrioritas)
   const shown = items.map(i => i.row)
   const pg = usePaged(items)
 
-  if (link === undefined) return null
+  if (controlled && !STAGE_MATCH[stage]) return null   // tahap lain: hidup tapi tak tampil
+  if (link === undefined) return <p className="text-[11.5px] text-ink-faint py-2">Memuat kotak kode Pikat…</p>
   if (link === null) {
     return (
       <div className="mb-3 rounded-2xl border border-line/10 bg-surface px-4 py-3 flex items-center gap-2.5 text-[11.5px] text-ink-muted">
@@ -232,6 +273,8 @@ export default function PikatInboxSection({ boundIds: boundFromList, onBound }) 
   }
 
   const busy = pulling || binding || rowBusy != null
+  const baruCount = rows.filter(r => r.status === 'NEW').length
+  function checkAll() { checkNew(rows, PRATINJAU_MAKS) }
   const allShownPicked = shown.some(selectable) && shown.filter(selectable).every(r => selected.has(r.id))
 
   return (
@@ -239,7 +282,7 @@ export default function PikatInboxSection({ boundIds: boundFromList, onBound }) 
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div className="flex items-center gap-2 min-w-0">
           <span className="text-[10px] font-bold tracking-wider px-1.5 py-0.5 rounded-md bg-blue-600 text-white">PIKAT</span>
-          <p className="text-sm font-bold text-ink-strong">Kode dari Pikat · {counts.open}</p>
+          <p className="text-sm font-bold text-ink-strong">{controlled ? STAGE_TITLE[stage] : 'Kode dari Pikat'} · {loadedAt ? (controlled ? items.length : counts.open) : '…'}</p>
           <span className="text-[11px] text-ink-faint truncate">
             dikumpulkan dari kreator{link.pikat_workspace_name ? ` ${link.pikat_workspace_name}` : ''} lewat DM reminder, form sampel &amp; campaign
           </span>
@@ -255,7 +298,17 @@ export default function PikatInboxSection({ boundIds: boundFromList, onBound }) 
         </div>
       </div>
 
-      <div className="flex gap-1.5 flex-wrap">
+      {controlled && stage === 'masuk' && baruCount > 0 && (
+        <div className="flex items-center justify-between gap-3 flex-wrap rounded-xl bg-fill/5 px-3 py-2 text-[11.5px] text-ink-muted">
+          <span>{angka(baruCount)} kode belum diperiksa. Server memeriksanya otomatis tiap pagi (sync 07:30); halaman ini memeriksa {PRATINJAU_OTOMATIS} terbaru saat dibuka.</span>
+          <button onClick={checkAll} disabled={checking || busy}
+            className="px-2.5 py-1 rounded-lg border border-line/15 text-ink hover:bg-fill/5 disabled:opacity-40 whitespace-nowrap">
+            {checking ? 'Memeriksa…' : `Periksa semua sekarang (±${Math.ceil(baruCount * 1.2 / 60)} mnt)`}
+          </button>
+        </div>
+      )}
+
+      {!controlled && <div className="flex gap-1.5 flex-wrap">
         {FILTERS.map(x => (
           <button key={x.id} onClick={() => { setFilter(x.id); setSelected(new Set()) }}
             className={`px-3 py-1 rounded-full text-[11.5px] border transition-colors ${filter === x.id
@@ -264,11 +317,11 @@ export default function PikatInboxSection({ boundIds: boundFromList, onBound }) 
             {x.label} · {counts[x.id]}
           </button>
         ))}
-      </div>
+      </div>}
 
       {shown.length === 0 ? (
         <p className="text-[11.5px] text-ink-faint py-2">
-          {filter === 'open' ? 'Tak ada kode yang menunggu keputusan.' : 'Kosong.'}
+          {!loadedAt ? 'Memuat…' : controlled ? STAGE_EMPTY[stage] : filter === 'open' ? 'Tak ada kode yang menunggu keputusan.' : 'Kosong.'}
         </p>
       ) : (
         <div className="overflow-x-auto">

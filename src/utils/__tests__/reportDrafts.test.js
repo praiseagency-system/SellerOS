@@ -52,3 +52,12 @@ describe('buildDrafts', () => {
     expect(buildDrafts(null)).toEqual({ summary: '', insights: '', plan: '' })
   })
 })
+
+describe('buildDrafts · Spark Binding', () => {
+  it('ikatan Spark di Log Optimasi disebut di hal penting', () => {
+    const s = buildAdsSnapshot({ start: '2026-10-01', end: '2026-10-07',
+      rows: [cr('2026-10-01', 'v1', 100000, 900000, 'kreator_satu')], prevRows: [],
+      actionLog: [{ created_at: '2026-10-02T03:00:00Z', snapshot_date: '2026-10-02', action_tag: 'SPARK_BIND' }, { created_at: '2026-10-03T03:00:00Z', snapshot_date: '2026-10-03', action_tag: 'SPARK_BIND' }] })
+    expect(buildDrafts(s).insights).toMatch(/2 video diikat ke GMV Max lewat Spark Binding/)
+  })
+})

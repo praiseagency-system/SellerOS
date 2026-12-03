@@ -36,6 +36,11 @@ echo "----- $(date '+%F %T') runbook exit=$RUNBOOK_EXIT -----"
 "$NODE" "$REPO/scripts/gmvmax-sync-verify.mjs" "$TARGET" "$RUN_START_MS"
 VERIFY_EXIT=$?
 
+# (3b) Periksa kode spark dari Pikat (READ-ONLY ke TikTok; tak mengikat apa pun) —
+#      NON-FATAL dan tak memengaruhi status sync. Dulu hanya jalan di browser selama
+#      halaman Boost Center terbuka, sehingga antrean ±1.000 kode tak pernah habis.
+"$NODE" "$REPO/scripts/pikat-spark-check.mjs" || echo "----- pikat-spark-check exit=$? (NON-FATAL) -----"
+
 # (4) Keputusan akhir: runbook non-zero TAK PERNAH boleh jadi SUCCESS (verify OK tak menutupi).
 if [ "$RUNBOOK_EXIT" -ne 0 ]; then
   echo "===== $(date '+%F %T') FAILED gmvmaxsync target=$TARGET reason=RUNBOOK_EXIT_NONZERO runbook_exit=$RUNBOOK_EXIT verify_exit=$VERIFY_EXIT ====="
