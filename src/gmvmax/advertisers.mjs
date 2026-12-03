@@ -6,7 +6,17 @@ export const ADVERTISERS = [
     advertiserId: '7313535999831769090',
     storeId: '7495201716088572081',
     workspaceId: '10280d7b-2994-4a40-b639-2d88e0e2018b',
-    label: 'AsterixSty',
+    label: 'AsterixSty (akun lama)',
+  },
+  // AsterixSty — MIGRASI AKUN ADS 2026-12-01 (store sama 7495201716088572081).
+  // Hari transisi 1 Des kedua akun belanja; mulai 2 Des hanya akun baru.
+  // Dijumlahkan, pola sama dengan migrasi Dasfelix. Membership produksi
+  // (gmvmax_tenant_advertisers) diatur di migrasi 0074.
+  {
+    advertiserId: '7608973351255834641',
+    storeId: '7495201716088572081',
+    workspaceId: '10280d7b-2994-4a40-b639-2d88e0e2018b',
+    label: 'AsterixSty (akun baru)',
   },
   // Dasfelix — MIGRASI AKUN ADS 2026-07-19 (store sama 7494949073431268328).
   // Akun lama winding-down + akun baru mulai → dijumlahkan; sum menangani seluruh
