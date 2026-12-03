@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.praise.selleros-daily</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/zsh</string>
+    <string>/Users/macbook/claude/tools/selleros-runner/scripts/selleros-daily.sh</string>
+  </array>
+  <!-- Tiap hari 07:30 waktu lokal. Laptop dibangunkan 06:00 & dijaga terjaga sampai
+       12:00 (com.praise.keepawake + pmset repeat). Bila laptop tidur saat 07:30,
+       launchd menjalankannya begitu laptop bangun. -->
+  <key>StartCalendarInterval</key>
+  <dict><key>Hour</key><integer>7</integer><key>Minute</key><integer>30</integer></dict>
+  <key>StandardOutPath</key><string>/Users/macbook/claude/tools/selleros-runner/logs/selleros-launchd.out</string>
+  <key>StandardErrorPath</key><string>/Users/macbook/claude/tools/selleros-runner/logs/selleros-launchd.err</string>
+  <key>RunAtLoad</key><false/>
+</dict>
+</plist>
