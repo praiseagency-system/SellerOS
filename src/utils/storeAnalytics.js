@@ -20,12 +20,19 @@ function aggBucket(lines, keyFn) {
   }
   return map
 }
+const median = arr => {
+  if (!arr.length) return 0
+  const s = [...arr].sort((a, b) => a - b), mid = s.length >> 1
+  return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2
+}
 const growth = (cur, prev) => (prev > 0 ? ((cur - prev) / prev) * 100 : null)
 const ymOf = t => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` }
 const MONTHS_ID = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des']
 const nextYm = ym => { const [y, m] = ym.split('-').map(Number); return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}` }
 
-// Ambang status bulan: ±10% dari rata-rata GMV/hari bulan-bulan penuh.
+// Ambang status bulan: ±10% dari MEDIAN GMV/hari bulan-bulan penuh. Median,
+// bukan rata-rata, supaya 1–2 bulan puncak (mis. kampanye besar) tidak
+// mengangkat patokan sampai bulan biasa ikut tercap "kurang".
 const MONTH_BAND = 10
 // Bulan dianggap "parsial" bila hari berjualannya < 80% jumlah hari di bulan itu
 // (mis. bulan berjalan, atau file export yang tidak mencakup sebulan penuh).
@@ -73,20 +80,20 @@ export function computeMonthly(valid, months = [...new Set(valid.map(l => ymOf(l
     r.growthAov    = ok ? growth(r.aov, prev.aov) : null
   })
 
-  // Patokan = rata-rata bulan penuh; kalau semua parsial, pakai semua bulan berisi.
+  // Patokan = median bulan penuh; kalau semua parsial, pakai semua bulan berisi.
   const filled = rows.filter(r => !r.empty)
   const base = filled.filter(r => !r.partial).length ? filled.filter(r => !r.partial) : filled
-  const avgGmv = base.length ? base.reduce((s, r) => s + r.gmv, 0) / base.length : 0
-  const avgPerDay = base.length ? base.reduce((s, r) => s + r.gmvPerDay, 0) / base.length : 0
+  const medianGmv = median(base.map(r => r.gmv))
+  const medianPerDay = median(base.map(r => r.gmvPerDay))
   rows.forEach(r => {
-    r.vsAvg = r.empty ? null : growth(r.gmvPerDay, avgPerDay)
+    r.vsMedian = r.empty ? null : growth(r.gmvPerDay, medianPerDay)
     r.status = r.empty ? 'empty'
-      : r.vsAvg == null ? 'normal'
-      : r.vsAvg <= -MONTH_BAND ? 'low'
-      : r.vsAvg >= MONTH_BAND ? 'high' : 'normal'
+      : r.vsMedian == null ? 'normal'
+      : r.vsMedian <= -MONTH_BAND ? 'low'
+      : r.vsMedian >= MONTH_BAND ? 'high' : 'normal'
   })
-  rows.avgGmv = avgGmv
-  rows.avgPerDay = avgPerDay
+  rows.medianGmv = medianGmv
+  rows.medianPerDay = medianPerDay
   return rows
 }
 
@@ -132,7 +139,7 @@ export function computeStore(lines) {
 
   const months = [...new Set(valid.map(l => ymOf(l.t)))].sort()
 
-  // ── Bulanan (vs bulan sebelumnya + vs rata-rata) ──
+  // ── Bulanan (vs bulan sebelumnya + vs median) ──
   const monthly = computeMonthly(valid, months)
 
   // ── Produk + Pareto/ABC ──
@@ -332,8 +339,8 @@ export function quickInsights(stats) {
   if (marketplaces.length > 1) out.push(`${marketplaces[0].name} menyumbang ${marketplaces[0].share.toFixed(0)}% dari total GMV.`)
   const lowMonths = (monthly || []).filter(m => m.status === 'low')
   if (monthly?.length > 1 && lowMonths.length) {
-    const worst = [...lowMonths].sort((a, b) => a.vsAvg - b.vsAvg)[0]
-    out.push(`${lowMonths.length} bulan di bawah rata-rata; terendah ${worst.label} (GMV/hari ${worst.vsAvg.toFixed(0)}% vs rata-rata).`)
+    const worst = [...lowMonths].sort((a, b) => a.vsMedian - b.vsMedian)[0]
+    out.push(`${lowMonths.length} bulan di bawah median; terendah ${worst.label} (GMV/hari ${worst.vsMedian.toFixed(0)}% vs median).`)
   }
   const bestWk = [...weekly].sort((a, b) => b.gmv - a.gmv)[0]
   if (bestWk && weekly.length > 1) {

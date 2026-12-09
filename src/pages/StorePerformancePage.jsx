@@ -344,12 +344,12 @@ function Mingguan({ stats }) {
   )
 }
 
-// Status bulan (lihat computeMonthly): dinilai dari GMV/hari vs rata-rata
+// Status bulan (lihat computeMonthly): dinilai dari GMV/hari vs median
 // bulan penuh, jadi bulan berjalan yang baru beberapa hari tetap adil.
 const MONTH_STATUS = {
-  low:    { label: 'Di bawah rata-rata', bar: '#ef4444', cls: 'text-red-400 bg-red-500/10' },
+  low:    { label: 'Di bawah median', bar: '#ef4444', cls: 'text-red-400 bg-red-500/10' },
   normal: { label: 'Normal',             bar: '#3b82f6', cls: 'text-ink-muted bg-fill/8' },
-  high:   { label: 'Di atas rata-rata',  bar: '#22c55e', cls: 'text-green-400 bg-green-500/10' },
+  high:   { label: 'Di atas median',     bar: '#22c55e', cls: 'text-green-400 bg-green-500/10' },
   empty:  { label: 'Tidak ada data',     bar: '#6b7280', cls: 'text-ink-faint bg-fill/8' },
 }
 
@@ -368,7 +368,7 @@ function Bulanan({ stats, isSingleMonth, onLifetime }) {
     )
   }
 
-  const low = rows.filter(r => r.status === 'low').sort((a, b) => a.vsAvg - b.vsAvg)
+  const low = rows.filter(r => r.status === 'low').sort((a, b) => a.vsMedian - b.vsMedian)
   const filled = rows.filter(r => !r.empty)
   const best = [...filled].sort((a, b) => b.gmvPerDay - a.gmvPerDay)[0]
   const worst = [...filled].sort((a, b) => a.gmvPerDay - b.gmvPerDay)[0]
@@ -377,10 +377,10 @@ function Bulanan({ stats, isSingleMonth, onLifetime }) {
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
-        <KpiCard icon={CalendarDays} tone="blue" label="Rata-rata GMV/Bulan" value={fmtRpShort(rows.avgGmv)} sub={`${fmtRpShort(rows.avgPerDay)}/hari`} />
+        <KpiCard icon={CalendarDays} tone="blue" label="Median GMV/Bulan" value={fmtRpShort(rows.medianGmv)} sub={`${fmtRpShort(rows.medianPerDay)}/hari`} />
         <KpiCard icon={Trophy} tone="green" label="Bulan Terbaik" value={best.label} sub={`${fmtRpShort(best.gmvPerDay)}/hari`} />
-        <KpiCard icon={AlertTriangle} tone="red" label="Bulan Terlemah" value={worst.label} sub={`${fmtRpShort(worst.gmvPerDay)}/hari · ${pct(worst.vsAvg)}`} />
-        <KpiCard icon={XCircle} tone="amber" label="Bulan di Bawah Rata-rata" value={`${low.length} dari ${filled.length}`} sub={low.map(r => r.label).join(', ') || 'Tidak ada'} />
+        <KpiCard icon={AlertTriangle} tone="red" label="Bulan Terlemah" value={worst.label} sub={`${fmtRpShort(worst.gmvPerDay)}/hari · ${pct(worst.vsMedian)}`} />
+        <KpiCard icon={XCircle} tone="amber" label="Bulan di Bawah Median" value={`${low.length} dari ${filled.length}`} sub={low.map(r => r.label).join(', ') || 'Tidak ada'} />
       </div>
 
       <div className="bg-surface rounded-2xl border border-line/10 shadow-sm p-4">
@@ -392,7 +392,7 @@ function Bulanan({ stats, isSingleMonth, onLifetime }) {
                 <span className="w-2.5 h-2.5 rounded-sm" style={{ background: MONTH_STATUS[k].bar }} />{MONTH_STATUS[k].label}
               </span>
             ))}
-            <span className="flex items-center gap-1.5"><span className="w-4 border-t border-dashed border-amber-400" />Rata-rata</span>
+            <span className="flex items-center gap-1.5"><span className="w-4 border-t border-dashed border-amber-400" />Median</span>
           </div>
         </div>
         <ResponsiveContainer width="100%" height={260}>
@@ -406,14 +406,14 @@ function Bulanan({ stats, isSingleMonth, onLifetime }) {
               cursor={{ fill: 'rgba(148,163,184,0.08)' }}
               formatter={(v, _n, p) => [fmtRp(v), p.payload.partial ? `GMV (parsial, ${p.payload.activeDays}/${p.payload.daysInMonth} hari)` : 'GMV']}
             />
-            <ReferenceLine y={rows.avgGmv} stroke="#f59e0b" strokeDasharray="4 4" />
+            <ReferenceLine y={rows.medianGmv} stroke="#f59e0b" strokeDasharray="4 4" />
             <Bar dataKey="gmv" radius={[6, 6, 0, 0]}>
               {rows.map(r => <Cell key={r.month} fill={MONTH_STATUS[r.status].bar} fillOpacity={r.partial ? 0.45 : 1} />)}
             </Bar>
           </BarChart>
         </ResponsiveContainer>
         <p className="text-[11px] text-ink-faint mt-2">
-          Status dinilai dari <span className="text-ink-muted">GMV per hari</span> dibanding rata-rata bulan penuh (±10%), supaya bulan yang datanya belum sebulan penuh tetap adil.
+          Status dinilai dari <span className="text-ink-muted">GMV per hari</span> dibanding median bulan penuh (±10%). Median dipakai supaya bulan puncak tidak mengangkat patokan, dan GMV per hari supaya bulan yang datanya belum sebulan penuh tetap adil.
           {partials.length > 0 && <> Batang pudar = data parsial ({partials.map(r => r.label).join(', ')}).</>}
         </p>
       </div>
@@ -430,7 +430,7 @@ function Bulanan({ stats, isSingleMonth, onLifetime }) {
               <th className="py-2 px-3 font-medium text-right">vs Bln Lalu</th>
               <th className="py-2 px-3 font-medium text-right">AOV</th>
               <th className="py-2 px-3 font-medium text-right">GMV/Hari</th>
-              <th className="py-2 px-3 font-medium text-right">vs Rata-rata</th>
+              <th className="py-2 px-3 font-medium text-right">vs Median</th>
               <th className="py-2 pl-3 font-medium">Status</th>
             </tr>
           </thead>
@@ -447,7 +447,7 @@ function Bulanan({ stats, isSingleMonth, onLifetime }) {
                 <td className={`py-2.5 px-3 text-right tabular-nums ${growthCls(r.growthOrders)}`}>{pct(r.growthOrders)}</td>
                 <td className="py-2.5 px-3 text-right tabular-nums">{fmtRp(r.aov)}</td>
                 <td className="py-2.5 px-3 text-right tabular-nums">{fmtRp(r.gmvPerDay)}</td>
-                <td className={`py-2.5 px-3 text-right tabular-nums font-semibold ${growthCls(r.vsAvg)}`}>{pct(r.vsAvg)}</td>
+                <td className={`py-2.5 px-3 text-right tabular-nums font-semibold ${growthCls(r.vsMedian)}`}>{pct(r.vsMedian)}</td>
                 <td className="py-2.5 pl-3">
                   <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full whitespace-nowrap ${MONTH_STATUS[r.status].cls}`}>{MONTH_STATUS[r.status].label}</span>
                 </td>
