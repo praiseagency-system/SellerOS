@@ -5,6 +5,8 @@ export const TRANSLATIONS = {
     // Sidebar
     'nav.MAIN': 'UTAMA',
     'nav.overview.label': 'Overview',
+    'nav.next_todo.label': 'Next To-do',
+    'nav.report.label': 'Report',
     'nav.MARKETPLACE': 'MARKETPLACE',
     'nav.AFFILIATE MONITORING': 'AFFILIATE MONITORING',
     'nav.ads.label': 'Ads Performance',
@@ -122,6 +124,8 @@ export const TRANSLATIONS = {
     // Sidebar
     'nav.MAIN': 'MAIN',
     'nav.overview.label': 'Overview',
+    'nav.next_todo.label': 'Next To-do',
+    'nav.report.label': 'Report',
     'nav.MARKETPLACE': 'MARKETPLACE',
     'nav.AFFILIATE MONITORING': 'AFFILIATE MONITORING',
     'nav.ads.label': 'Ads Performance',

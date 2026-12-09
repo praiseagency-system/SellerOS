@@ -10,9 +10,7 @@ import PriorityView from '../components/PriorityView'
 // MovementView & ActionView TIDAK dihapus: keduanya masih dipakai jalur lama
 // (sesi tunggal tanpa agregasi) dan dipertahankan sampai jalur itu ikut pindah.
 import MovementView from '../components/MovementView'
-import Modal from '../components/Modal'
 import MappingManager from '../components/MappingManager'
-import ImportPage from './ImportPage'
 import { useQuadrant } from '../contexts/QuadrantContext'
 import { useLang } from '../contexts/LanguageContext'
 import { CONVERSION_BENCHMARKS, fmtNum } from '../utils/quadrantUtils'
@@ -20,6 +18,7 @@ import {
   LayoutGrid, Settings2, X,
   TrendingUp, Download, Filter, History, ListChecks
 } from 'lucide-react'
+import SegmentedControl from '../components/ui/SegmentedControl'
 
 function EmptyState({ onGoImport }) {
   const { t } = useLang()
@@ -40,7 +39,9 @@ function EmptyState({ onGoImport }) {
   )
 }
 
-export default function QuadrantPage() {
+// Import Kuadran pindah ke menu Import Data terpusat (2026-12-03): tombol di
+// sini membuka menu itu dengan tipe "Kuadran Traffic" terpilih.
+export default function QuadrantPage({ onNavigate }) {
   const {
     hasData, platform, platformLabels,
     productsWithQuadrant, filteredProducts,
@@ -55,7 +56,7 @@ export default function QuadrantPage() {
   const { t } = useLang()
 
   const [showBenchmark, setShowBenchmark] = useState(false)
-  const [showImport, setShowImport] = useState(false)
+  const goImport = () => onNavigate?.('import', { tipe: 'kuadran' })
   const [showMapping, setShowMapping] = useState(false)
   // View di dalam tab Kuadran + mode perbandingan. Keduanya TIDAK menyentuh
   // filter marketplace/periode, jadi berpindah view tak mereset apa pun.
@@ -90,19 +91,11 @@ export default function QuadrantPage() {
       <div className="flex items-center gap-2 flex-wrap">
         {hasData ? (
           <>
-            <div className="flex items-center gap-0.5 bg-fill/5 rounded-lg p-0.5">
-              {TABS.map(({ id, label, icon: Icon }) => (
-                <button key={id} onClick={() => setActiveTab(id)}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-all whitespace-nowrap ${
-                    currentTab === id ? 'bg-surface text-ink-strong shadow-sm' : 'text-ink-muted hover:text-ink'
-                  }`}>
-                  <Icon className="w-3.5 h-3.5" />{label}
-                </button>
-              ))}
-            </div>
+            <SegmentedControl ariaLabel="Tampilan Kuadran" value={currentTab} onChange={setActiveTab}
+              options={TABS.map(({ id, label, icon }) => ({ value: id, label, icon }))} />
 
             <div className="flex items-center gap-1.5 ml-auto">
-              <button onClick={() => setShowImport(true)}
+              <button onClick={goImport}
                 className="flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-lg bg-blue-600 text-white hover:bg-blue-700 transition-colors font-medium">
                 <Download className="w-3 h-3" /><span>{t('nav.import.label')}</span>
               </button>
@@ -128,7 +121,7 @@ export default function QuadrantPage() {
             Data periode ini menggunakan mapping lama. Beberapa metrik seperti Traffic Produk, Pengguna Tambah Keranjang,
             Pembeli, dan Rasio Konversi mungkin menggunakan fallback. Import ulang periode ini untuk mendapatkan perhitungan terbaru.
           </p>
-          <button onClick={() => setShowImport(true)}
+          <button onClick={goImport}
             className="px-3 py-1.5 rounded-lg text-[11px] font-semibold border border-amber-500/30 text-amber-200 hover:bg-amber-500/15 transition-colors flex-shrink-0">
             Import Ulang Periode Ini
           </button>
@@ -299,7 +292,7 @@ export default function QuadrantPage() {
       {/* Content */}
       <div>
         {!hasData ? (
-          <EmptyState onGoImport={() => setShowImport(true)} />
+          <EmptyState onGoImport={goImport} />
         ) : (
           <>
             {currentTab === 'kuadran' && (
@@ -382,12 +375,6 @@ export default function QuadrantPage() {
         />
       )}
 
-      {showImport && (
-        <Modal title={t('nav.import.label')} subtitle={t('nav.import.sub')}
-          onClose={() => setShowImport(false)} maxWidth="max-w-2xl">
-          <ImportPage embedded onImported={() => setShowImport(false)} />
-        </Modal>
-      )}
     </div>
   )
 }

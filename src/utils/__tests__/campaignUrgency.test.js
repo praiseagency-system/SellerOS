@@ -29,7 +29,7 @@ describe('decisionUrgency', () => {
   })
   it('mulai 5 hari lagi → kuning; 20 hari → netral', () => {
     expect(decisionUrgency(c('2026-09-15', '2026-09-20'), NOW).cls).toMatch(/amber/)
-    expect(decisionUrgency(c('2026-09-30', '2026-10-05'), NOW).cls).toMatch(/gray/)
+    expect(decisionUrgency(c('2026-09-30', '2026-10-05'), NOW).cls).toMatch(/tone-muted/) // netral (dulu kelas abu gray-600; QA Tahap 5)
   })
   it('urutan: berjalan dulu, lalu yang paling dekat mulai', () => {
     const a = decisionUrgency(c('2026-09-12', '2026-09-20'), NOW)   // 2 hari lagi

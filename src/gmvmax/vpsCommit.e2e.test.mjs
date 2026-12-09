@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { dirname, join } from 'node:path'
 import { dateMinusDays } from './runtime/jakartaDate.mjs'
+import { ADVERTISERS } from './advertisers.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const ENTRY = join(HERE, 'vpsCommit.mjs')
@@ -22,6 +23,16 @@ const ASTERIX = '10280d7b-2994-4a40-b639-2d88e0e2018b'
 const DASFELIX = 'c420074f-d4a6-4e6d-bf8e-2d0234b575d7'
 const ASTERIX_ADV = '7313535999831769090'
 const POTRET = ['gmvmax_campaign_settings', 'gmvmax_boost_sessions', 'gmvmax_spark_auth']
+// Jumlah akun iklan per workspace diambil dari registry (Asterixsty 2 akun sejak
+// migrasi 1 Des 2026, Dasfelix 2) → potret = 3 tabel × jumlah akun.
+const nAdv = (ws) => ADVERTISERS.filter(a => a.workspaceId === ws).length
+// Potret satu workspace: tiap tabel tepat nAdv kali, semuanya ber-tanggal `date`.
+function assertPotret(record, ws, date) {
+  const mine = potretFor(record, ws)
+  for (const t of POTRET) assert.equal(mine.filter(p => p.table === t).length, nAdv(ws), `${t} × ${ws}`)
+  assert.equal(mine.length, POTRET.length * nAdv(ws))
+  for (const p of mine) assert.deepEqual(p.dates, [date], `${p.table} distempel ${p.dates}`)
+}
 
 // Env BERSIH (tak mewarisi GMVMAX_* dari shell pengembang) + URL Supabase yang
 // tak mungkin ter-resolve: kalau backend tiruan bocor, permintaan gagal, bukan nyasar ke produksi.
@@ -71,10 +82,10 @@ test('E2E insiden 3 Okt: refresh `fetch failed` sekali → pulih; lubang H-1 dit
   // token baru tersimpan sekali per workspace; penambal memakai token itu (tak refresh lagi)
   assert.deepEqual(record.patches.sort(), [ASTERIX, DASFELIX].sort())
 
-  // Run utama: kedua workspace menulis kemarin + potretnya (Dasfelix 2 advertiser → 2× tiap tabel).
+  // Run utama: kedua workspace menulis kemarin + potretnya (tiap akun iklan → tiap tabel).
   assert.deepEqual(ev('COMMIT_BATCH_SUMMARY').map(e => [e.total, e.ok, e.failed]), [[2, 2, 0]])
-  assert.deepEqual(potretFor(record, ASTERIX).map(p => p.table), POTRET)
-  assert.equal(potretFor(record, DASFELIX).length, 6)
+  assertPotret(record, ASTERIX, L)
+  assertPotret(record, DASFELIX, L)
 
   // B) penambal: hanya (Asterixsty, H-1) yang ditarik ulang — data performa saja.
   assert.deepEqual(rpcKeys(record).sort(), [`1028:${L}`, `c420:${L}`, `1028:${hole}`].sort())
@@ -83,6 +94,11 @@ test('E2E insiden 3 Okt: refresh `fetch failed` sekali → pulih; lubang H-1 dit
   // PENJAGA: tak satu pun baris potret ber-tanggal selain kemarin.
   for (const p of record.potret) assert.deepEqual(p.dates, [L], `${p.table} distempel ${p.dates}`)
   assert.deepEqual(ev('CURRENT_STATE_CAPTURE_SKIPPED').map(e => [e.workspace_id, e.snapshot_date, e.reason]), [[ASTERIX, hole, 'PAST_DATE']])
+  // Langkah 4a (Log Optimasi) hanya utk potret yang BARU ditulis: kemarin, bukan lubang yang ditambal.
+  assert.deepEqual(record.settingsReads.map(r => r.to), [L, L])
+  assert.deepEqual(ev('SETTING_CHANGES_LOGGED').map(e => [e.snapshot_date, e.inserted]), [[L, 1], [L, 1]])
+  assert.deepEqual(record.actionLog.map(e => [e.workspace_id, e.snapshot_date]).sort(), [[ASTERIX, L], [DASFELIX, L]].sort())
+  for (const e of record.actionLog) assert.match(e.body, /Budget: Rp80\.000 → Rp100\.000/)
   const sum = ev('RUN_SUMMARY')
   assert.deepEqual(sum.map(e => [e.snapshot_date, e.mode, e.current_state_captured]).sort(), [[L, 'commit', true], [L, 'commit', true], [hole, 'commit-gapfill', false]].sort())
 
@@ -102,6 +118,8 @@ test('E2E backfill manual `--date <lampau> --advertiser`: performa ditulis, potr
   assert.deepEqual(rpcKeys(record), [`1028:${guess}`])
   assert.deepEqual(record.potret, [])
   assert.deepEqual(Object.keys(record.mcpTools), ['gmv_max_report_get']) // hanya laporan performa
+  assert.deepEqual(record.settingsReads, []) // langkah 4a tak jalan tanpa potret baru
+  assert.deepEqual(record.actionLog, [])
   assert.equal(ev('FEATURE_REGISTRY_REFRESHED').length + ev('FEATURE_REGISTRY_FAILED').length, 0)
   assert.equal(record.mcpTools.campaign_gmv_max_info_get, undefined) // TikTok tak ditanya keadaan-terkini sama sekali
   assert.equal(record.mcpTools.tt_video_list_get, undefined)
@@ -146,7 +164,7 @@ test('E2E jaringan mati selama run utama (4 percobaan) → penambal mencoba kema
   // penambal: kemarin masih bolong utk Asterixsty → ditarik; karena tanggalnya = kemarin, potret SAH ditulis
   assert.deepEqual(ev('GAP_SCAN').find(e => e.workspace_id === ASTERIX).missing, [L])
   assert.deepEqual(rpcKeys(record).sort(), [`1028:${L}`, `c420:${L}`].sort())
-  assert.deepEqual(potretFor(record, ASTERIX).map(p => [p.table, p.dates]), POTRET.map(t => [t, [L]]))
+  assertPotret(record, ASTERIX, L)
   assert.deepEqual(ev('GAP_FILL_SUMMARY')[0].recovered_workspaces, [ASTERIX])
   assert.deepEqual(record.syncRuns.filter(s => s.ws === ASTERIX).map(s => `${s.mode}:${s.status}`), ['commit:TOKEN_FAILED', 'commit-gapfill:SUCCESS'])
   assert.match(record.syncRuns.find(s => s.status === 'TOKEN_FAILED').error, /fetch failed \(menyerah setelah 4 percobaan\)$/)

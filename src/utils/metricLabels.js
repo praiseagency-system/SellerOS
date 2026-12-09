@@ -48,8 +48,8 @@ export const IMPORT_STATUS_BADGE = {
   calculated: { label: 'Calculated', cls: 'bg-blue-600/15 text-blue-300' },
   estimated: { label: 'Estimated', cls: 'bg-amber-500/12 text-amber-300' },
   fallback: { label: 'Fallback', cls: 'bg-amber-500/12 text-amber-300' },
-  missing: { label: 'Missing', cls: 'bg-gray-600/20 text-gray-400' },
+  missing: { label: 'Missing', cls: 'tone-muted' },
   incompatible: { label: 'Incompatible', cls: 'bg-red-500/12 text-red-300' },
   ambiguous: { label: 'Ambiguous', cls: 'bg-red-500/12 text-red-300' },
-  unused: { label: 'Tidak Digunakan', cls: 'bg-gray-600/20 text-gray-400' },
+  unused: { label: 'Tidak Digunakan', cls: 'tone-muted' },
 }

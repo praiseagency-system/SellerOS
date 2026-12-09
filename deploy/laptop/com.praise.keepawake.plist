@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.praise.keepawake</string>
+  <!-- Jaga laptop tetap terjaga 24 jam (caffeinate tanpa batas waktu; launchd
+       menyalakannya lagi bila berhenti, juga setelah login/restart). -i = cegah tidur karena diam, -s = cegah tidur sistem
+       (saat dicolok listrik), -m = cegah disk tidur. TIDAK bisa mencegah tidur saat
+       tutup laptop ditutup tanpa monitor eksternal (batasan macOS). -->
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/bin/caffeinate</string><string>-i</string><string>-s</string><string>-m</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+</dict>
+</plist>

@@ -311,7 +311,7 @@ export default function FunnelView({ products, benchmark, previousByKey, onOpenP
                   </div>
                   <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-md flex-shrink-0 ${
                     conf.level === 'high' ? 'bg-green-500/12 text-green-300'
-                      : conf.level === 'medium' ? 'bg-amber-500/12 text-amber-300' : 'bg-gray-600/20 text-gray-400'
+                      : conf.level === 'medium' ? 'bg-amber-500/12 text-amber-300' : 'tone-muted'
                   }`} title={conf.reasons.join(' · ') || 'data lengkap'}>
                     {conf.level === 'high' ? 'yakin tinggi' : conf.level === 'medium' ? 'yakin sedang' : 'yakin rendah'}
                   </span>

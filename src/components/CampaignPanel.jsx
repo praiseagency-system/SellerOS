@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react'
 import {
   Megaphone, Plus, Pencil, Trash2, X, ChevronDown, ChevronRight, Search, Package,
   CalendarRange, AlertTriangle, ArrowLeft, Save, FileText, Link2, ExternalLink, Folder, RefreshCw, Share2, Copy,
-  Users, Eye, EyeOff, Bell, Check, ClipboardCheck, ClipboardList, ClipboardX,
+  Users, Eye, EyeOff, Bell, Check, ClipboardCheck, ClipboardList,
   Clock } from 'lucide-react'
 import Modal from './Modal'
 import { listCampaigns, saveCampaign, deleteCampaign, ensureShareToken, regenerateShareToken, updateApprovalSettings, setCampaignRegistration, setCampaignApprovals } from '../data/campaigns'
@@ -15,8 +15,8 @@ import {
 } from '../utils/campaignRegistration'
 import { getPortalSettings, updatePortalSettings, ensurePortalToken, regeneratePortalToken, setCampaignPortalHidden } from '../data/campaignPortal'
 import { loadStore } from '../data/storeDataset'
-import { computeCalc } from '../utils/calc'
-import { productFees, productVariations } from '../utils/product'
+import { monitorCampaign } from '../utils/campaignMonitor'
+import { productVariations } from '../utils/product'
 import {
   fmt, marginCls, fmtPct, hrefOf, itemMargin, itemCalc, totalFee, feeBreakdown, voucherEffect, voucherList,
   worthVerdict, worstProductMargin, DEFAULT_TARGET_MARGIN,
@@ -31,7 +31,7 @@ import { getCurrentWorkspaceId } from '../utils/workspace'
 import { supabase } from '../lib/supabase'
 import {
   campaignPeriods, campaignStatus, periodsSummary, periodRange, periodRangeShort,
-  periodLabel, periodStatus, periodSpan, activeDays, inAnyPeriod, inPeriod, sortPeriods,
+  periodSpan, activeDays, sortPeriods,
 } from '../utils/campaignPeriods'
 import { decisionUrgency } from '../utils/campaignUrgency'
 import { searchTokens, matchesCampaign } from '../utils/campaignSearch'
@@ -65,69 +65,8 @@ function campaignAgg(allItems, productMap) {
   }
 }
 
-// Monitoring: cocokkan item (varian by SKU) ke pesanan Performa Toko di dalam
-// periode efektif campaign → aktual (unit, GMV, harga aktual, margin aktual).
-// Campaign bisa punya beberapa periode; hari jeda di antaranya TIDAK dihitung.
-function monitorCampaign(campaign, storeLines, productMap) {
-  const periods = campaignPeriods(campaign)
-  const hasWindow = periods.length > 0
-  const inWin = storeLines.filter(l => l.ok && inAnyPeriod(l.t, periods))
-  const overall = aggregateLines(campaign, inWin, productMap)
-  // Rincian per periode (hanya total) — total gabungan tetap yang utama.
-  const perPeriod = periods.length > 1
-    ? periods.map((p, i) => {
-      const lines = inWin.filter(l => inPeriod(l.t, p))
-      const a = aggregateLines(campaign, lines, productMap)
-      return {
-        ...p, label: periodLabel(p, i), status: periodStatus(p),
-        ordersInWindow: a.ordersInWindow, totalUnits: a.totalUnits,
-        totalGmv: a.totalGmv, totalProfit: a.totalProfit,
-      }
-    })
-    : []
-  return { hasWindow, hasStore: storeLines.length > 0, periods, perPeriod, ...overall }
-}
-
-// Agregasi satu himpunan baris pesanan → per-item + total campaign.
-function aggregateLines(campaign, inWin, productMap) {
-  const bySku = new Map()   // Seller SKU (k) → lines
-  const byKid = new Map()   // TikTok platform SKU ID (kid) → lines
-  for (const l of inWin) {
-    const k = (l.k || '').toLowerCase().trim()
-    if (k) { if (!bySku.has(k)) bySku.set(k, []); bySku.get(k).push(l) }
-    const kid = (l.kid || '').toLowerCase().trim()
-    if (kid) { if (!byKid.has(kid)) byKid.set(kid, []); byKid.get(kid).push(l) }
-  }
-  const items = activeItems(campaign.items).map(it => {
-    // Match: try platform SKU ID (variationId from catalog) first — more precise,
-    // avoids false matches when two platforms share the same Seller SKU string.
-    const p = productMap[it.productId]
-    const variation = p ? productVariations(p)[it.varIdx] : null
-    const varId = (variation?.variationId || '').toLowerCase().trim()
-    const lines = (varId && byKid.get(varId)) || bySku.get((it.sku || '').toLowerCase().trim()) || []
-    const units = lines.reduce((s, l) => s + l.q, 0)
-    const gmv = lines.reduce((s, l) => s + l.r, 0)
-    const actualPrice = units ? gmv / units : null
-    let actMargin = null, estProfit = null
-    if (p && actualPrice) {
-      const fees = productFees(p); const v = variation
-      if (v) {
-        const ac = computeCalc({ ...fees, hpp: v.hpp, jual: String(Math.round(actualPrice)) })
-        actMargin = ac?.marginNoAd ?? null
-        estProfit = ac ? ac.profitNoAd * units : null
-      }
-    }
-    return { ...it, units, gmv, actualPrice, actMargin, estProfit, sold: units > 0 }
-  })
-  return {
-    ordersInWindow: new Set(inWin.map(l => l.o)).size,
-    items,
-    totalUnits: items.reduce((s, r) => s + r.units, 0),
-    totalGmv: items.reduce((s, r) => s + r.gmv, 0),
-    totalProfit: items.reduce((s, r) => s + (r.estProfit || 0), 0),
-    soldSku: items.filter(r => r.sold).length,
-  }
-}
+// Monitoring aktual (monitorCampaign) dipindah ke utils/campaignMonitor.js —
+// dipakai juga oleh report Campaign supaya angkanya sama persis.
 
 export default function CampaignPanel({ products }) {
   const [campaigns, setCampaigns] = useState([])
@@ -140,6 +79,7 @@ export default function CampaignPanel({ products }) {
   const [platformTab, setPlatformTab] = useState(null)   // null = ikut isi data
   const [openFolders, setOpenFolders] = useState(() => new Set())
   const [closedFolders, setClosedFolders] = useState(() => new Set())
+  const [showEnded, setShowEnded] = useState(false) // daftar campaign Selesai dilipat default
   // Penanda "keputusan client baru": batas waktu terakhir dilihat (per device,
   // per workspace) + email kita sendiri supaya keputusan admin lewat /approve
   // tidak ikut terhitung sebagai kabar dari client.
@@ -227,7 +167,7 @@ export default function CampaignPanel({ products }) {
   const tab = platformTab || (platformCount.tiktok === 0 && platformCount.shopee > 0 ? 'shopee' : 'tiktok')
   // Campaign di tab platform yang aktif, dikelompokkan per judul induk.
   // Yang tanpa induk tampil langsung sebagai kartu (tanpa folder).
-  const { folders, loose } = useMemo(() => {
+  const { active, ended } = useMemo(() => {
     const inTab = found
       .filter(c => (c.platform === 'shopee' ? 'shopee' : 'tiktok') === tab)
       .filter(c => filter === 'all'
@@ -238,38 +178,55 @@ export default function CampaignPanel({ products }) {
     // tertinggal (yang mendesak lebih dulu lagi). Urutan lain tetap.
     const rank = c => (newCountOf(c) > 0 ? 4 : 0) + (registrationUrgent(c) ? 2 : needRegOf(c) ? 1 : 0)
     const sorted = [...inTab].sort((a, b) => rank(b) - rank(a))
-    const order = [], map = new Map(), loose = []
-    for (const c of sorted) {
-      const key = (c.parentCampaign || '').trim()
-      if (!key) { loose.push(c); continue }
-      if (!map.has(key)) { map.set(key, []); order.push(key) }
-      map.get(key).push(c)
+    // Campaign yang sudah selesai dipisah ke daftarnya sendiri di bawah,
+    // supaya yang berjalan / akan datang tidak tenggelam.
+    const group = list => {
+      const order = [], map = new Map(), loose = []
+      for (const c of list) {
+        const key = (c.parentCampaign || '').trim()
+        if (!key) { loose.push(c); continue }
+        if (!map.has(key)) { map.set(key, []); order.push(key) }
+        map.get(key).push(c)
+      }
+      return { folders: order.map(key => ({ key, items: map.get(key) })), loose }
     }
-    return { folders: order.map(key => ({ key, items: map.get(key) })), loose }
+    const isEnded = c => campaignStatus(c).key === 'ended'
+    return { active: group(sorted.filter(c => !isEnded(c))), ended: group(sorted.filter(isEnded)) }
   }, [found, tab, filter, newCountOf, pendingOf, needRegOf])
+  const endedCount = ended.folders.reduce((n, f) => n + f.items.length, 0) + ended.loose.length
 
   // Daftar datar: folder judul + sub-campaign yang terbuka, lalu campaign
-  // tanpa induk. Satu loop render — folder cuma baris pembuka.
+  // tanpa induk. Satu loop render — folder cuma baris pembuka. Bagian
+  // "Selesai" menyusul di bawah, dilipat default (terbuka saat mencari).
   const rows = useMemo(() => {
     const out = []
-    for (const f of folders) {
-      const fresh = f.items.reduce((n, c) => n + newCountOf(c), 0)
-      // Folder dengan kabar baru terbuka sendiri, kecuali sudah ditutup manual.
-      // Saat mencari, folder yang berisi hasil ikut terbuka.
-      const open = openFolders.has(f.key)
-        || ((searching || fresh > 0 || f.items.some(needRegOf)) && !closedFolders.has(f.key))
-      const span = periodSpan(f.items.flatMap(c => campaignPeriods(c)))
-      out.push({
-        type: 'folder', key: f.key, count: f.items.length, open, fresh,
-        needReg: f.items.filter(needRegOf).length,
-        running: f.items.filter(c => campaignStatus(c).key === 'running').length,
-        range: (span.start || span.end) ? periodRange({ start: span.start, end: span.end }) : 'tanpa tanggal',
-      })
-      if (open) for (const c of f.items) out.push({ type: 'card', c, nested: true })
+    const push = ({ folders, loose }, prefix) => {
+      for (const f of folders) {
+        const id = `${prefix}${f.key}`
+        const fresh = f.items.reduce((n, c) => n + newCountOf(c), 0)
+        // Folder dengan kabar baru terbuka sendiri, kecuali sudah ditutup manual.
+        // Saat mencari, folder yang berisi hasil ikut terbuka.
+        const open = openFolders.has(id)
+          || ((searching || fresh > 0 || f.items.some(needRegOf)) && !closedFolders.has(id))
+        const span = periodSpan(f.items.flatMap(c => campaignPeriods(c)))
+        out.push({
+          type: 'folder', key: id, label: f.key, count: f.items.length, open, fresh,
+          needReg: f.items.filter(needRegOf).length,
+          running: f.items.filter(c => campaignStatus(c).key === 'running').length,
+          range: (span.start || span.end) ? periodRange({ start: span.start, end: span.end }) : 'tanpa tanggal',
+        })
+        if (open) for (const c of f.items) out.push({ type: 'card', c, nested: true })
+      }
+      for (const c of loose) out.push({ type: 'card', c, nested: false })
     }
-    for (const c of loose) out.push({ type: 'card', c, nested: false })
+    push(active, '')
+    if (endedCount > 0) {
+      const open = searching || showEnded
+      out.push({ type: 'endedHeader', key: 'endedHeader', count: endedCount, open })
+      if (open) push(ended, 'ended:')
+    }
     return out
-  }, [folders, loose, openFolders, closedFolders, newCountOf, needRegOf, searching])
+  }, [active, ended, endedCount, showEnded, openFolders, closedFolders, newCountOf, needRegOf, searching])
 
   // Folder dibuka manual vs ditutup manual disimpan terpisah: folder yang
   // terbuka otomatis karena ada kabar baru harus tetap bisa ditutup.
@@ -335,8 +292,10 @@ export default function CampaignPanel({ products }) {
 
   return (
     <div>
-      <div className="flex items-center justify-between gap-2 mb-4">
-        <p className="text-sm text-ink-muted">
+      {/* flex-wrap (QA Tahap 5): di HP teks ringkasan dulu terjepit jadi kolom
+          sempit dan tombol "Campaign Baru" terdorong keluar layar. */}
+      <div className="flex items-center justify-between flex-wrap gap-x-2 gap-y-3 mb-4">
+        <p className="text-sm text-ink-muted min-w-[16rem] flex-1">
           {campaigns.length} campaign terdaftar
           {(() => { const r = campaigns.filter(c => campaignStatus(c).key === 'running').length
             return r > 0 ? <> · <span className="text-green-400 font-medium">{r} berjalan</span></> : null })()}
@@ -483,6 +442,22 @@ export default function CampaignPanel({ products }) {
             </p>
           )}
           {rows.map(row => {
+            // Pembatas daftar campaign yang sudah selesai — klik untuk buka/tutup.
+            if (row.type === 'endedHeader') {
+              const EChevron = row.open ? ChevronDown : ChevronRight
+              return (
+                <button key={row.key} onClick={() => setShowEnded(s => !s)} aria-expanded={row.open} disabled={searching}
+                  className="w-full mt-3 flex items-center gap-2.5 px-4 py-2.5 rounded-2xl border border-dashed border-line/15 bg-fill/5 text-left hover:border-line/25 transition-colors disabled:cursor-default">
+                  <EChevron className="w-4 h-4 text-ink-faint flex-shrink-0" />
+                  <span className="w-2 h-2 rounded-full bg-ink-faint flex-shrink-0" />
+                  <p className="text-[13px] font-semibold text-ink">Campaign selesai</p>
+                  <span className="text-[11px] text-ink-faint">· {row.count} campaign</span>
+                  <span className="ml-auto text-[11px] font-semibold text-blue-400">
+                    {searching ? 'hasil pencarian' : row.open ? 'Sembunyikan' : 'Tampilkan'}
+                  </span>
+                </button>
+              )
+            }
             // Folder judul campaign (campaign induk) — klik untuk buka sub-campaign.
             if (row.type === 'folder') {
               const FChevron = row.open ? ChevronDown : ChevronRight
@@ -491,11 +466,11 @@ export default function CampaignPanel({ products }) {
                   className={`w-full flex items-center gap-2.5 px-4 py-3 rounded-2xl bg-surface border shadow-sm text-left transition-colors ${row.open ? 'border-line/20' : 'border-line/10 hover:border-line/25'}`}>
                   <FChevron className="w-4 h-4 text-ink-faint flex-shrink-0" />
                   <Folder className="w-4 h-4 text-blue-400 flex-shrink-0" />
-                  <p className="text-[13px] font-semibold text-ink-strong truncate">{row.key}</p>
+                  <p className="text-[13px] font-semibold text-ink-strong truncate">{row.label}</p>
                   <span className="text-[11px] text-ink-faint flex-shrink-0">· {row.count} sub-campaign</span>
                   {row.needReg > 0 && (
-                    <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-300 flex-shrink-0">
-                      {row.needReg} perlu didaftarkan
+                    <span className="text-[11px] font-bold px-2 py-0.5 rounded-md border border-amber-400/55 bg-amber-500/15 text-amber-300 flex-shrink-0 inline-flex items-center gap-1">
+                      <ClipboardList className="w-3 h-3" />{row.needReg} perlu didaftarkan
                     </span>
                   )}
                   {row.fresh > 0 && (
@@ -521,8 +496,10 @@ export default function CampaignPanel({ products }) {
             const open = expanded === c.id
             const Chevron = open ? ChevronDown : ChevronRight
             return (
-              <div key={c.id} className={`bg-surface rounded-2xl border shadow-sm overflow-hidden ${
-                act.count > 0 ? 'border-blue-500/35' : needReg ? 'border-amber-500/35' : 'border-line/10'} ${row.nested ? 'ml-5' : ''}`}>
+              <div key={c.id} className={`rounded-2xl border shadow-sm overflow-hidden ${
+                needReg && registrationUrgent(c) ? 'bg-amber-500/[0.06] border-amber-400/55'
+                  : act.count > 0 ? 'bg-surface border-blue-500/35'
+                  : needReg ? 'bg-surface border-amber-500/35' : 'bg-surface border-line/10'} ${row.nested ? 'ml-5' : ''}`}>
                 <div className="flex items-center gap-3 p-4">
                   <button onClick={() => setExpanded(x => x === c.id ? null : c.id)} className="flex items-center gap-3 flex-1 min-w-0 text-left">
                     <Chevron className="w-4 h-4 text-ink-faint flex-shrink-0" />
@@ -601,18 +578,7 @@ export default function CampaignPanel({ products }) {
                       <a href={hrefOf(c.link)} target="_blank" rel="noopener noreferrer" title="Buka link campaign"
                         className="p-1.5 rounded-lg text-ink-faint hover:text-blue-400 hover:bg-fill/8 transition-colors"><ExternalLink className="w-3.5 h-3.5" /></a>
                     )}
-                    {(() => { const rs = registrationStatus(c)
-                      const Icon = rs === 'none' ? (needReg ? ClipboardX : ClipboardList) : ClipboardCheck
-                      const cls = rs === 'done' ? 'text-blue-400'
-                        : rs === 'progress' ? 'text-amber-400'
-                        : needReg ? 'text-amber-400' : 'text-ink-faint hover:text-blue-400'
-                      return (
-                        <button title={rs === 'none' ? (needReg ? registrationReason(c) : 'Belum didaftarkan ke marketplace — klik untuk ubah') : `${REGISTRATION[rs].label} · ${registrationDetail(c)}`}
-                          onClick={() => setRegFor(c)}
-                          className={`p-1.5 rounded-lg transition-colors hover:bg-fill/8 ${cls}`}>
-                          <Icon className="w-3.5 h-3.5" />
-                        </button>
-                      ) })()}
+                    <RegisterButton c={c} needReg={needReg} onClick={() => setRegFor(c)} />
                     <button title={c.portalHidden ? 'Disembunyikan dari portal client — klik untuk tampilkan' : 'Tampil di portal client — klik untuk sembunyikan'}
                       onClick={() => handleTogglePortal(c)}
                       className={`p-1.5 rounded-lg transition-colors hover:bg-fill/8 ${c.portalHidden ? 'text-amber-400' : 'text-ink-faint hover:text-blue-400'}`}>
@@ -1589,6 +1555,67 @@ function ShareApprovalModal({ campaign, onClose, onSaved }) {
 // Lembar kerja pendaftaran ke marketplace. Bukan cuma pemilih status: isinya
 // justru yang dibutuhkan saat membuka Seller Centre — SKU mana yang boleh
 // masuk (bisa disalin), mana yang jangan, dan mana yang client belum putuskan.
+// Tombol status pendaftaran di kartu campaign — menggantikan ikon clipboard
+// kecil supaya tim langsung melihat & mengklik campaign yang perlu
+// didaftarkan. Semua keadaan membuka RegistrationModal.
+//   perlu + mendesak → amber solid + glow, "Mendesak · N SKU siap"
+//   perlu            → amber garis tepi, "N SKU siap"
+//   sedang diproses  → garis putus-putus "Sedang diproses · Tandai selesai"
+//   sudah            → chip biru tenang
+//   belum bisa       → abu "Menunggu approval"; campaign selesai → ikon kecil
+function RegisterButton({ c, needReg, onClick }) {
+  const rs = registrationStatus(c)
+  const platform = PLATFORM_LABEL[c.platform] || 'marketplace'
+  const base = 'inline-flex items-center gap-1.5 rounded-xl text-[12px] whitespace-nowrap transition-colors'
+  if (rs === 'done') {
+    return (
+      <button onClick={onClick} title={`${REGISTRATION.done.label} · ${registrationDetail(c)}`}
+        className={`${base} px-2.5 py-1.5 font-semibold border border-blue-400/35 bg-blue-600/10 text-blue-300 hover:bg-blue-600/20`}>
+        <Check className="w-3.5 h-3.5" />Sudah didaftarkan
+      </button>
+    )
+  }
+  if (rs === 'progress') {
+    return (
+      <button onClick={onClick} title={`${REGISTRATION.progress.label} · ${registrationDetail(c)}`}
+        className={`${base} px-3 py-1.5 font-semibold border border-dashed border-amber-400/60 text-amber-300 hover:bg-amber-500/10`}>
+        <Clock className="w-3.5 h-3.5" />Sedang diproses · Tandai selesai
+      </button>
+    )
+  }
+  if (needReg) {
+    const urgent = registrationUrgent(c)
+    const ready = approvalSummary(c).approved
+    return (
+      <span className="flex flex-col items-end gap-0.5">
+        <button onClick={onClick} title={registrationReason(c)}
+          className={`${base} px-3.5 py-2 text-[13px] font-bold ${urgent
+            ? 'bg-amber-500 text-amber-950 hover:bg-amber-400 shadow-[0_0_0_4px_rgba(245,158,11,0.18)]'
+            : 'border border-amber-400/65 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'}`}>
+          <ClipboardCheck className="w-4 h-4" />Daftarkan ke {platform}
+        </button>
+        <span className={`text-[10px] font-semibold ${urgent ? 'text-red-300' : 'text-ink-muted'}`}>
+          {urgent ? `Mendesak · ${ready} SKU siap` : `${ready} SKU siap`}
+        </span>
+      </span>
+    )
+  }
+  if (campaignStatus(c).key === 'ended') {
+    return (
+      <button onClick={onClick} title="Belum didaftarkan ke marketplace — klik untuk ubah"
+        className="p-1.5 rounded-lg text-ink-faint hover:text-blue-400 hover:bg-fill/10 transition-colors">
+        <ClipboardList className="w-3.5 h-3.5" />
+      </button>
+    )
+  }
+  return (
+    <button onClick={onClick} title="Belum ada SKU yang disetujui client"
+      className={`${base} px-2.5 py-1.5 font-medium border border-line/10 text-ink-muted hover:text-ink hover:border-line/25`}>
+      <ClipboardList className="w-3.5 h-3.5" />Menunggu approval
+    </button>
+  )
+}
+
 function RegistrationModal({ campaign, onClose, onSave }) {
   const cur = registrationStatus(campaign)
   const [note, setNote] = useState(campaign?.registration?.note || '')

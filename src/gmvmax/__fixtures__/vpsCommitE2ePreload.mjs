@@ -23,7 +23,7 @@ const LATEST = resolveSnapshotDate('yesterday', NOW)
 const POTRET = new Set(['gmvmax_campaign_settings', 'gmvmax_boost_sessions', 'gmvmax_spark_auth'])
 const short = (ws) => ws.slice(0, 8)
 
-const record = { latest: LATEST, tokenPosts: [], patches: [], rpc: [], potret: [], syncRuns: [], mcpTools: {}, sleeps: [], unexpected: [] }
+const record = { latest: LATEST, tokenPosts: [], patches: [], rpc: [], potret: [], syncRuns: [], mcpTools: {}, sleeps: [], unexpected: [], settingsReads: [], actionLog: [] }
 
 // ── State awal ──────────────────────────────────────────────────────────────
 // Token SEMUA workspace sudah kedaluwarsa 1 jam lalu → tiap run wajib refresh
@@ -39,6 +39,13 @@ for (const ws of workspaces) {
   const holes = new Set(scenario.missing?.[ws] || [])
   for (let k = 30; k >= 1; k--) if (!holes.has(k)) imports.push({ id: `imp-${short(ws)}-${k}`, ws, date: dateMinusDays(LATEST, k), current: true })
 }
+// Potret setelan ASLI H-2 (diambil pagi H-1, budget 80rb) di tiap workspace →
+// langkah 4a (Log Optimasi) punya pembanding: hari ini TikTok menjawab 100rb.
+const settingsRows = workspaces.map(ws => ({
+  workspace_id: ws, snapshot_date: dateMinusDays(LATEST, 2), campaign_id: 'c-e2e', campaign_name: 'E2E',
+  budget: 80000, roas_bid: 6, operation_status: 'ENABLE', deep_bid_type: null, optimization_goal: null,
+  item_group_ids: null, auto_budget: null, modify_time: null, created_at: `${dateMinusDays(LATEST, 1)}T00:30:00.000Z`,
+}))
 const tokenScript = Object.fromEntries(Object.entries(scenario.tokenScript || {}).map(([ws, s]) => [ws, [...s]]))
 
 const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -118,6 +125,29 @@ function rest(u, init) {
   if (POTRET.has(table) && method === 'POST') {
     const rows = body()
     record.potret.push({ table, ws: rows[0]?.workspace_id ?? null, dates: [...new Set(rows.map(r => r.snapshot_date))] })
+    if (table === 'gmvmax_campaign_settings') for (const r of rows) { // upsert; created_at = default DB
+      const i = settingsRows.findIndex(x => x.workspace_id === r.workspace_id && x.snapshot_date === r.snapshot_date && x.campaign_id === r.campaign_id)
+      if (i >= 0) settingsRows.splice(i, 1)
+      settingsRows.push({ created_at: new Date(NOW).toISOString(), ...r })
+    }
+    return empty(201)
+  }
+  if (table === 'gmvmax_campaign_settings' && method === 'GET') {
+    let rows = settingsRows.filter(r => r.workspace_id === eq('workspace_id'))
+    for (const cond of q.getAll('snapshot_date')) {
+      const op = cond.slice(0, cond.indexOf('.')), v = cond.slice(cond.indexOf('.') + 1)
+      rows = rows.filter(r => (op === 'eq' ? r.snapshot_date === v : op === 'gte' ? r.snapshot_date >= v : op === 'lte' ? r.snapshot_date <= v : true))
+    }
+    record.settingsReads.push({ ws: eq('workspace_id'), to: q.getAll('snapshot_date').find(c => c.startsWith('lte.'))?.slice(4) ?? null })
+    return json(200, rows)
+  }
+  if (table === 'gmvmax_approvals' && method === 'GET') return json(200, [])
+  if (table === 'gmvmax_action_log' && method === 'GET') {
+    return json(200, record.actionLog.filter(e => e.workspace_id === eq('workspace_id') && e.snapshot_date === eq('snapshot_date') && e.action_tag === eq('action_tag')))
+  }
+  if (table === 'gmvmax_action_log' && method === 'POST') {
+    const b = body()
+    for (const e of Array.isArray(b) ? b : [b]) record.actionLog.push({ id: `log-${record.actionLog.length + 1}`, ...e })
     return empty(201)
   }
   if (table === 'gmvmax_sync_runs' && method === 'POST') {

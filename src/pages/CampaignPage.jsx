@@ -1,8 +1,11 @@
 import { useState, useEffect, useCallback } from 'react'
+import { Megaphone, CalendarRange } from 'lucide-react'
 import { listProducts } from '../data/calcProducts'
 import { productSummary, productVariations, productFees } from '../utils/product'
 import { computeCalc } from '../utils/calc'
 import CampaignPanel from '../components/CampaignPanel'
+import CampaignByProductPanel from '../components/CampaignByProductPanel'
+import SegmentedControl from '../components/ui/SegmentedControl'
 
 function withMetrics(p) {
   const summary = productSummary(p)
@@ -17,19 +20,30 @@ function withMetrics(p) {
   return { ...p, summary, state, calc, status: summary.status, variations: productVariations(p) }
 }
 
-export default function CampaignPage() {
+const TABS = [
+  { id: 'list', label: 'Daftar Campaign', icon: Megaphone },
+  { id: 'product', label: 'Campaign per Produk', icon: CalendarRange },
+]
+
+export default function CampaignPage({ onOpenProduct }) {
   const [products, setProducts] = useState([])
+  const [tab, setTab] = useState('list') // list | product
 
   const reload = useCallback(async () => {
     const list = await listProducts()
     setProducts(list.map(withMetrics))
   }, [])
 
+  // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { reload() }, [reload])
 
   return (
     <div className="p-6">
-      <CampaignPanel products={products} />
+      <SegmentedControl className="mb-6" ariaLabel="Bagian halaman Campaign" value={tab} onChange={setTab}
+        options={TABS.map(t => ({ value: t.id, label: t.label, icon: t.icon }))} />
+      {tab === 'list'
+        ? <CampaignPanel products={products} />
+        : <CampaignByProductPanel products={products} onOpenProduct={onOpenProduct} onOpenCampaigns={() => setTab('list')} />}
     </div>
   )
 }

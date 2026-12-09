@@ -9,7 +9,7 @@ import { STATUS, STATUS_LABEL } from '../data/quadrantPriorities'
 // Peringkat memakai potensi rupiah × keyakinan data — bukan kuadran semata,
 // dan produk bersampel kecil tak pernah diberi status "Segera".
 
-const CONF_CLS = { high: 'bg-green-500/12 text-green-300', medium: 'bg-amber-500/12 text-amber-300', low: 'bg-gray-600/20 text-gray-400' }
+const CONF_CLS = { high: 'bg-green-500/12 text-green-300', medium: 'bg-amber-500/12 text-amber-300', low: 'tone-muted' }
 const CONF_LABEL = { high: 'Tinggi', medium: 'Sedang', low: 'Rendah' }
 
 const SORTS = [

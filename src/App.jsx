@@ -1,4 +1,4 @@
-﻿import { useState, useEffect, useRef } from 'react'
+﻿import { useState, useEffect, useRef, lazy, Suspense } from 'react'
 import Layout from './components/Layout'
 import OverviewPage from './pages/OverviewPage'
 import QuadrantPage from './pages/QuadrantPage'
@@ -7,6 +7,12 @@ import ProductsPage from './pages/ProductsPage'
 import StorePerformancePage from './pages/StorePerformancePage'
 import CampaignPage from './pages/CampaignPage'
 import SettingsPage from './pages/SettingsPage'
+import ImportCenterPage from './pages/ImportCenterPage'
+import NextTodoPage from './pages/NextTodoPage'
+import ReportPage from './pages/ReportPage'
+import ReportPublicPage from './pages/ReportPublicPage'
+import DailyTaskPopup from './components/DailyTaskPopup'
+import DailyTaskBuilder from './components/DailyTaskBuilder'
 import GmvMaxModule from './pages/gmvmax/GmvMaxModule'
 import { GmvMaxProvider } from './contexts/GmvMaxContext'
 import { QuadrantProvider } from './contexts/QuadrantContext'
@@ -23,10 +29,17 @@ import Ketentuan from './pages/publik/Ketentuan'
 import { listWorkspaces, createWorkspace } from './data/workspaces'
 import { getCurrentWorkspaceId, setCurrentWorkspace, PRESET_COLORS } from './utils/workspace'
 
+// Pratinjau komponen ui/ (redesign Pikat) — hanya dev. `import.meta.env.DEV`
+// diganti konstanta saat build, jadi chunk-nya tidak ikut ke produksi.
+const UiPreviewPage = import.meta.env.DEV ? lazy(() => import('./pages/dev/UiPreviewPage')) : null
+
 const PAGE_KEYS = ['overview', 'quadrant', 'calculator', 'products', 'performance', 'campaign', 'reports', 'ai']
 // Halaman tanpa key i18n — judul ditetapkan manual.
 const PAGE_META = {
   settings: { title: 'Pengaturan', subtitle: 'Akun & privasi data' },
+  next_todo: { title: 'Next To-do', subtitle: 'Daftar kerja dari iklan, campaign & produk — tindakan paling penting di atas' },
+  import: { title: 'Import Data', subtitle: 'Satu tempat untuk semua upload — iklan GMV Max, pesanan toko, performa produk & katalog' },
+  report: { title: 'Report', subtitle: 'Dokumen A4 Bulanan Toko & Iklan GMV Max — cetak ke PDF atau bagikan link baca-saja' },
   gmv_dashboard: { title: 'GMV Max Ads', subtitle: 'Ringkasan performa GMV MAX' },
   gmv_campaign:  { title: 'Campaign Ads', subtitle: 'Budget, target ROAS & auto-budget per campaign + riwayat perubahan' },
   gmv_overview:  { title: 'Performa Video', subtitle: 'Semua video: filter status/kandidat scale + rekomendasi aksi' },
@@ -50,6 +63,8 @@ export default function App() {
   if (window.location.pathname === '/approve') return <ApprovalPage />
   // Portal client: seluruh campaign satu workspace (status jadwal + persetujuan).
   if (window.location.pathname === '/portal') return <PortalPage />
+  // Link baca-saja report untuk brand (tanpa login). Token di query `?t=`.
+  if (window.location.pathname === '/report') return <ReportPublicPage />
   // Undangan tim: butuh sesi, tapi JoinTeam yang mengurus layar masuknya sendiri
   // (token disimpan dulu agar tak hilang saat login).
   if (window.location.pathname === '/join-team') return <JoinTeam />
@@ -59,6 +74,9 @@ export default function App() {
   if (window.location.pathname === '/tentang') return <Tentang />
   if (window.location.pathname === '/privasi') return <Privasi />
   if (window.location.pathname === '/ketentuan') return <Ketentuan />
+  if (UiPreviewPage && window.location.pathname === '/ui-preview') {
+    return <Suspense fallback={null}><UiPreviewPage /></Suspense>
+  }
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-app">
@@ -87,8 +105,11 @@ function MainApp() {
     const asked = q.get('page')
     // Hanya id yang dikenal PAGE_META/PAGE_KEYS yang diterima — query sembarang
     // tidak boleh mendudukkan app di halaman yang tak ada.
-    const page = !wantsIntegrasi && asked && (PAGE_KEYS.includes(asked) || PAGE_META[asked]) ? asked : null
-    return { wantsIntegrasi, page }
+    let page = !wantsIntegrasi && asked && (PAGE_KEYS.includes(asked) || PAGE_META[asked]) ? asked : null
+    // Import GMV Max pindah ke menu Import Data terpusat — link lama tetap jalan.
+    let tipe = q.get('tipe')
+    if (page === 'gmv_input') { page = 'import'; tipe = 'gmvmax' }
+    return { wantsIntegrasi, page, tipe }
   })()
   const wantsIntegrasi = deepLink.wantsIntegrasi
   // Landing default: Overview (command center). Data periode tetap di-restore
@@ -100,6 +121,10 @@ function MainApp() {
   const [editingProduct, setEditingProduct] = useState(null)
   const [calcKey, setCalcKey] = useState(0)
   const [settingsTab, setSettingsTab] = useState(wantsIntegrasi ? 'integrasi' : 'profil')
+  // Tipe awal menu Import Data (gmvmax|toko|kuadran|katalog); importKey memasang
+  // ulang halaman itu tiap kali dibuka dari tombol "Import" halaman lain.
+  const [importType, setImportType] = useState(deepLink.tipe || null)
+  const [importKey, setImportKey] = useState(0)
 
   // Bersihkan query deep-link sekali agar refresh tak mengulang.
   useEffect(() => {
@@ -154,6 +179,8 @@ function MainApp() {
   // sehingga "Simpan" malah menimpa produk lama, bukan membuat yang baru.
   function handleNavigate(target, opts) {
     if (target === 'calculator') { newProduct(); return }
+    if (target === 'gmv_input') { target = 'import'; opts = { tipe: 'gmvmax' } }
+    if (target === 'import') { setImportType(opts?.tipe || null); setImportKey(k => k + 1) }
     if (target === 'settings' && opts?.tab) setSettingsTab(opts.tab)
     setCurrentPage(target)
   }
@@ -235,7 +262,7 @@ function MainApp() {
         onSwitchWorkspace={handleSwitchWorkspace}
         onWorkspaceChange={refreshWorkspaces}
       >
-        {currentPage === 'quadrant' && <QuadrantPage />}
+        {currentPage === 'quadrant' && <QuadrantPage onNavigate={handleNavigate} />}
         {currentPage === 'calculator' && (
           <CalculatorPage
             key={calcKey}
@@ -244,28 +271,40 @@ function MainApp() {
           />
         )}
         {currentPage === 'products' && (
-          <ProductsPage onOpenProduct={openProduct} onNewProduct={newProduct} />
+          <ProductsPage onOpenProduct={openProduct} onNewProduct={newProduct} onNavigate={handleNavigate} />
         )}
-        {currentPage === 'performance' && <StorePerformancePage />}
-        {currentPage === 'campaign' && <CampaignPage />}
+        {currentPage === 'performance' && <StorePerformancePage onNavigate={handleNavigate} />}
+        {currentPage === 'campaign' && <CampaignPage onOpenProduct={openProduct} />}
+        {currentPage === 'report' && <ReportPage key={currentWorkspace?.id ?? 'none'} currentWorkspace={currentWorkspace} />}
         {currentPage === 'settings' && (
           <SettingsPage initialTab={settingsTab} currentWorkspace={currentWorkspace} />
         )}
         {/* Overview ikut provider GMV Max (baca-saja) supaya data tidak
             dimuat ulang saat berpindah Overview ↔ halaman gmv_*. */}
-        {(currentPage === 'overview' || currentPage.startsWith('gmv_')) && (
+        {/* Next To-do ikut provider yang sama: tab Iklan memakai video & ambang GMV Max. */}
+        {/* Import Data ikut provider GMV Max: tipe "Iklan GMV Max" memakai
+            upload & riwayat snapshot dari konteks yang sama. */}
+        {(currentPage === 'overview' || currentPage === 'next_todo' || currentPage === 'import' || currentPage.startsWith('gmv_')) && (
           <GmvMaxProvider key="gmv">
+            {/* Menyusun "Tugas hari ini" di latar; Next To-do menyusunnya sendiri. */}
+            {currentPage !== 'next_todo' && <DailyTaskBuilder />}
             {currentPage === 'overview'
               ? <OverviewPage onNavigate={handleNavigate} />
-              : <GmvMaxModule page={currentPage} onNavigate={handleNavigate} />}
+              : currentPage === 'import'
+                ? <ImportCenterPage key={importKey} initialType={importType} onNavigate={handleNavigate} />
+              : currentPage === 'next_todo'
+                ? <NextTodoPage onNavigate={handleNavigate} />
+                : <GmvMaxModule page={currentPage} onNavigate={handleNavigate} />}
           </GmvMaxProvider>
         )}
         {currentPage !== 'overview' && !currentPage.startsWith('gmv_') &&
-          !['overview', 'quadrant', 'calculator', 'products', 'performance', 'campaign', 'settings'].includes(currentPage) && (
+          !['overview', 'next_todo', 'import', 'report', 'quadrant', 'calculator', 'products', 'performance', 'campaign', 'settings'].includes(currentPage) && (
           <div className="flex items-center justify-center min-h-[60vh]">
             <p className="text-ink-faint text-sm">{t('page.wip')}</p>
           </div>
         )}
+        {/* Popup "Tugas hari ini" — di halaman mana pun, 09–19 WIB. */}
+        <DailyTaskPopup onNavigate={handleNavigate} />
       </Layout>
     </QuadrantProvider>
   )

@@ -209,7 +209,7 @@ function ApprovalBody({ token, email }) {
                 <div key={i} className="flex items-center gap-2 text-[13px]">
                   <span className="text-ink truncate">{periodLabel(p, i)}</span>
                   {st === 'running' && <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-green-500/12 text-green-300 flex-shrink-0">berjalan</span>}
-                  {st === 'ended' && <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-gray-600/20 text-gray-400 flex-shrink-0">selesai</span>}
+                  {st === 'ended' && <span className="text-[10px] px-1.5 py-0.5 rounded-md tone-muted flex-shrink-0">selesai</span>}
                   <span className="ml-auto text-[12px] text-ink-muted tabular-nums flex-shrink-0">{periodRange(p)}</span>
                 </div>
               )

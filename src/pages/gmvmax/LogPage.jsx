@@ -20,11 +20,15 @@ const FILTERS = [
   { id: 'Refresh', label: 'Refresh', tone: 'blue' },
   { id: 'Watch', label: 'Watch', tone: 'amber' },
   { id: 'Kill', label: 'Kill', tone: 'red' },
+  // Ditulis worker sync harian: diff setting campaign antar-potret (termasuk
+  // perubahan langsung di Ads Manager) — lihat src/gmvmax/settingsChangeLog.mjs.
+  { id: 'Setting', label: 'Setting campaign', tone: 'blue' },
 ]
 const ACTION_TONE = {
   Scale: 'bg-emerald-500/15 text-emerald-500', Boost: 'bg-violet-500/15 text-violet-500',
   Refresh: 'bg-blue-500/15 text-blue-500', Watch: 'bg-amber-500/15 text-amber-500',
   Kill: 'bg-red-500/15 text-red-500',
+  Setting: 'bg-sky-500/15 text-sky-500',
 }
 const fmtDate = (iso) => new Date(iso).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 

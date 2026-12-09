@@ -1,10 +1,8 @@
-// Pembungkus modul GMV Max: top-strip (pilih periode + Upload) lalu render
+// Pembungkus modul GMV Max: kontrol periode (di header via HeaderSlot) lalu render
 // sub-halaman sesuai `page`. Dipakai App.jsx untuk semua route gmv_*.
-import { useState } from 'react'
 import { Loader2 } from 'lucide-react'
 import { useGmvMax } from '../../contexts/GmvMaxContext'
-import { UploadModal } from '../../components/gmvmax/modals'
-import DateRangePicker from '../../components/gmvmax/DateRangePicker'
+import GmvPeriodControl from '../../components/gmvmax/GmvPeriodControl'
 import DashboardPage from './DashboardPage'
 import OverviewPage from './OverviewPage'
 import CampaignAdsPage from './CampaignAdsPage'
@@ -30,8 +28,7 @@ const PAGES = {
 }
 
 export default function GmvMaxModule({ page, onNavigate }) {
-  const { hasData, loading, creativesLoading, freshness } = useGmvMax()
-  const [showUpload, setShowUpload] = useState(false)
+  const { hasData, loading } = useGmvMax()
   const Page = PAGES[page] || DashboardPage
 
   if (loading) {
@@ -43,32 +40,14 @@ export default function GmvMaxModule({ page, onNavigate }) {
   return (
     <div>
       {/* Tombol Upload dihapus (2026-07-12) — upload cukup lewat menu Import
-          Data. Modal upload tetap ada utk CTA empty-state halaman. */}
+          Data. Modal upload tetap ada utk CTA empty-state halaman.
+          Top-strip periode dipindah ke kanan atas judul (redesign Pikat
+          Tahap 3) lewat HeaderSlot — isi & perilakunya sama. */}
       {hasData && page !== 'gmv_input' && (
-        <div className="flex items-center gap-3 px-6 pt-4">
-          <DateRangePicker />
-          {creativesLoading && (
-            <span className="inline-flex items-center gap-1.5 text-xs text-ink-faint">
-              <Loader2 className="w-3.5 h-3.5 animate-spin" /> memuat data periode…
-            </span>
-          )}
-          {freshness && (
-            <span
-              className={freshness.stale
-                ? 'ml-auto inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-500'
-                : 'ml-auto inline-flex items-center gap-1.5 text-xs text-ink-faint'}
-              title="Snapshot harian ditulis worker ±07:30 WIB — data hari N muncul keesokan paginya. Daftar disegarkan otomatis saat tab kembali dibuka."
-            >
-              <span className={`w-1.5 h-1.5 rounded-full ${freshness.stale ? 'bg-amber-500' : 'bg-emerald-500'}`} />
-              {freshness.stale
-                ? `Data tertinggal ${freshness.behind} hari · terakhir ${freshness.label}`
-                : `Data per ${freshness.label}${freshness.writtenLabel ? ` · ditulis ${freshness.writtenLabel}` : ''}`}
-            </span>
-          )}
-        </div>
+        <GmvPeriodControl />
       )}
-      <Page onOpenUpload={() => setShowUpload(true)} onNavigate={onNavigate} />
-      {showUpload && <UploadModal onClose={() => setShowUpload(false)} />}
+      {/* Upload pindah ke menu Import Data terpusat (2026-12-03). */}
+      <Page onOpenUpload={() => onNavigate?.('import', { tipe: 'gmvmax' })} onNavigate={onNavigate} />
     </div>
   )
 }

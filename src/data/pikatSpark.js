@@ -3,6 +3,7 @@
 // (tt_video_info_get, read-only) → tim Ads mencentang → ikat lewat bindSparkNow
 // (baris approval bersumber PIKAT + read-back + Log Optimasi, kill switch berlaku).
 import { supabase } from '../lib/supabase'
+import { judgePreview } from '../utils/sparkPreview'
 import { postJson as post } from '../lib/apiClient'
 import { getCurrentWorkspaceId } from '../utils/workspace'
 import { fetchSparkInfo, proposeSparkBind } from './gmvmaxSpark'
@@ -76,13 +77,22 @@ export async function loadAdsStats(videoIds) {
   return out
 }
 
+// Seluruh kotak masuk, per 1.000 baris (batas PostgREST). Dulu hanya 1.000
+// baris pertama — kode di luar itu tak pernah terlihat. Batas aman 5.000.
 export async function listInbox() {
-  const { data, error } = await supabase.from('pikat_spark_inbox')
-    .select('*').eq('workspace_id', wsOrThrow())
-    .order('recorded_at', { ascending: false, nullsFirst: false })
-    .limit(1000)                                   // = batas tarikan & batas PostgREST
-  if (error) throw error
-  return syncWithApprovals(data || [])
+  const ws = wsOrThrow()
+  const all = []
+  for (let from = 0; from < 5000; from += 1000) {
+    const { data, error } = await supabase.from('pikat_spark_inbox')
+      .select('*').eq('workspace_id', ws)
+      .order('recorded_at', { ascending: false, nullsFirst: false })
+      .order('id', { ascending: true })
+      .range(from, from + 999)
+    if (error) throw error
+    all.push(...(data || []))
+    if (!data || data.length < 1000) break
+  }
+  return syncWithApprovals(all)
 }
 
 // Video yang sudah terikat menurut potret spark_auth terbaru dari worker —
@@ -106,27 +116,22 @@ async function patchRow(id, patch) {
   if (error) throw error
 }
 
-const pickItemId = (info) => info?.item_id || info?.item_info?.item_id || info?.video_info?.item_id || null
-const pickTitle = (info) => info?.text || info?.item_info?.text || info?.video_info?.title || info?.title || ''
-const pickAuthor = (info) => info?.user_name || info?.item_info?.user_name || info?.author_name || ''
-
-// Keputusan pratinjau — murni, supaya aturannya teruji tanpa TikTok.
-export function judgePreview(row, info, error, boundIds) {
-  if (boundIds?.has(String(row.video_id))) return { status: 'ALREADY', preview: { note: 'sudah terikat ke ad account' } }
-  if (error) return { status: 'INVALID', preview: { error: String(error).slice(0, 200) } }
-  const itemId = pickItemId(info)
-  const preview = { item_id: itemId, title: pickTitle(info).slice(0, 200), author: pickAuthor(info) }
-  // TikTok tak selalu mengembalikan item_id pada info — tanpa itu tak bisa
-  // dibuktikan beda, jadi dianggap cocok (sama dengan jalur tempel manual).
-  if (itemId && String(itemId) !== String(row.video_id)) return { status: 'MISMATCH', preview }
-  return { status: 'READY', preview }
-}
+// Aturan pratinjau dipindah ke utils/sparkPreview.js (dipakai juga pemeriksa harian server).
+export { judgePreview } from '../utils/sparkPreview'
 
 // Pratinjau satu baris NEW lalu simpan hasilnya. Read-only terhadap TikTok.
+// Galat yang BUKAN penolakan TikTok (jaringan, endpoint tak ada di dev lokal,
+// batas laju, MCP) tak boleh mencap kode "tidak valid" — baris dibiarkan NEW dan
+// dicoba lagi (aturan sama dengan pemeriksa server scripts/pikat-spark-check.mjs).
+export const isCodeRejection = (e) => e?.payload?.error === 'tiktok_error'
+
 export async function previewRow(row, boundIds) {
   let info = null, err = null
   if (!boundIds?.has(String(row.video_id))) {
-    try { info = await fetchSparkInfo(row.spark_code) } catch (e) { err = e.message || String(e) }
+    try { info = await fetchSparkInfo(row.spark_code) } catch (e) {
+      if (!isCodeRejection(e)) return row          // sementara: jangan simpan apa pun
+      err = e.message || String(e)
+    }
   }
   const verdict = judgePreview(row, info, err, boundIds)
   await patchRow(row.id, verdict)

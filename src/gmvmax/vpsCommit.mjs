@@ -39,6 +39,7 @@ import { findAdvertiser, eligibleAdvertisers, groupByWorkspace } from './adverti
 import { advertiserTargetsForDate } from './sourceModel.mjs'
 import { loadEligibleConnections } from './connections.mjs'
 import { captureCurrentState, isLatestBusinessDate } from './currentStateCapture.mjs'
+import { logSettingChanges } from './settingsChangeLog.mjs'
 import { runGapFill, gapFillDaysFromEnv } from './gapFill.mjs'
 import { openExperimentsFromApprovals, openExperimentsFromSessions, markContamination } from './experimentOpener.mjs'
 import { fetchRegistryInputs, fetchAuthorizedAdvertiserIds } from './featureRegistryFetch.mjs'
@@ -152,6 +153,18 @@ async function processWorkspace({ sb, workspaceId, entries, date, dryRun, now, m
       stateCaptured = cap.captured === true
     }
 
+    // 4a) Perubahan setting campaign → Log Optimasi (NON-FATAL, default ON;
+    //     GMVMAX_LOG_SETTING_CHANGES=0 mematikan). Sekali per workspace SETELAH
+    //     semua advertiser terpotret. Idempoten (run ulang tak menggandakan).
+    //     Hanya bila potret tanggal ini BARU ditulis: tanggal lampau (penambal /
+    //     `--date`) tak punya potret baru untuk di-diff.
+    if (!dryRun && stateCaptured && process.env.GMVMAX_LOG_SETTING_CHANGES !== '0') {
+      try {
+        const lg = await logSettingChanges(sb, { workspaceId, date, now: new Date(now) })
+        safeLog({ event: 'SETTING_CHANGES_LOGGED', workspace_id: workspaceId, snapshot_date: date, skipped: lg.skipped ?? null, changes: lg.changes, inserted: lg.inserted, updated: lg.updated, unchanged: lg.unchanged })
+      } catch (e) { safeLog({ event: 'SETTING_CHANGES_LOG_FAILED', level: 'warn', workspace_id: workspaceId, snapshot_date: date, message: e.message }, console.error) }
+    }
+
     // 5) Decision Intelligence (NON-FATAL, di balik flag). Generate + persist
     //    output Skills 1/2/3/4/9 utk snapshot yang BARU ditulis. Gagal generate
     //    TIDAK menjatuhkan commit (kanonik sudah aman). Default OFF sampai
@@ -185,17 +198,20 @@ async function processWorkspace({ sb, workspaceId, entries, date, dryRun, now, m
       } catch (e) { safeLog({ event: 'EXP_OPEN_SESSIONS_FAILED', level: 'warn', workspace_id: workspaceId, snapshot_date: date, message: e.message }, console.error) }
       try {
         const m = await markContamination({ sb, workspaceId, now })
-        safeLog({ event: 'EXP_CONTAMINATION_MARKED', workspace_id: workspaceId, snapshot_date: date, marked: m.marked, absent: m.absent === true })
+        safeLog({ event: 'EXP_CONTAMINATION_MARKED', workspace_id: workspaceId, snapshot_date: date, marked: m.marked, cleared: m.cleared ?? 0, absent: m.absent === true })
       } catch (e) { safeLog({ event: 'EXP_CONTAMINATION_FAILED', level: 'warn', workspace_id: workspaceId, snapshot_date: date, message: e.message }, console.error) }
     }
 
-    // 6) Evaluasi eksperimen (#3b-server, NON-FATAL, flag). Hitung checkpoint
-    //    H+1/H+3/H+7 eksperimen RUNNING dari time-series kanonik. Default OFF
+    // 6) Evaluasi eksperimen (#3b-server, NON-FATAL, flag). Hitung jendela
+    //    hari ke-1–3 / ke-1–7 eksperimen dari time-series kanonik. Default OFF
     //    sampai GMVMAX_EVAL_EXPERIMENTS=1. Tak menyentuh kanonik.
     if (!dryRun && process.env.GMVMAX_EVAL_EXPERIMENTS === '1') {
       try {
         const r = await evaluateExperiments({ sb, workspaceId })
-        safeLog({ event: 'EXP_EVAL_OK', workspace_id: workspaceId, snapshot_date: date, updated: r.updated, absent: r.absent === true })
+        const nFail = r.failed?.length || 0
+        // Gagal sebagian/seluruhnya tidak boleh tercatat "OK" tanpa jejak sebabnya.
+        if (nFail) safeLog({ event: r.updated || r.unchanged ? 'EXP_EVAL_PARTIAL' : 'EXP_EVAL_FAILED', level: 'warn', workspace_id: workspaceId, snapshot_date: date, updated: r.updated, failed: nFail, ids: r.failed.slice(0, 5).map(f => f.id), message: r.failed[0].message }, console.error)
+        else safeLog({ event: 'EXP_EVAL_OK', workspace_id: workspaceId, snapshot_date: date, updated: r.updated, unchanged: r.unchanged ?? 0, failed: 0, rule_version: r.rule_version, absent: r.absent === true })
       } catch (e) {
         safeLog({ event: 'EXP_EVAL_FAILED', level: 'warn', workspace_id: workspaceId, snapshot_date: date, message: e.message }, console.error)
       }

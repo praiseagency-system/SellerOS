@@ -1,27 +1,30 @@
 import { TableScroll, usePaged, Pager } from '../components/ui/DataTable'
-import { useState, useMemo, useRef, useEffect } from 'react'
+import { useState, useMemo, useEffect } from 'react'
 import {
-  Upload, FileSpreadsheet, X, TrendingUp, Store, CalendarRange, Sparkles, AlertTriangle,
-  Package, Tags, Clock, MapPin, CreditCard, Truck, BookOpen, ChevronDown, Check,
+  Upload, TrendingUp, Store, CalendarRange, Sparkles, AlertTriangle,
+  Package, Tags, Clock, MapPin, CreditCard, Truck,
+  ShoppingCart, Users, Receipt, XCircle, Trophy, Award,
 } from 'lucide-react'
+import UiKpiCard from '../components/ui/KpiCard'
+import { CHART_TOOLTIP, CHART_GRID } from '../utils/chartTheme'
+import HeaderSlot from '../components/ui/HeaderSlot'
+import Button from '../components/ui/Button'
+import { SkeletonKpi } from '../components/ui/Skeleton'
 import {
   ResponsiveContainer, PieChart, Pie, Cell, BarChart, Bar, LineChart, Line,
   ComposedChart, XAxis, YAxis, Tooltip, Legend, CartesianGrid,
 } from 'recharts'
-import { ingestFile } from '../utils/storeIngest'
 import { blendedLogistics } from '../utils/storeData'
-import { loadStore, saveFileBlob, deleteFileBlob, clearStore } from '../data/storeDataset'
+import { loadStore } from '../data/storeDataset'
 import { computeStore, quickInsights, marketplaceOf } from '../utils/storeAnalytics'
 import { listVouchers } from '../data/vouchers'
 import { matchVouchersToAmount } from '../utils/voucher'
-import Modal from '../components/Modal'
 import MonthPicker from '../components/MonthPicker'
-import { PlatformIcon } from '../components/PlatformIcon'
+import SegmentedControl from '../components/ui/SegmentedControl'
 
 const MONTHS_ID = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des']
 const monthKey = (t) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` }
 const monthLabel = (ym) => { const [y, m] = ym.split('-'); return `${MONTHS_ID[+m - 1]} ${y}` }
-const PLATFORM_LABEL = { shopee: 'Shopee', tiktok: 'TikTok/Tokopedia' }
 // Rangkum error Supabase jadi teks yang bisa dibaca (message + code + hint).
 const supaErr = (e) => [e?.message, e?.code && `(${e.code})`, e?.hint].filter(Boolean).join(' ') || 'error tak dikenal'
 
@@ -35,30 +38,23 @@ const fmtRpShort = n => {
   return 'Rp' + Math.round(n || 0)
 }
 const fmtNum = n => (n || 0).toLocaleString('id-ID')
-// Ringkas daftar bulan agar chip file tak kepanjangan: >2 bulan → "awal … akhir (N bln)".
-const monthsSummary = (months) => {
-  if (!months || !months.length) return '—'
-  const s = [...months].sort()
-  return s.length <= 2 ? s.join(', ') : `${s[0]} … ${s[s.length - 1]} (${s.length} bln)`
-}
 const pct = n => (n == null ? '—' : `${n >= 0 ? '+' : ''}${n.toFixed(1)}%`)
 const growthCls = n => (n == null ? 'text-ink-faint' : n >= 0 ? 'text-green-400' : 'text-red-400')
 
-export default function StorePerformancePage() {
+// Import data toko pindah ke menu Import Data terpusat (2026-12-03): tombol
+// Import di sini membuka menu itu dengan tipe "Pesanan Toko" terpilih.
+export default function StorePerformancePage({ onNavigate }) {
   const [store, setStore] = useState({ files: [], lines: [] })
   const [loading, setLoading] = useState(true)
   const [tab, setTab] = useState('ringkasan')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState(null)
-  const [warning, setWarning] = useState(null)
+  // Gagal MEMUAT (mis. timeout 57014) ≠ belum ada data: tanpa pembeda ini layar
+  // kosong "Upload sekali…" muncul padahal datanya utuh di server.
+  const [loadError, setLoadError] = useState(null)
+  const [reloadTick, setReloadTick] = useState(0)
   const [mpFilter, setMpFilter] = useState('all')
   const [period, setPeriod] = useState({ mode: 'lifetime', month: null })  // { mode:'lifetime'|'month', month:'YYYY-MM' }
   const [vouchers, setVouchers] = useState([])
-  const [showImport, setShowImport] = useState(false)
-  const [showFiles, setShowFiles] = useState(false)   // toggle daftar file terimport
-  const [importMonth, setImportMonth] = useState(null) // bulan wajib saat impor
-  const [importPlatform, setImportPlatform] = useState(null) // platform wajib: 'shopee' | 'tiktok'
-  const fileRef = useRef(null)
+  const goImport = () => onNavigate?.('import', { tipe: 'toko' })
 
   // Muat voucher (untuk cocokkan nominal voucher pesanan → nama voucher).
   useEffect(() => {
@@ -70,12 +66,13 @@ export default function StorePerformancePage() {
   // Muat dataset toko dari Supabase (di-scope ke workspace aktif).
   useEffect(() => {
     let active = true
-    loadStore()
-      .then(s => { if (active) setStore(s) })
-      .catch(e => { console.error(e); if (active) setError('Gagal memuat data toko.') })
+    loadStore({ force: reloadTick > 0 })
+      .then(s => { if (active) { setStore(s); setLoadError(null) } })
+      .catch(e => { console.error(e); if (active) setLoadError(supaErr(e)) })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [])
+  }, [reloadTick])
+  const retryLoad = () => { setLoading(true); setLoadError(null); setReloadTick(t => t + 1) }
 
   // Bulan yang ADA datanya (YYYY-MM), untuk pemilih periode Per Bulan/Lifetime.
   const monthOptions = useMemo(
@@ -100,49 +97,6 @@ export default function StorePerformancePage() {
   // Estimasi biaya logistik (LSF) dari order TikTok pada periode terpilih.
   const tiktokLSF = useMemo(() => blendedLogistics({ ...store, lines: periodLines }), [store, periodLines])
 
-  async function handleFiles(fileList) {
-    const files = Array.from(fileList || [])
-    if (!files.length) return
-    // Platform & bulan WAJIB dipilih dulu.
-    if (!importPlatform) { setError('Pilih platform dulu.'); return }
-    if (!importMonth) { setError('Pilih bulan dulu sebelum upload file.'); return }
-    setBusy(true); setError(null); setWarning(null)
-    try {
-      const wrongPlatform = []   // file tak cocok platform terpilih
-      const noMonth = []         // file tanpa data bulan terpilih
-      for (const f of files) {
-        const res = await ingestFile(f)
-        // Validasi platform: file harus sesuai marketplace yang dipilih.
-        if (res.source !== importPlatform) { wrongPlatform.push(f.name); continue }
-        // Hanya baris pesanan di bulan terpilih yang diimpor.
-        const lines = res.lines.filter(l => monthKey(l.t) === importMonth)
-        if (!lines.length) { noMonth.push(f.name); continue }
-        const months = [...new Set(lines.map(l => monthKey(l.t)))]
-        // Simpan per file (upsert 1 baris) — nama file jadi kunci.
-        await saveFileBlob({ name: f.name, source: res.source, months, lines })
-      }
-      setStore(await loadStore())
-      const warns = []
-      if (wrongPlatform.length) warns.push(`Bukan file ${PLATFORM_LABEL[importPlatform]}: ${wrongPlatform.join(', ')} — dilewati.`)
-      if (noMonth.length) warns.push(`Tanpa data ${monthLabel(importMonth)}: ${noMonth.join(', ')} — dilewati.`)
-      if (warns.length) setWarning(warns.join(' '))
-    } catch (e) {
-      setError(e.message || 'Gagal memproses file.')
-    } finally {
-      setBusy(false)
-      if (fileRef.current) fileRef.current.value = ''
-    }
-  }
-
-  async function handleRemove(name) {
-    try { await deleteFileBlob(name); setStore(await loadStore()); setError(null) }
-    catch (e) { console.error(e); setError(`Gagal menghapus file: ${supaErr(e)}`) }
-  }
-  async function handleClear() {
-    try { await clearStore(); setStore({ files: [], lines: [] }); setError(null) }
-    catch (e) { console.error(e); setError(`Gagal menghapus data: ${supaErr(e)}`) }
-  }
-
   const TABS = [
     { id: 'ringkasan', label: 'Ringkasan', icon: Sparkles },
     { id: 'marketplace', label: 'Marketplace', icon: Store },
@@ -155,36 +109,44 @@ export default function StorePerformancePage() {
   ]
 
   return (
-    <div className="p-5">
-      {/* Header: status data + tombol Import (ringkas, modal saat dipencet) */}
-      <div className="flex items-center justify-between gap-3 mb-3">
-        <div className="min-w-0">
-          {store.files.length > 0 ? (
-            <p className="text-xs text-ink-muted">
-              <span className="font-semibold text-ink">{store.files.length} file</span>
-              {' · '}{fmtNum(store.lines.length)} baris
-              {monthOptions.length > 1 && <span> · data {monthLabel(monthOptions[0])}–{monthLabel(monthOptions.at(-1))}</span>}
-              {store.dupRemoved > 0 && <span className="text-amber-400"> · {fmtNum(store.dupRemoved)} duplikat digabung</span>}
-            </p>
-          ) : (
-            <p className="text-xs text-ink-faint">{loading ? 'Memuat data toko…' : 'Belum ada data terimport'}</p>
-          )}
-        </div>
-        <div className="flex items-center gap-2 flex-shrink-0">
-          {monthOptions.length > 0 && (
-            <MonthPicker enabledMonths={monthOptions} allowLifetime value={period} onChange={setPeriod} align="right" />
-          )}
-          <button onClick={() => setShowImport(true)} disabled={busy}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-semibold bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-40 transition-colors">
-            <Upload className="w-4 h-4" />{busy ? 'Memproses…' : 'Import Data'}
-          </button>
-        </div>
-      </div>
+    <div className="px-4 sm:px-6 py-5 sm:py-6">
+      {/* Header (redesign Pikat Tahap 4): pemilih periode + Import pindah ke
+          kanan atas judul; status data jadi baris meta di bawahnya. Dulu satu
+          baris di dalam konten yang terjepit di layar HP. */}
+      <HeaderSlot meta={store.files.length > 0 ? (
+        <span>
+          <span className="font-semibold text-ink-muted">{store.files.length} file</span>
+          {' · '}{fmtNum(store.lines.length)} baris
+          {monthOptions.length > 1 && <span> · data {monthLabel(monthOptions[0])}–{monthLabel(monthOptions.at(-1))}</span>}
+          {store.dupRemoved > 0 && <span className="text-amber-400"> · {fmtNum(store.dupRemoved)} duplikat digabung</span>}
+        </span>
+      ) : (
+        <span>{loading ? 'Memuat data toko…' : 'Belum ada data terimport'}</span>
+      )}>
+        {monthOptions.length > 0 && (
+          <MonthPicker enabledMonths={monthOptions} allowLifetime value={period} onChange={setPeriod} align="right" />
+        )}
+        <Button variant="primary" icon={Upload} onClick={goImport} className="!h-[50px] rounded-xl">
+          Import Data
+        </Button>
+      </HeaderSlot>
 
       {loading ? (
-        <div className="mt-6 bg-surface rounded-2xl border border-line/10 shadow-sm flex flex-col items-center justify-center text-center p-12 min-h-[260px]">
-          <div className="w-8 h-8 rounded-full border-2 border-blue-500/30 border-t-blue-500 animate-spin mb-3" />
-          <p className="text-sm text-ink-muted">Memuat data toko…</p>
+        // Skeleton bentuk tab Ringkasan (8 kartu KPI) — pemuatan bisa ±20 dtk.
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3" role="status" aria-label="Memuat data toko">
+          {Array.from({ length: 8 }).map((_, i) => <SkeletonKpi key={i} />)}
+        </div>
+      ) : loadError && !store.lines.length ? (
+        <div className="mt-6 bg-surface rounded-2xl border border-red-500/25 shadow-sm flex flex-col items-center justify-center text-center p-12 min-h-[260px]" role="alert">
+          <div className="w-12 h-12 rounded-2xl bg-red-500/10 flex items-center justify-center mb-3">
+            <AlertTriangle className="w-6 h-6 text-red-500" />
+          </div>
+          <p className="text-sm font-medium text-ink">Data toko gagal dimuat</p>
+          <p className="text-xs text-ink-faint mt-1 max-w-[340px]">
+            Datanya tidak hilang — server sedang lambat atau memutus permintaan. Coba lagi sebentar lagi.
+          </p>
+          <p className="text-[11px] text-ink-faint mt-2 max-w-[340px] [overflow-wrap:anywhere]">{loadError}</p>
+          <Button variant="primary" onClick={retryLoad} className="mt-4">Coba lagi</Button>
         </div>
       ) : !stats ? (
         <div className="mt-6 bg-surface rounded-2xl border border-line/10 shadow-sm flex flex-col items-center justify-center text-center p-12 min-h-[260px]">
@@ -193,39 +155,24 @@ export default function StorePerformancePage() {
           </div>
           <p className="text-sm font-medium text-ink">Upload sekali, dashboard langsung jadi</p>
           <p className="text-xs text-ink-faint mt-1 max-w-[280px]">Deteksi marketplace, normalisasi, pembagian mingguan, dan analitik — semua otomatis tanpa setup.</p>
-          <button onClick={() => setShowImport(true)}
-            className="mt-4 flex items-center gap-2 px-4 py-2 text-sm font-semibold bg-blue-600 text-white rounded-xl hover:bg-blue-700 transition-colors">
-            <Upload className="w-4 h-4" /> Import Data
-          </button>
+          <Button variant="primary" icon={Upload} onClick={goImport} className="mt-4">Import Data</Button>
         </div>
       ) : (
         <>
           {/* Filter marketplace — hanya muncul bila ada >1 sumber */}
           {mpOptions.length > 1 && (
-            <div className="mt-6 flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs font-semibold text-ink-muted">Marketplace:</span>
-              {['all', ...mpOptions].map(opt => (
-                <button key={opt} onClick={() => setMpFilter(opt)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
-                    mp === opt ? 'bg-blue-600 text-white border-transparent' : 'border-line/15 text-ink-muted hover:text-ink hover:border-line/30'
-                  }`}>
-                  {opt === 'all' ? 'Semua' : opt}
-                </button>
-              ))}
+              <SegmentedControl size="sm" ariaLabel="Filter marketplace" value={mp} onChange={setMpFilter}
+                options={['all', ...mpOptions].map(opt => ({ value: opt, label: opt === 'all' ? 'Semua' : opt }))} />
             </div>
           )}
 
           {/* Tabs */}
-          <div className={`${mpOptions.length > 1 ? 'mt-4' : 'mt-6'} mb-4 flex gap-1.5 border-b border-line/8`}>
-            {TABS.map(t => (
-              <button key={t.id} onClick={() => setTab(t.id)}
-                className={`flex items-center gap-1.5 px-3 py-2 text-sm font-medium border-b-2 -mb-px transition-colors ${
-                  tab === t.id ? 'border-blue-500 text-blue-400' : 'border-transparent text-ink-muted hover:text-ink'
-                }`}>
-                <t.icon className="w-4 h-4" />{t.label}
-              </button>
-            ))}
-            <span className="ml-auto self-center text-xs text-ink-faint">{stats.months.join(', ')}</span>
+          <div className={`${mpOptions.length > 1 ? 'mt-4' : ''} mb-4 flex items-center gap-3 flex-wrap`}>
+            <SegmentedControl ariaLabel="Analisis Performa Toko" value={tab} onChange={setTab}
+              options={TABS.map(t => ({ value: t.id, label: t.label, icon: t.icon }))} />
+            <span className="ml-auto text-xs text-ink-faint">{stats.months.join(', ')}</span>
           </div>
 
           {tab === 'ringkasan' && <Ringkasan stats={stats} insights={insights} />}
@@ -239,197 +186,14 @@ export default function StorePerformancePage() {
         </>
       )}
 
-      {showImport && (
-        <Modal title="Import Data Performa Toko"
-          subtitle="Shopee / TikTok / Tokopedia · XLSX atau CSV · deteksi & analitik otomatis"
-          onClose={() => setShowImport(false)} maxWidth="max-w-xl">
-          <div className="p-5">
-            {/* Import 3 langkah: (1) platform → (2) bulan → (3) upload. WAJIB
-                pilih platform & bulan; data yang masuk hanya baris pesanan di
-                bulan terpilih & sesuai platform. */}
-            {/* Langkah 1 — Pilih platform */}
-            <div className="flex items-center gap-2.5 mb-2.5">
-              <span className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-semibold flex-shrink-0 ${
-                importPlatform ? 'bg-green-600 text-white' : 'bg-blue-600 text-white'}`}>
-                {importPlatform ? <Check className="w-3.5 h-3.5" /> : '1'}
-              </span>
-              <p className="text-sm font-semibold text-ink">Pilih platform <span className="text-red-400">*</span></p>
-            </div>
-            <div className="flex gap-2 mb-4 ml-[34px]">
-              {[{ id: 'shopee', label: 'Shopee', cls: 'bg-blue-600' }, { id: 'tiktok', label: 'TikTok / Tokopedia', cls: 'bg-gray-600' }].map(p => (
-                <button key={p.id} onClick={() => setImportPlatform(p.id)}
-                  className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold border transition-all ${
-                    importPlatform === p.id ? `${p.cls} text-white border-transparent` : 'border-line/10 text-ink-muted hover:border-line/20'
-                  }`}>
-                  <PlatformIcon id={p.id} />{p.label}
-                </button>
-              ))}
-            </div>
-
-            {/* Langkah 2 — Pilih bulan (aktif setelah platform dipilih) */}
-            <div className={`flex items-center justify-between gap-3 mb-4 ${importPlatform ? '' : 'opacity-50 pointer-events-none'}`}>
-              <div className="flex items-center gap-2.5">
-                <span className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-semibold flex-shrink-0 ${
-                  importMonth ? 'bg-green-600 text-white' : importPlatform ? 'bg-blue-600 text-white' : 'bg-fill/10 text-ink-faint'}`}>
-                  {importMonth ? <Check className="w-3.5 h-3.5" /> : '2'}
-                </span>
-                <div>
-                  <p className={`text-sm font-semibold ${importPlatform ? 'text-ink' : 'text-ink-faint'}`}>Pilih bulan periode <span className="text-red-400">*</span></p>
-                  <p className="text-[11px] text-ink-faint mt-0.5">Hanya baris pesanan di bulan ini yang diimpor.</p>
-                </div>
-              </div>
-              <div className="w-44 flex-shrink-0">
-                <MonthPicker
-                  value={{ mode: importMonth ? 'month' : null, month: importMonth }}
-                  onChange={v => setImportMonth(v.month)}
-                  placeholder="Pilih bulan"
-                  align="right" />
-              </div>
-            </div>
-
-            {/* Langkah 3 — Upload file (aktif setelah platform & bulan dipilih) */}
-            <div className="flex items-center gap-2.5 mb-2.5">
-              <span className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-semibold flex-shrink-0 ${
-                importPlatform && importMonth ? 'bg-blue-600 text-white' : 'bg-fill/10 text-ink-faint'}`}>3</span>
-              <p className={`text-sm font-semibold ${importPlatform && importMonth ? 'text-ink' : 'text-ink-faint'}`}>Upload file</p>
-            </div>
-            <div
-              onDragOver={e => { if (importPlatform && importMonth) e.preventDefault() }}
-              onDrop={e => { e.preventDefault(); if (importPlatform && importMonth) handleFiles(e.dataTransfer.files) }}
-              className={`border-2 border-dashed rounded-2xl p-6 text-center transition-colors ${
-                importPlatform && importMonth ? 'border-line/15 hover:border-blue-600/40' : 'border-line/10 opacity-50 pointer-events-none'}`}
-            >
-              <input ref={fileRef} type="file" accept=".xlsx,.csv" multiple className="hidden"
-                onChange={e => handleFiles(e.target.files)} />
-              <div className="w-11 h-11 rounded-2xl bg-blue-600/10 flex items-center justify-center mx-auto mb-2">
-                <Upload className="w-5 h-5 text-blue-500" />
-              </div>
-              <p className="text-sm font-medium text-ink-strong">{busy ? 'Memproses...' : 'Upload Laporan Pesanan Bulanan'}</p>
-              <p className="text-xs text-ink-faint mt-1">
-                {importPlatform && importMonth
-                  ? `${PLATFORM_LABEL[importPlatform]} · ${monthLabel(importMonth)} · tarik & lepas atau pilih manual`
-                  : 'Selesaikan langkah 1 & 2 dulu'}
-              </p>
-              <button onClick={() => fileRef.current?.click()} disabled={busy || !importPlatform || !importMonth}
-                className="mt-3 px-4 py-2 text-sm font-semibold bg-blue-600 text-white rounded-xl hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors">
-                Pilih File
-              </button>
-            </div>
-
-            {error && (
-              <div className="mt-3 flex items-center gap-2 px-4 py-2.5 rounded-xl bg-red-500/10 border border-red-500/25 text-sm text-red-300">
-                <AlertTriangle className="w-4 h-4 flex-shrink-0" />{error}
-              </div>
-            )}
-            {warning && (
-              <div className="mt-3 flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-sm text-amber-300">
-                <AlertTriangle className="w-4 h-4 flex-shrink-0" />{warning}
-              </div>
-            )}
-
-            {/* Riwayat file terimport — toggle (default tertutup agar modal ringkas) */}
-            {store.files.length > 0 && (
-              <div className="mt-4 rounded-xl border border-line/10 bg-fill/5 overflow-hidden">
-                <button onClick={() => setShowFiles(s => !s)}
-                  className="w-full flex items-center justify-between gap-2 px-4 py-2.5 text-left hover:bg-fill/8 transition-colors">
-                  <span className="flex items-center gap-2 text-xs">
-                    <FileSpreadsheet className="w-4 h-4 text-blue-400" />
-                    <span className="font-semibold text-ink">{store.files.length} file terimport</span>
-                    <span className="text-ink-faint">· {fmtNum(store.lines.length)} baris</span>
-                  </span>
-                  <ChevronDown className={`w-4 h-4 text-ink-muted transition-transform ${showFiles ? 'rotate-180' : ''}`} />
-                </button>
-                {showFiles && (
-                  <div className="px-3 pb-3 pt-2 border-t border-line/8 flex flex-wrap items-center gap-2">
-                    {store.files.map(f => (
-                      <span key={f.name} className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-fill/5 border border-line/10 text-xs text-ink-muted">
-                        <FileSpreadsheet className="w-3.5 h-3.5 text-blue-400" />
-                        <span className="font-medium text-ink">{f.source === 'shopee' ? 'Shopee' : 'TikTok/Tokopedia'}</span>
-                        · {monthsSummary(f.months)} · {fmtNum(f.count)} baris
-                        <button onClick={() => handleRemove(f.name)} className="text-ink-faint hover:text-red-400"><X className="w-3.5 h-3.5" /></button>
-                      </span>
-                    ))}
-                    <button onClick={handleClear} className="text-xs text-ink-faint hover:text-red-400 ml-1">Hapus semua</button>
-                  </div>
-                )}
-              </div>
-            )}
-
-            <ExportGuide />
-          </div>
-        </Modal>
-      )}
     </div>
   )
 }
 
-// Panduan "Cara Export Data" di modal import (collapsible, tab Shopee/TikTok).
-// Menerima file EKSPOR PESANAN mentah; sumber dideteksi dari kolom, bukan nama file.
-const GUIDE = {
-  shopee: {
-    label: 'Shopee',
-    steps: [
-      'Buka Shopee Seller Center → menu Pesanan → Semua Pesanan.',
-      '(Opsional) atur rentang tanggal / status pesanan.',
-      'Klik Ekspor → Ekspor Data Pesanan, tunggu siap, lalu Download (.xlsx).',
-      'Upload file itu di form di atas.',
-    ],
-    cols: 'No. Pesanan · Waktu Pesanan Dibuat · Nama Produk · Nomor Referensi SKU · Jumlah · Harga Setelah Diskon · Provinsi · Kota/Kabupaten',
-  },
-  tiktok: {
-    label: 'TikTok / Tokopedia',
-    steps: [
-      'Buka TikTok Shop Seller Center → Pesanan → Kelola Pesanan (Manage Orders).',
-      '(Opsional) atur filter tanggal / status.',
-      'Klik Ekspor (Export), download file .xlsx / .csv.',
-      'Upload di form di atas — order Tokopedia ikut terpisah otomatis.',
-    ],
-    cols: 'Order ID · Created Time · Product Name · Seller SKU · SKU ID · Quantity · SKU Subtotal After Discount · Province · Product Category · Purchase Channel',
-  },
-}
-function ExportGuide() {
-  const [open, setOpen] = useState(false)
-  const [tab, setTab] = useState('shopee')
-  const g = GUIDE[tab]
-  return (
-    <div className="mt-4 rounded-2xl border border-line/10 bg-fill/5 overflow-hidden">
-      <button onClick={() => setOpen(o => !o)}
-        className="w-full flex items-center gap-2 px-4 py-3 text-sm font-medium text-ink hover:bg-fill/5">
-        <BookOpen className="w-4 h-4 text-blue-500" /> Cara Export Data
-        <ChevronDown className={`w-4 h-4 text-ink-faint ml-auto transition-transform ${open ? 'rotate-180' : ''}`} />
-      </button>
-      {open && (
-        <div className="px-4 pb-4">
-          <div className="flex gap-1.5 mb-3">
-            {Object.entries(GUIDE).map(([k, v]) => (
-              <button key={k} onClick={() => setTab(k)}
-                className={`px-3 py-1 rounded-lg text-xs font-medium transition-colors ${
-                  tab === k ? 'bg-blue-600 text-white' : 'text-ink-muted hover:bg-fill/10'
-                }`}>{v.label}</button>
-            ))}
-          </div>
-          <ol className="text-sm text-ink-muted space-y-1.5 list-decimal list-inside">
-            {g.steps.map((s, i) => <li key={i}>{s}</li>)}
-          </ol>
-          <p className="text-[11px] text-ink-faint mt-3 leading-relaxed">
-            Format XLSX atau CSV, boleh beberapa file / bulan sekaligus. Pastikan kolom kunci ikut ter-export:
-            <span className="text-ink-muted"> {g.cols}</span>.
-          </p>
-        </div>
-      )}
-    </div>
-  )
-}
-
-// Compact (2026-07-12) — resep sama dgn StatCard/StatCompact di menu lain.
-function KpiCard({ label, value, sub }) {
-  return (
-    <div className="glass-card rounded-lg px-3 py-2 min-w-0">
-      <p className="text-[10px] font-medium uppercase tracking-wide text-ink-faint truncate">{label}</p>
-      <p className="text-sm font-semibold text-ink-strong tabular-nums mt-0.5">{value}</p>
-      {sub && <p className="text-[10px] text-ink-faint mt-0.5 truncate leading-tight">{sub}</p>}
-    </div>
-  )
+// Kartu KPI Performa Toko. Compact sejak 2026-07-12; redesign Pikat Tahap 4
+// (2026-12-02, user: "ya, ganti semua") → KpiCard gaya Pikat bertile ikon.
+function KpiCard({ label, value, sub, icon, tone }) {
+  return <UiKpiCard label={label} value={value} sub={sub || null} icon={icon} tone={tone} />
 }
 
 function Ringkasan({ stats, insights }) {
@@ -437,14 +201,14 @@ function Ringkasan({ stats, insights }) {
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
-        <KpiCard label="Total GMV" value={fmtRpShort(o.gmv)} sub={fmtRp(o.gmv)} />
-        <KpiCard label="Total Pesanan" value={fmtNum(o.orders)} />
-        <KpiCard label="Total Pembeli" value={fmtNum(o.buyers)} />
-        <KpiCard label="Unit Terjual" value={fmtNum(o.units)} />
-        <KpiCard label="AOV (Nilai/Pesanan)" value={fmtRp(o.aov)} />
-        <KpiCard label="ASP (Harga/Unit)" value={fmtRp(o.asp)} />
-        <KpiCard label="Tingkat Pembatalan" value={`${o.cancelRate.toFixed(1)}%`} />
-        <KpiCard label="Marketplace" value={fmtNum(stats.marketplaces.length)} sub={stats.marketplaces.map(m => m.name).join(', ')} />
+        <KpiCard icon={TrendingUp} tone="green" label="Total GMV" value={fmtRpShort(o.gmv)} sub={fmtRp(o.gmv)} />
+        <KpiCard icon={ShoppingCart} tone="cyan" label="Total Pesanan" value={fmtNum(o.orders)} />
+        <KpiCard icon={Users} tone="blue" label="Total Pembeli" value={fmtNum(o.buyers)} />
+        <KpiCard icon={Package} tone="orange" label="Unit Terjual" value={fmtNum(o.units)} />
+        <KpiCard icon={Receipt} tone="amber" label="AOV (Nilai/Pesanan)" value={fmtRp(o.aov)} />
+        <KpiCard icon={Tags} tone="violet" label="ASP (Harga/Unit)" value={fmtRp(o.asp)} />
+        <KpiCard icon={XCircle} tone="red" label="Tingkat Pembatalan" value={`${o.cancelRate.toFixed(1)}%`} />
+        <KpiCard icon={Store} tone="indigo" label="Marketplace" value={fmtNum(stats.marketplaces.length)} sub={stats.marketplaces.map(m => m.name).join(', ')} />
       </div>
 
       <div className="bg-surface rounded-2xl border border-line/10 shadow-sm p-4">
@@ -477,7 +241,7 @@ function Marketplace({ stats }) {
               <Pie data={donut} dataKey="value" nameKey="name" innerRadius={55} outerRadius={85} paddingAngle={2}>
                 {donut.map(d => <Cell key={d.name} fill={MP_COLOR[d.name] || '#6b7280'} />)}
               </Pie>
-              <Tooltip formatter={v => fmtRp(v)} contentStyle={{ background: '#1a1a1a', border: '1px solid #333', borderRadius: 12, fontSize: 12 }} />
+              <Tooltip formatter={v => fmtRp(v)} contentStyle={CHART_TOOLTIP} />
               <Legend />
             </PieChart>
           </ResponsiveContainer>
@@ -488,7 +252,7 @@ function Marketplace({ stats }) {
             <BarChart data={data} layout="vertical" margin={{ left: 10 }}>
               <XAxis type="number" tickFormatter={fmtRpShort} tick={{ fontSize: 11, fill: '#888' }} />
               <YAxis type="category" dataKey="name" width={80} tick={{ fontSize: 12, fill: '#aaa' }} />
-              <Tooltip formatter={v => fmtRp(v)} contentStyle={{ background: '#1a1a1a', border: '1px solid #333', borderRadius: 12, fontSize: 12 }} />
+              <Tooltip formatter={v => fmtRp(v)} contentStyle={CHART_TOOLTIP} />
               <Bar dataKey="gmv" radius={[0, 6, 6, 0]}>
                 {data.map(d => <Cell key={d.name} fill={MP_COLOR[d.name] || '#6b7280'} />)}
               </Bar>
@@ -539,10 +303,10 @@ function Mingguan({ stats }) {
         <h3 className="text-sm font-semibold text-ink-strong mb-3">Tren GMV Mingguan</h3>
         <ResponsiveContainer width="100%" height={240}>
           <LineChart data={data} margin={{ left: 5, right: 10 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="#ffffff10" />
+            <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} />
             <XAxis dataKey="name" tick={{ fontSize: 12, fill: '#aaa' }} />
             <YAxis tickFormatter={fmtRpShort} tick={{ fontSize: 11, fill: '#888' }} />
-            <Tooltip formatter={v => fmtRp(v)} contentStyle={{ background: '#1a1a1a', border: '1px solid #333', borderRadius: 12, fontSize: 12 }} />
+            <Tooltip formatter={v => fmtRp(v)} contentStyle={CHART_TOOLTIP} />
             <Line type="monotone" dataKey="gmv" stroke="#3b82f6" strokeWidth={2.5} dot={{ r: 4 }} />
           </LineChart>
         </ResponsiveContainer>
@@ -587,20 +351,20 @@ function Produk({ stats }) {
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <KpiCard label="Total Produk" value={fmtNum(stats.products.length)} />
-        <KpiCard label="Top 20% Produk" value={fmtNum(stats.top20Count)} sub={`menyumbang ${stats.top20Share.toFixed(0)}% revenue`} />
-        <KpiCard label="Produk Kelas A" value={fmtNum(stats.products.filter(p => p.abc === 'A').length)} sub="≤80% revenue kumulatif" />
+        <KpiCard icon={Package} tone="blue" label="Total Produk" value={fmtNum(stats.products.length)} />
+        <KpiCard icon={Trophy} tone="amber" label="Top 20% Produk" value={fmtNum(stats.top20Count)} sub={`menyumbang ${stats.top20Share.toFixed(0)}% revenue`} />
+        <KpiCard icon={Award} tone="green" label="Produk Kelas A" value={fmtNum(stats.products.filter(p => p.abc === 'A').length)} sub="≤80% revenue kumulatif" />
       </div>
 
       <div className="bg-surface rounded-2xl border border-line/10 shadow-sm p-4">
         <h3 className="text-sm font-semibold text-ink-strong mb-3">Pareto / ABC (Top 12)</h3>
         <ResponsiveContainer width="100%" height={260}>
           <ComposedChart data={pareto} margin={{ left: 5, right: 5 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="#ffffff10" />
+            <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} />
             <XAxis dataKey="name" tick={{ fontSize: 10, fill: '#888' }} interval={0} angle={-30} textAnchor="end" height={60} />
             <YAxis yAxisId="l" tickFormatter={fmtRpShort} tick={{ fontSize: 11, fill: '#888' }} />
             <YAxis yAxisId="r" orientation="right" domain={[0, 100]} tickFormatter={v => v + '%'} tick={{ fontSize: 11, fill: '#888' }} />
-            <Tooltip formatter={(v, n) => n === 'cum' ? v + '%' : fmtRp(v)} contentStyle={{ background: '#1a1a1a', border: '1px solid #333', borderRadius: 12, fontSize: 12 }} />
+            <Tooltip formatter={(v, n) => n === 'cum' ? v + '%' : fmtRp(v)} contentStyle={CHART_TOOLTIP} />
             <Bar yAxisId="l" dataKey="gmv" fill="#3b82f6" radius={[4, 4, 0, 0]} />
             <Line yAxisId="r" dataKey="cum" stroke="#f97316" strokeWidth={2} dot={{ r: 3 }} />
           </ComposedChart>
@@ -656,8 +420,8 @@ function Kategori({ stats }) {
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <KpiCard label="Total Kategori" value={fmtNum(cats.length)} />
-        <KpiCard label="Kategori Teratas" value={cats[0]?.name || '—'} sub={cats[0] ? `${cats[0].share.toFixed(0)}% GMV` : ''} />
+        <KpiCard icon={Tags} tone="violet" label="Total Kategori" value={fmtNum(cats.length)} />
+        <KpiCard icon={Trophy} tone="amber" label="Kategori Teratas" value={cats[0]?.name || '—'} sub={cats[0] ? `${cats[0].share.toFixed(0)}% GMV` : ''} />
       </div>
       <div className="bg-surface rounded-2xl border border-line/10 shadow-sm p-4">
         <h3 className="text-sm font-semibold text-ink-strong mb-3">Kontribusi GMV per Kategori (Top 8)</h3>
@@ -666,7 +430,7 @@ function Kategori({ stats }) {
             <Pie data={donut} dataKey="value" nameKey="name" innerRadius={55} outerRadius={88} paddingAngle={2}>
               {donut.map((d, i) => <Cell key={d.name} fill={PAL[i % PAL.length]} />)}
             </Pie>
-            <Tooltip formatter={v => fmtRp(v)} contentStyle={{ background: '#1a1a1a', border: '1px solid #333', borderRadius: 12, fontSize: 12 }} />
+            <Tooltip formatter={v => fmtRp(v)} contentStyle={CHART_TOOLTIP} />
             <Legend />
           </PieChart>
         </ResponsiveContainer>
@@ -684,8 +448,8 @@ function Waktu({ stats }) {
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <KpiCard label="Hari Terlaris" value={time.bestDay?.day || '—'} sub={time.bestDay ? `${fmtRp(time.bestDay.gmv)} · ${fmtNum(time.bestDay.orders)} pesanan` : ''} />
-        <KpiCard label="Jam Puncak" value={time.bestHour ? `${String(time.bestHour.hour).padStart(2, '0')}:00` : '—'} sub={time.bestHour ? `${fmtRp(time.bestHour.gmv)} · ${fmtNum(time.bestHour.orders)} pesanan` : ''} />
+        <KpiCard icon={CalendarRange} tone="indigo" label="Hari Terlaris" value={time.bestDay?.day || '—'} sub={time.bestDay ? `${fmtRp(time.bestDay.gmv)} · ${fmtNum(time.bestDay.orders)} pesanan` : ''} />
+        <KpiCard icon={Clock} tone="cyan" label="Jam Puncak" value={time.bestHour ? `${String(time.bestHour.hour).padStart(2, '0')}:00` : '—'} sub={time.bestHour ? `${fmtRp(time.bestHour.gmv)} · ${fmtNum(time.bestHour.orders)} pesanan` : ''} />
       </div>
 
       {/* Top 5 Hari + Top 5 Jam — 2 kolom */}
@@ -767,10 +531,10 @@ function Waktu({ stats }) {
         <h3 className="text-sm font-semibold text-ink-strong mb-3">GMV per Jam</h3>
         <ResponsiveContainer width="100%" height={200}>
           <BarChart data={time.byHour} margin={{ left: 5, right: 5 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="#ffffff10" />
+            <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} />
             <XAxis dataKey="hour" tick={{ fontSize: 10, fill: '#888' }} interval={1} />
             <YAxis tickFormatter={fmtRpShort} tick={{ fontSize: 11, fill: '#888' }} />
-            <Tooltip formatter={v => fmtRp(v)} labelFormatter={h => `Jam ${h}:00`} contentStyle={{ background: '#1a1a1a', border: '1px solid #333', borderRadius: 12, fontSize: 12 }} />
+            <Tooltip formatter={v => fmtRp(v)} labelFormatter={h => `Jam ${h}:00`} contentStyle={CHART_TOOLTIP} />
             <Bar dataKey="gmv" fill="#3b82f6" radius={[3, 3, 0, 0]} />
           </BarChart>
         </ResponsiveContainer>
@@ -811,8 +575,8 @@ function Lokasi({ stats, mp, lsf }) {
     <div className="space-y-3">
       {showLSF && <LogisticsCard lsf={lsf} />}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <KpiCard label="Provinsi Teratas" value={stats.provinces[0]?.name || '—'} sub={stats.provinces[0] ? `${stats.provinces[0].share.toFixed(0)}% GMV` : ''} />
-        <KpiCard label="Kota Teratas" value={stats.cities[0]?.name || '—'} sub={stats.cities[0] ? `${stats.cities[0].share.toFixed(0)}% GMV` : ''} />
+        <KpiCard icon={MapPin} tone="pink" label="Provinsi Teratas" value={stats.provinces[0]?.name || '—'} sub={stats.provinces[0] ? `${stats.provinces[0].share.toFixed(0)}% GMV` : ''} />
+        <KpiCard icon={MapPin} tone="orange" label="Kota Teratas" value={stats.cities[0]?.name || '—'} sub={stats.cities[0] ? `${stats.cities[0].share.toFixed(0)}% GMV` : ''} />
       </div>
       <div className="bg-surface rounded-2xl border border-line/10 shadow-sm p-4">
         <h3 className="text-sm font-semibold text-ink-strong mb-3">Top Provinsi (GMV)</h3>
@@ -820,7 +584,7 @@ function Lokasi({ stats, mp, lsf }) {
           <BarChart data={prov} layout="vertical" margin={{ left: 10 }}>
             <XAxis type="number" tickFormatter={fmtRpShort} tick={{ fontSize: 11, fill: '#888' }} />
             <YAxis type="category" dataKey="name" width={160} tick={{ fontSize: 10, fill: '#aaa' }} />
-            <Tooltip formatter={v => fmtRp(v)} contentStyle={{ background: '#1a1a1a', border: '1px solid #333', borderRadius: 12, fontSize: 12 }} />
+            <Tooltip formatter={v => fmtRp(v)} contentStyle={CHART_TOOLTIP} />
             <Bar dataKey="gmv" fill="#3b82f6" radius={[0, 5, 5, 0]} />
           </BarChart>
         </ResponsiveContainer>
@@ -949,7 +713,7 @@ function Transaksi({ stats, vouchers = [] }) {
               </Pie>
               <Tooltip
                 formatter={(v, n) => [`${fmtNum(v)} pesanan`, n]}
-                contentStyle={{ background: '#1a1a1a', border: '1px solid #333', borderRadius: 12, fontSize: 12 }} />
+                contentStyle={CHART_TOOLTIP} />
             </PieChart>
           </ResponsiveContainer>
         </div>
@@ -1015,7 +779,7 @@ function Transaksi({ stats, vouchers = [] }) {
                   <Cell fill="rgba(255,255,255,0.08)" />
                 </Pie>
                 <Tooltip formatter={(v, n) => [`${fmtNum(v)} pesanan`, n]}
-                  contentStyle={{ background: '#1a1a1a', border: '1px solid #333', borderRadius: 12, fontSize: 12 }} />
+                  contentStyle={CHART_TOOLTIP} />
               </PieChart>
             </ResponsiveContainer>
             <div className="space-y-2 mt-1">
@@ -1092,7 +856,7 @@ function Transaksi({ stats, vouchers = [] }) {
                   <Cell fill="rgba(255,255,255,0.08)" />
                 </Pie>
                 <Tooltip formatter={(v, n) => [`${fmtNum(v)} pesanan`, n]}
-                  contentStyle={{ background: '#1a1a1a', border: '1px solid #333', borderRadius: 12, fontSize: 12 }} />
+                  contentStyle={CHART_TOOLTIP} />
               </PieChart>
             </ResponsiveContainer>
             <div className="space-y-2 mt-1">

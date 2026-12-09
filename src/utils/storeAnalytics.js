@@ -190,6 +190,26 @@ export function computeStore(lines) {
   }
 }
 
+// ── Pembatalan per produk ───────────────────────────────────────────
+// Definisi SAMA dengan overview.cancelRate di computeStore: pesanan batal ÷
+// (pesanan sah + pesanan batal), dihitung per nama produk (l.p). `lostGmv` =
+// nilai baris yang batal. Opsional `month` (YYYY-MM) membatasi ke satu bulan.
+export function productCancelRates(lines, { month = null } = {}) {
+  const mk = (t) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` }
+  const by = new Map()
+  for (const l of lines || []) {
+    if (month && mk(l.t) !== month) continue
+    if (!by.has(l.p)) by.set(l.p, { ok: new Set(), batal: new Set(), lostGmv: 0 })
+    const b = by.get(l.p)
+    if (l.ok) b.ok.add(l.o)
+    else { b.batal.add(l.o); b.lostGmv += l.r || 0 }
+  }
+  return [...by.entries()].map(([name, b]) => {
+    const total = b.ok.size + b.batal.size
+    return { name, orders: b.ok.size, cancelled: b.batal.size, rate: total ? (b.batal.size / total) * 100 : 0, lostGmv: b.lostGmv }
+  }).sort((a, b) => b.lostGmv - a.lostGmv)
+}
+
 // ── Biaya Logistik Blended (LSF TikTok) ─────────────────────────────
 // Asumsi toko mengirim dari Jawa, layanan Standard, tier berat ≤1 kg.
 export function provinceToZone(prov) {

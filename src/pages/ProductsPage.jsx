@@ -2,7 +2,10 @@ import { TableScroll } from '../components/ui/DataTable'
 import { useState, useMemo, useEffect, useCallback } from 'react'
 import {
   Package, Search, Copy, Trash2, Pencil, X, BarChart3, Plus, GitCompare, Ticket, Upload,
+  HeartPulse, AlertTriangle, Percent, Target,
 } from 'lucide-react'
+// Kartu ringkasan produk = KpiCard gaya Pikat (redesign Tahap 4, 2026-12-02).
+import KpiCard from '../components/ui/KpiCard'
 import { PlatformIcon } from '../components/PlatformIcon'
 import { listProducts, deleteProduct, duplicateProduct, saveProduct } from '../data/calcProducts'
 import { computeCalc, productStatus, computePriceTiers } from '../utils/calc'
@@ -10,7 +13,7 @@ import { productSummary, productVariations, productVariationsRaw, productFees } 
 import CalcBreakdown from '../components/CalcBreakdown'
 import RoasIntelligence from '../components/RoasIntelligence'
 import VoucherPanel from '../components/VoucherPanel'
-import CatalogImportModal from '../components/CatalogImportModal'
+import SegmentedControl from '../components/ui/SegmentedControl'
 
 function fmt(n) {
   if (n == null || isNaN(n)) return '—'
@@ -51,10 +54,10 @@ function withMetrics(p) {
   return { ...p, summary, state, calc, status: summary.status, variations: productVariations(p) }
 }
 
-export default function ProductsPage({ onOpenProduct, onNewProduct }) {
+// Import Katalog pindah ke menu Import Data terpusat (2026-12-03).
+export default function ProductsPage({ onOpenProduct, onNewProduct, onNavigate }) {
   const [products, setProducts] = useState([])
   const [tab, setTab] = useState('produk') // 'produk' | 'voucher'
-  const [showCatalog, setShowCatalog] = useState(false)
 
   const [search, setSearch]   = useState('')
   const [fMarket, setFMarket] = useState('all')
@@ -149,19 +152,11 @@ export default function ProductsPage({ onOpenProduct, onNewProduct }) {
   return (
     <div className="p-6">
       {/* Tabs: Produk | Voucher */}
-      <div className="flex items-center gap-1 mb-6 border-b border-line/8">
-        {[
-          { id: 'produk', label: 'Produk', icon: Package },
-          { id: 'voucher', label: 'Voucher', icon: Ticket },
-        ].map(t => (
-          <button key={t.id} onClick={() => setTab(t.id)}
-            className={`flex items-center gap-1.5 px-3 py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors ${
-              tab === t.id ? 'border-blue-500 text-ink-strong' : 'border-transparent text-ink-faint hover:text-ink-muted'
-            }`}>
-            <t.icon className="w-4 h-4" />{t.label}
-          </button>
-        ))}
-      </div>
+      <SegmentedControl className="mb-6" ariaLabel="Bagian halaman Produk" value={tab} onChange={setTab}
+        options={[
+          { value: 'produk', label: 'Produk', icon: Package },
+          { value: 'voucher', label: 'Voucher', icon: Ticket },
+        ]} />
 
       {tab === 'voucher' ? (
         <VoucherPanel products={products} />
@@ -169,11 +164,11 @@ export default function ProductsPage({ onOpenProduct, onNewProduct }) {
       <>
       {/* Dashboard */}
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 mb-6">
-        <StatCard label="Total Produk" value={dash.total} icon={Package} accent="blue" />
-        <StatCard label="Produk Sehat" value={dash.sehat} accent="green" />
-        <StatCard label="Tidak Sehat" value={dash.tidakSehat} accent="red" />
-        <StatCard label="Margin Rata-rata" value={dash.marginAvg != null ? `${dash.marginAvg.toFixed(1)}%` : '—'} accent="ink" />
-        <StatCard label="ROAS BEP Rata-rata" value={dash.roasAvg != null ? `${dash.roasAvg.toFixed(1)}×` : '—'} accent="ink" />
+        <KpiCard label="Total Produk" value={dash.total} icon={Package} tone="blue" />
+        <KpiCard label="Produk Sehat" value={dash.sehat} icon={HeartPulse} tone="green" />
+        <KpiCard label="Tidak Sehat" value={dash.tidakSehat} icon={AlertTriangle} tone="red" />
+        <KpiCard label="Margin Rata-rata" value={dash.marginAvg != null ? `${dash.marginAvg.toFixed(1).replace('.', ',')}%` : '—'} icon={Percent} tone="indigo" />
+        <KpiCard label="ROAS BEP Rata-rata" value={dash.roasAvg != null ? `${dash.roasAvg.toFixed(1).replace('.', ',')}×` : '—'} icon={Target} tone="violet" />
       </div>
 
       {/* Toolbar */}
@@ -190,7 +185,7 @@ export default function ProductsPage({ onOpenProduct, onNewProduct }) {
           className="w-28 bg-fill/5 border border-line/10 rounded-xl px-3 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-blue-600/40" />
         <input type="number" value={fRoas} onChange={e => setFRoas(e.target.value)} placeholder="ROAS ≤ ×"
           className="w-28 bg-fill/5 border border-line/10 rounded-xl px-3 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-blue-600/40" />
-        <button onClick={() => setShowCatalog(true)}
+        <button onClick={() => onNavigate?.('import', { tipe: 'katalog' })}
           className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-semibold border border-line/15 text-ink-muted hover:text-ink hover:border-line/30 transition-colors">
           <Upload className="w-4 h-4" /> Import Katalog
         </button>
@@ -241,9 +236,6 @@ export default function ProductsPage({ onOpenProduct, onNewProduct }) {
       </>
       )}
 
-      {showCatalog && (
-        <CatalogImportModal onClose={() => setShowCatalog(false)} onImported={reload} />
-      )}
 
       {showCompare && (
         <CompareModal products={compareProducts} onClose={() => setShowCompare(false)} />
@@ -256,19 +248,6 @@ export default function ProductsPage({ onOpenProduct, onNewProduct }) {
           onAddVariation={() => handleAddVariation(detailProduct)}
           onOpen={() => { const prod = detailProduct; setDetailProduct(null); onOpenProduct(prod) }} />
       )}
-    </div>
-  )
-}
-
-function StatCard({ label, value, icon: Icon, accent }) {
-  const color = accent === 'green' ? 'text-green-400' : accent === 'red' ? 'text-red-400' : accent === 'blue' ? 'text-blue-400' : 'text-ink-strong'
-  return (
-    <div className="bg-surface rounded-2xl border border-line/10 shadow-sm p-4">
-      <div className="flex items-center gap-1.5 mb-1">
-        {Icon && <Icon className="w-3.5 h-3.5 text-ink-faint" />}
-        <p className="text-[11px] text-ink-faint">{label}</p>
-      </div>
-      <p className={`text-2xl font-bold tabular-nums ${color}`}>{value}</p>
     </div>
   )
 }

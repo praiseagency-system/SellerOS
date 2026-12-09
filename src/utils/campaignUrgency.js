@@ -8,7 +8,7 @@ const DAY = 86400000
 const CLS = {
   red:     'bg-red-500/12 text-red-300',
   amber:   'bg-amber-500/12 text-amber-300',
-  neutral: 'bg-gray-600/20 text-gray-400',
+  neutral: 'tone-muted',
 }
 
 // Hasil: { key, rank, sortKey, days, label, cls }

@@ -14,7 +14,8 @@ function daysSince(dateStr) {
   return Math.floor((Date.now() - d.getTime()) / 86400000)
 }
 
-export default function InputPage() {
+// `embedded` = tampil di menu Import Data terpusat (tanpa bingkai halaman).
+export default function InputPage({ embedded = false }) {
   const { imports, upload, busy, enriching, reload } = useGmvMax()
   const [showHistory, setShowHistory] = useState(false)
   const [result, setResult] = useState(null)
@@ -46,7 +47,7 @@ export default function InputPage() {
   }
 
   return (
-    <div className="p-6 max-w-2xl mx-auto space-y-5">
+    <div className={embedded ? 'space-y-5' : 'p-6 max-w-2xl mx-auto space-y-5'}>
       <div className="flex justify-end">
         <button onClick={() => setShowHistory(true)}
           className="px-3 py-1.5 rounded-lg text-sm border border-line/15 text-ink-muted hover:bg-fill/5 inline-flex items-center gap-2">

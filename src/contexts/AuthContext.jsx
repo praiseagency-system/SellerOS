@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState, useCallback } from 'react'
 import { supabase, isSupabaseConfigured } from '../lib/supabase'
+import { clearStoreCache } from '../data/storeCache'
 
 const AuthContext = createContext(null)
 
@@ -39,7 +40,9 @@ export function AuthProvider({ children }) {
     // Dengarkan perubahan auth (login, logout, refresh token, OAuth redirect).
     const { data: sub } = supabase.auth.onAuthStateChange((event, sess) => {
       if (event === 'PASSWORD_RECOVERY') setRecovery(true)
-      if (event === 'SIGNED_OUT') setRecovery(false)
+      // Keluar lewat jalur mana pun (tombol, approver, sesi habis di tab lain):
+      // buang cache data toko di perangkat.
+      if (event === 'SIGNED_OUT') { setRecovery(false); clearStoreCache() }
       setSession(sess)
       loadProfile(sess?.user?.id)
     })
@@ -68,7 +71,12 @@ export function AuthProvider({ children }) {
     []
   )
 
-  const signOut = useCallback(() => supabase.auth.signOut(), [])
+  // Data toko yang di-cache di perangkat (data/storeCache.js) ikut dihapus:
+  // jangan tinggalkan data bisnis di komputer bersama setelah keluar.
+  const signOut = useCallback(async () => {
+    await clearStoreCache()
+    return supabase.auth.signOut()
+  }, [])
 
   // Kirim email berisi link pemulihan. redirectTo = origin: link membuka aplikasi
   // ini, lalu SDK memunculkan event PASSWORD_RECOVERY (lihat onAuthStateChange).
