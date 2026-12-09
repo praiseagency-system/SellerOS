@@ -43,3 +43,13 @@ describe('statusFromApproval — keputusan lonceng → kotak masuk', () => {
     expect(statusFromApproval({ status: 'APPROVED' })).toBeNull()
   })
 })
+
+describe('isCodeRejection — hanya penolakan TikTok yang mencap kode tidak valid', async () => {
+  const { isCodeRejection } = await import('./pikatSpark')
+  it('tiktok_error = kode ditolak; galat lain = sementara', () => {
+    expect(isCodeRejection({ payload: { error: 'tiktok_error' } })).toBe(true)
+    expect(isCodeRejection({ message: 'balasan non-JSON (404)' })).toBe(false)
+    expect(isCodeRejection({ payload: { error: 'rate_limited' } })).toBe(false)
+    expect(isCodeRejection(new TypeError('Failed to fetch'))).toBe(false)
+  })
+})

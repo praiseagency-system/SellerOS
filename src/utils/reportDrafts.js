@@ -48,6 +48,8 @@ function adsInsights(a, out, acts) {
   }
   if (a.winners.length) acts.push(`Tim konten: ajak ${a.winners.slice(0, 2).map(c => acct(c.account)).join(' dan ')} membuat video baru — ROAS mereka di atas ambang bagus.`)
   if (a.losers.length) out.push(`Kreator dengan biaya besar tapi ROAS rendah: ${a.losers.slice(0, 2).map(c => acct(c.account)).join(', ')}.`)
+  const binds = (a.actions?.byTag || []).find(x => x.tag === 'SPARK_BIND')?.n || 0
+  if (binds) out.push(`${binds} video diikat ke GMV Max lewat Spark Binding (Boost Center) di periode ini.`)
 }
 
 // ── Toko (bulanan & periode bebas) ──────────────────────────────────────────

@@ -36,6 +36,10 @@ echo "----- $(date '+%F %T') runbook exit=$RUNBOOK_EXIT -----"
 "$NODE" "$REPO/scripts/gmvmax-sync-verify.mjs" "$TARGET" "$RUN_START_MS"
 VERIFY_EXIT=$?
 
+# (3b) Pemeriksa kode Pikat & statistik video TikTok DIPINDAH ke job terpisah
+#      com.praise.selleros-daily (scripts/selleros-daily.sh) — di sini mereka tak
+#      pernah jalan bila preflight token gagal (3 Des 2026: NO_TOKEN → exit 4).
+
 # (4) Keputusan akhir: runbook non-zero TAK PERNAH boleh jadi SUCCESS (verify OK tak menutupi).
 if [ "$RUNBOOK_EXIT" -ne 0 ]; then
   echo "===== $(date '+%F %T') FAILED gmvmaxsync target=$TARGET reason=RUNBOOK_EXIT_NONZERO runbook_exit=$RUNBOOK_EXIT verify_exit=$VERIFY_EXIT ====="

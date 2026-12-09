@@ -135,6 +135,21 @@ export function iklanTodos({ groups = [], freshness = null, pikatOpen = [], vide
     })
   }
 
+  // Otorisasi video jempolan habis ≤7 hari — satu to-do per video, SEBELUM habis.
+  // Kunci memuat tanggal habisnya: diperpanjang → tanggal bergeser → to-do lama
+  // hilang sendiri (dan cek 7 hari menilai "membaik").
+  for (const it of items('AUTH_EXPIRING_WINNER')) {
+    out.push({
+      key: `iklan:renew:${it.id}:${dayOf(it.rawEnd) || '-'}`, tab: 'iklan', kind: 'renew',
+      severity: it.daysLeft <= 2 ? 'critical' : 'warning',
+      title: `Perpanjang otorisasi: ${short(it.judul, 60)}`,
+      reason: `Izin spark habis ${it.daysLeft === 0 ? 'hari ini' : `${it.daysLeft} hari lagi`}${it.akun ? ` · @${it.akun}` : ''}. Video jempolan (${it.video?.lifetime?.roas != null ? `ROAS ${it.video.lifetime.roas.toFixed(1)}×` : 'omzet besar'}) — tanpa perpanjangan, video keluar dari iklan.`,
+      stake: it.video?.lifetime?.revenue || 0, stakeNote: 'omzet berjalan',
+      videoId: it.id, account: it.akun || null, roas: it.video?.lifetime?.roas ?? null,
+      link: { page: 'gmv_boost', label: 'Minta perpanjangan', stage: 'terikat' },
+    })
+  }
+
   for (const it of items('AUTH_NEEDED_EARNING')) {
     out.push({
       key: `iklan:izin:${it.id}`, tab: 'iklan', kind: 'izin', severity: 'warning',
@@ -142,7 +157,7 @@ export function iklanTodos({ groups = [], freshness = null, pikatOpen = [], vide
       reason: `Butuh izin tapi sudah menghasilkan — ${it.detail}${it.akun ? ` · @${it.akun}` : ''}.`,
       stake: it.video?.lifetime?.revenue || 0, stakeNote: 'omzet tanpa iklan',
       videoId: it.id, account: it.akun || null, roas: it.video?.lifetime?.roas ?? null,
-      link: { page: 'gmv_boost', label: 'Buka Boost Center' },
+      link: { page: 'gmv_boost', label: 'Buka Boost Center', stage: 'kandidat' },
     })
   }
 
@@ -186,7 +201,7 @@ export function iklanTodos({ groups = [], freshness = null, pikatOpen = [], vide
       key: `iklan:pikat:${newest}`, tab: 'iklan', kind: 'pikat', severity: 'warning',
       title: `${pikatOpen.length} kode spark dari Pikat menunggu keputusan`,
       reason: `${parts.join(' · ')}. Ikat yang cocok supaya videonya bisa dipakai GMV Max.`,
-      stake: 0, link: { page: 'gmv_boost', label: 'Buka Boost Center' },
+      stake: 0, link: { page: 'gmv_boost', label: n('READY') ? 'Ajukan yang siap' : 'Buka Boost Center', stage: n('READY') ? 'siap' : 'masuk' },
     })
   }
   return out

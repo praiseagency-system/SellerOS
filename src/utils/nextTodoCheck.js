@@ -22,7 +22,7 @@ const NAIK_MIN = 1.1
 
 // Kunci memakai jenis dari KUNCI to-do (bagian ke-2), bukan `kind` tampilan.
 const JENIS = {
-  'iklan:boros': 'kondisi', 'iklan:izin': 'kondisi', 'iklan:idle': 'kondisi', 'iklan:stale': 'kondisi',
+  'iklan:boros': 'kondisi', 'iklan:izin': 'kondisi', 'iklan:idle': 'kondisi', 'iklan:stale': 'kondisi', 'iklan:renew': 'kondisi',
   'iklan:boost': 'naik',
   'campaign:daftar': 'kondisi', 'campaign:rugi': 'kondisi',
   'produk:q3': 'kondisi', 'produk:turun': 'kondisi', 'produk:rugi': 'kondisi', 'produk:tipis': 'kondisi', 'produk:batal': 'kondisi',
@@ -74,7 +74,7 @@ export function jendelaCek(selesai) {
 
 const ISI = {
   'iklan:boros': 'video masih boros', 'iklan:izin': 'kode spark belum didapat', 'iklan:idle': 'budget masih terpasang',
-  'iklan:stale': 'data masih tertinggal', 'iklan:boost': 'omzet belum naik',
+  'iklan:stale': 'data masih tertinggal', 'iklan:boost': 'omzet belum naik', 'iklan:renew': 'otorisasi belum diperpanjang',
   'campaign:daftar': 'campaign belum didaftarkan', 'campaign:rugi': 'harga masih rugi',
   'produk:q3': 'masih HT·LC', 'produk:turun': 'masih turun', 'produk:rugi': 'varian masih rugi',
   'produk:tipis': 'margin masih tipis', 'produk:batal': 'pembatalan masih tinggi',
