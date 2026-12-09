@@ -1,7 +1,7 @@
 import { TableScroll, usePaged, Pager } from '../components/ui/DataTable'
 import { useState, useMemo, useEffect } from 'react'
 import {
-  Upload, TrendingUp, Store, CalendarRange, Sparkles, AlertTriangle,
+  Upload, TrendingUp, Store, CalendarRange, CalendarDays, Sparkles, AlertTriangle,
   Package, Tags, Clock, MapPin, CreditCard, Truck,
   ShoppingCart, Users, Receipt, XCircle, Trophy, Award,
 } from 'lucide-react'
@@ -12,7 +12,7 @@ import Button from '../components/ui/Button'
 import { SkeletonKpi } from '../components/ui/Skeleton'
 import {
   ResponsiveContainer, PieChart, Pie, Cell, BarChart, Bar, LineChart, Line,
-  ComposedChart, XAxis, YAxis, Tooltip, Legend, CartesianGrid,
+  ComposedChart, XAxis, YAxis, Tooltip, Legend, CartesianGrid, ReferenceLine,
 } from 'recharts'
 import { blendedLogistics } from '../utils/storeData'
 import { loadStore } from '../data/storeDataset'
@@ -101,6 +101,7 @@ export default function StorePerformancePage({ onNavigate }) {
     { id: 'ringkasan', label: 'Ringkasan', icon: Sparkles },
     { id: 'marketplace', label: 'Marketplace', icon: Store },
     { id: 'mingguan', label: 'Mingguan', icon: CalendarRange },
+    { id: 'bulanan', label: 'Bulanan', icon: CalendarDays },
     { id: 'produk', label: 'Produk', icon: Package },
     ...(stats?.flags.hasCategory ? [{ id: 'kategori', label: 'Kategori', icon: Tags }] : []),
     { id: 'waktu', label: 'Waktu', icon: Clock },
@@ -178,6 +179,7 @@ export default function StorePerformancePage({ onNavigate }) {
           {tab === 'ringkasan' && <Ringkasan stats={stats} insights={insights} />}
           {tab === 'marketplace' && <Marketplace stats={stats} />}
           {tab === 'mingguan' && <Mingguan stats={stats} />}
+          {tab === 'bulanan' && <Bulanan stats={stats} isSingleMonth={period.mode === 'month'} onLifetime={() => setPeriod({ mode: 'lifetime', month: null })} />}
           {tab === 'produk' && <Produk stats={stats} />}
           {tab === 'kategori' && <Kategori stats={stats} />}
           {tab === 'waktu' && <Waktu stats={stats} />}
@@ -342,7 +344,124 @@ function Mingguan({ stats }) {
   )
 }
 
-const ABC_CLS = { A: 'text-green-400 bg-green-500/10', B: 'text-yellow-400 bg-yellow-500/10', C: 'text-ink-faint bg-fill/8' }
+// Status bulan (lihat computeMonthly): dinilai dari GMV/hari vs rata-rata
+// bulan penuh, jadi bulan berjalan yang baru beberapa hari tetap adil.
+const MONTH_STATUS = {
+  low:    { label: 'Di bawah rata-rata', bar: '#ef4444', cls: 'text-red-400 bg-red-500/10' },
+  normal: { label: 'Normal',             bar: '#3b82f6', cls: 'text-ink-muted bg-fill/8' },
+  high:   { label: 'Di atas rata-rata',  bar: '#22c55e', cls: 'text-green-400 bg-green-500/10' },
+  empty:  { label: 'Tidak ada data',     bar: '#6b7280', cls: 'text-ink-faint bg-fill/8' },
+}
+
+function Bulanan({ stats, isSingleMonth, onLifetime }) {
+  const rows = stats.monthly
+  if (isSingleMonth || rows.length < 2) {
+    return (
+      <div className="bg-surface rounded-2xl border border-line/10 shadow-sm p-8 text-center">
+        <CalendarDays className="w-6 h-6 text-blue-400 mx-auto mb-2" />
+        <p className="text-sm font-medium text-ink">Perbandingan bulanan butuh lebih dari 1 bulan data</p>
+        <p className="text-xs text-ink-faint mt-1">
+          {isSingleMonth ? 'Periode yang dipilih hanya 1 bulan.' : 'Data yang ada baru mencakup 1 bulan.'}
+        </p>
+        {isSingleMonth && <Button variant="primary" onClick={onLifetime} className="mt-4">Lihat Lifetime</Button>}
+      </div>
+    )
+  }
+
+  const low = rows.filter(r => r.status === 'low').sort((a, b) => a.vsAvg - b.vsAvg)
+  const filled = rows.filter(r => !r.empty)
+  const best = [...filled].sort((a, b) => b.gmvPerDay - a.gmvPerDay)[0]
+  const worst = [...filled].sort((a, b) => a.gmvPerDay - b.gmvPerDay)[0]
+  const partials = rows.filter(r => r.partial)
+
+  return (
+    <div className="space-y-3">
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
+        <KpiCard icon={CalendarDays} tone="blue" label="Rata-rata GMV/Bulan" value={fmtRpShort(rows.avgGmv)} sub={`${fmtRpShort(rows.avgPerDay)}/hari`} />
+        <KpiCard icon={Trophy} tone="green" label="Bulan Terbaik" value={best.label} sub={`${fmtRpShort(best.gmvPerDay)}/hari`} />
+        <KpiCard icon={AlertTriangle} tone="red" label="Bulan Terlemah" value={worst.label} sub={`${fmtRpShort(worst.gmvPerDay)}/hari · ${pct(worst.vsAvg)}`} />
+        <KpiCard icon={XCircle} tone="amber" label="Bulan di Bawah Rata-rata" value={`${low.length} dari ${filled.length}`} sub={low.map(r => r.label).join(', ') || 'Tidak ada'} />
+      </div>
+
+      <div className="bg-surface rounded-2xl border border-line/10 shadow-sm p-4">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mb-3">
+          <h3 className="text-sm font-semibold text-ink-strong">Tren GMV Bulanan</h3>
+          <div className="flex flex-wrap gap-3 text-[11px] text-ink-faint">
+            {['low', 'normal', 'high'].map(k => (
+              <span key={k} className="flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-sm" style={{ background: MONTH_STATUS[k].bar }} />{MONTH_STATUS[k].label}
+              </span>
+            ))}
+            <span className="flex items-center gap-1.5"><span className="w-4 border-t border-dashed border-amber-400" />Rata-rata</span>
+          </div>
+        </div>
+        <ResponsiveContainer width="100%" height={260}>
+          <BarChart data={rows} margin={{ left: 5, right: 10 }}>
+            <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} vertical={false} />
+            {/* "Jan 2026" → "Jan 26"; recharts membuang label sendiri bila layar sempit */}
+            <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#aaa' }} tickFormatter={l => l.replace(/ 20(\d\d)$/, ' $1')} interval="preserveStartEnd" minTickGap={6} />
+            <YAxis tickFormatter={fmtRpShort} tick={{ fontSize: 11, fill: '#888' }} />
+            <Tooltip
+              contentStyle={CHART_TOOLTIP}
+              cursor={{ fill: 'rgba(148,163,184,0.08)' }}
+              formatter={(v, _n, p) => [fmtRp(v), p.payload.partial ? `GMV (parsial, ${p.payload.activeDays}/${p.payload.daysInMonth} hari)` : 'GMV']}
+            />
+            <ReferenceLine y={rows.avgGmv} stroke="#f59e0b" strokeDasharray="4 4" />
+            <Bar dataKey="gmv" radius={[6, 6, 0, 0]}>
+              {rows.map(r => <Cell key={r.month} fill={MONTH_STATUS[r.status].bar} fillOpacity={r.partial ? 0.45 : 1} />)}
+            </Bar>
+          </BarChart>
+        </ResponsiveContainer>
+        <p className="text-[11px] text-ink-faint mt-2">
+          Status dinilai dari <span className="text-ink-muted">GMV per hari</span> dibanding rata-rata bulan penuh (±10%), supaya bulan yang datanya belum sebulan penuh tetap adil.
+          {partials.length > 0 && <> Batang pudar = data parsial ({partials.map(r => r.label).join(', ')}).</>}
+        </p>
+      </div>
+
+      <div className="bg-surface rounded-2xl border border-line/10 shadow-sm p-4">
+        <TableScroll>
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="text-left text-xs text-ink-faint border-b border-line/8">
+              <th className="py-2 pr-3 font-medium">Bulan</th>
+              <th className="py-2 px-3 font-medium text-right">GMV</th>
+              <th className="py-2 px-3 font-medium text-right">vs Bln Lalu</th>
+              <th className="py-2 px-3 font-medium text-right">Pesanan</th>
+              <th className="py-2 px-3 font-medium text-right">vs Bln Lalu</th>
+              <th className="py-2 px-3 font-medium text-right">AOV</th>
+              <th className="py-2 px-3 font-medium text-right">GMV/Hari</th>
+              <th className="py-2 px-3 font-medium text-right">vs Rata-rata</th>
+              <th className="py-2 pl-3 font-medium">Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(r => (
+              <tr key={r.month} className={`border-b border-line/5 ${r.status === 'low' ? 'bg-red-500/[0.04]' : ''}`}>
+                <td className="py-2.5 pr-3 font-medium text-ink whitespace-nowrap">
+                  {r.label}
+                  {r.partial && <span className="ml-1.5 text-[10px] text-amber-400">{r.activeDays}/{r.daysInMonth} hr</span>}
+                </td>
+                <td className="py-2.5 px-3 text-right tabular-nums text-ink-strong">{fmtRp(r.gmv)}</td>
+                <td className={`py-2.5 px-3 text-right tabular-nums ${growthCls(r.growthGmv)}`}>{pct(r.growthGmv)}</td>
+                <td className="py-2.5 px-3 text-right tabular-nums">{fmtNum(r.orders)}</td>
+                <td className={`py-2.5 px-3 text-right tabular-nums ${growthCls(r.growthOrders)}`}>{pct(r.growthOrders)}</td>
+                <td className="py-2.5 px-3 text-right tabular-nums">{fmtRp(r.aov)}</td>
+                <td className="py-2.5 px-3 text-right tabular-nums">{fmtRp(r.gmvPerDay)}</td>
+                <td className={`py-2.5 px-3 text-right tabular-nums font-semibold ${growthCls(r.vsAvg)}`}>{pct(r.vsAvg)}</td>
+                <td className="py-2.5 pl-3">
+                  <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full whitespace-nowrap ${MONTH_STATUS[r.status].cls}`}>{MONTH_STATUS[r.status].label}</span>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        </TableScroll>
+      </div>
+    </div>
+  )
+}
+
+const ABC_CLS = { A:'text-green-400 bg-green-500/10', B: 'text-yellow-400 bg-yellow-500/10', C: 'text-ink-faint bg-fill/8' }
 
 function Produk({ stats }) {
   const top = stats.products.slice(0, 15)

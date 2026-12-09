@@ -21,6 +21,74 @@ function aggBucket(lines, keyFn) {
   return map
 }
 const growth = (cur, prev) => (prev > 0 ? ((cur - prev) / prev) * 100 : null)
+const ymOf = t => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` }
+const MONTHS_ID = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des']
+const nextYm = ym => { const [y, m] = ym.split('-').map(Number); return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}` }
+
+// Ambang status bulan: ±10% dari rata-rata GMV/hari bulan-bulan penuh.
+const MONTH_BAND = 10
+// Bulan dianggap "parsial" bila hari berjualannya < 80% jumlah hari di bulan itu
+// (mis. bulan berjalan, atau file export yang tidak mencakup sebulan penuh).
+const PARTIAL_COVERAGE = 0.8
+
+// Ringkasan per bulan kalender. Status "kurang/bagus" dinilai dari GMV per hari
+// aktif — bukan total — supaya bulan yang datanya belum sebulan penuh tidak
+// otomatis terlihat jeblok. Bulan kosong di tengah rentang ikut muncul (GMV 0)
+// supaya kelihatan sebagai lubang, bukan hilang diam-diam.
+export function computeMonthly(valid, months = [...new Set(valid.map(l => ymOf(l.t)))].sort()) {
+  if (!months.length) return []
+  const full = []
+  for (let ym = months[0]; ym <= months.at(-1); ym = nextYm(ym)) full.push(ym)
+
+  const moMap = aggBucket(valid, l => ymOf(l.t))
+  const daySets = new Map()
+  for (const l of valid) {
+    const ym = ymOf(l.t)
+    if (!daySets.has(ym)) daySets.set(ym, new Set())
+    daySets.get(ym).add(new Date(l.t).getDate())
+  }
+
+  const rows = full.map(ym => {
+    const [y, m] = ym.split('-').map(Number)
+    const daysInMonth = new Date(y, m, 0).getDate()
+    const b = moMap.get(ym)
+    const activeDays = daySets.get(ym)?.size || 0
+    const gmv = b?.gmv || 0
+    const orders = b?.orderSet.size || 0
+    return {
+      month: ym, label: `${MONTHS_ID[m - 1]} ${y}`, gmv, orders, units: b?.units || 0, buyers: b?.buyerSet.size || 0,
+      aov: orders ? gmv / orders : 0,
+      activeDays, daysInMonth,
+      gmvPerDay: activeDays ? gmv / activeDays : 0,
+      partial: activeDays > 0 && activeDays < daysInMonth * PARTIAL_COVERAGE,
+      empty: activeDays === 0,
+    }
+  })
+
+  rows.forEach((r, i) => {
+    const prev = rows[i - 1]
+    const ok = prev && !prev.empty && !r.empty
+    r.growthGmv    = ok ? growth(r.gmv, prev.gmv) : null
+    r.growthOrders = ok ? growth(r.orders, prev.orders) : null
+    r.growthAov    = ok ? growth(r.aov, prev.aov) : null
+  })
+
+  // Patokan = rata-rata bulan penuh; kalau semua parsial, pakai semua bulan berisi.
+  const filled = rows.filter(r => !r.empty)
+  const base = filled.filter(r => !r.partial).length ? filled.filter(r => !r.partial) : filled
+  const avgGmv = base.length ? base.reduce((s, r) => s + r.gmv, 0) / base.length : 0
+  const avgPerDay = base.length ? base.reduce((s, r) => s + r.gmvPerDay, 0) / base.length : 0
+  rows.forEach(r => {
+    r.vsAvg = r.empty ? null : growth(r.gmvPerDay, avgPerDay)
+    r.status = r.empty ? 'empty'
+      : r.vsAvg == null ? 'normal'
+      : r.vsAvg <= -MONTH_BAND ? 'low'
+      : r.vsAvg >= MONTH_BAND ? 'high' : 'normal'
+  })
+  rows.avgGmv = avgGmv
+  rows.avgPerDay = avgPerDay
+  return rows
+}
 
 export function computeStore(lines) {
   const valid = lines.filter(l => l.ok)
@@ -62,9 +130,10 @@ export function computeStore(lines) {
     wk.growthAov    = isAdjacent ? growth(wk.aov, prev.aov) : null
   })
 
-  const months = [...new Set(valid.map(l => {
-    const d = new Date(l.t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
-  }))].sort()
+  const months = [...new Set(valid.map(l => ymOf(l.t)))].sort()
+
+  // ── Bulanan (vs bulan sebelumnya + vs rata-rata) ──
+  const monthly = computeMonthly(valid, months)
 
   // ── Produk + Pareto/ABC ──
   const prodMap = aggBucket(valid, l => l.p)
@@ -178,7 +247,7 @@ export function computeStore(lines) {
   }
 
   return {
-    overview, marketplaces, weekly, months,
+    overview, marketplaces, weekly, months, monthly,
     products, top20Share, top20Count,
     categories, catGmvTotal,
     time, top5Hours, provinces, cities,
@@ -259,8 +328,13 @@ export function computeLogistics(lines) {
 // Insight ringkas berbasis aturan (untuk Executive Summary)
 export function quickInsights(stats) {
   const out = []
-  const { overview, marketplaces, weekly, products, top20Share, time, provinces, categories } = stats
+  const { overview, marketplaces, weekly, monthly, products, top20Share, time, provinces, categories } = stats
   if (marketplaces.length > 1) out.push(`${marketplaces[0].name} menyumbang ${marketplaces[0].share.toFixed(0)}% dari total GMV.`)
+  const lowMonths = (monthly || []).filter(m => m.status === 'low')
+  if (monthly?.length > 1 && lowMonths.length) {
+    const worst = [...lowMonths].sort((a, b) => a.vsAvg - b.vsAvg)[0]
+    out.push(`${lowMonths.length} bulan di bawah rata-rata; terendah ${worst.label} (GMV/hari ${worst.vsAvg.toFixed(0)}% vs rata-rata).`)
+  }
   const bestWk = [...weekly].sort((a, b) => b.gmv - a.gmv)[0]
   if (bestWk && weekly.length > 1) {
     const g = bestWk.growthGmv
