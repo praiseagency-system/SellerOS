@@ -33,6 +33,11 @@ async function mcpPost(token, body) {
   return { status: res.status, data, raw: txt.slice(0, 200) }
 }
 
+// Pesan TikTok yang berarti token akses/refresh tak berlaku (bukan auth_code
+// spark, yang ditolak dgn pesan lain mis. "Post code is incorrect").
+export const isTokenRejection = (msg) => /\b(access|refresh)[ _]?token\b.*\b(expired|invalid|revoked|not exist)/i.test(String(msg || ''))
+  || /\binvalid (access|refresh)[ _]?token\b/i.test(String(msg || ''))
+
 // Handshake + tools/call tool_execute — pola sama dengan advertisers.js.
 export async function callBusinessTool(token, toolName, params) {
   const init = await mcpPost(token, { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'selleros', version: '1' } } })
@@ -46,7 +51,14 @@ export async function callBusinessTool(token, toolName, params) {
   let payload
   try { payload = text ? JSON.parse(text) : null } catch { payload = null }
   if (!payload) return { error: 'mcp_error', error_description: `respons tak terbaca (${r.status})${r.raw ? `: ${r.raw}` : ''}`, http: 502 }
-  if (payload.code !== 0) return { error: 'tiktok_error', error_description: payload.message || `code ${payload.code}`, code: payload.code, http: 502 }
+  if (payload.code !== 0) {
+    // TikTok kadang menolak TOKEN lewat payload (HTTP 200, code≠0), bukan 401 —
+    // mis. "refresh token expired". Itu galat SAMBUNGAN, bukan kode/data yang
+    // salah: dulu tercatat tiktok_error sehingga pemeriksa spark mencap ±946
+    // kode Asterixsty "tidak valid" (2 Des 2026) padahal kodenya sah.
+    if (isTokenRejection(payload.message)) return { error: 'auth', error_description: `Token TikTok ditolak: ${payload.message}`, code: payload.code, http: 401 }
+    return { error: 'tiktok_error', error_description: payload.message || `code ${payload.code}`, code: payload.code, http: 502 }
+  }
   return { data: payload.data }
 }
 

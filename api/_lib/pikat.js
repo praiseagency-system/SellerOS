@@ -27,6 +27,9 @@ export const TARIK_BATAS = 1000
 // ("Post code is incorrect") — lihat sanitizeAuthCode. Vonis INVALID sebelum
 // perbaikan itu dikembalikan ke NEW supaya diperiksa ulang; setelahnya tidak.
 export const PLUS_FIX_AT = '2026-09-28T13:00:00Z'
+// Filter PostgREST: vonis INVALID yang sebenarnya galat token akses/refresh.
+// (`*` = wildcard ilike PostgREST; tak perlu di-escape di query.)
+export const TOKEN_ERROR_FILTER = 'ilike.*token*expired*'
 
 export async function roleOf(userJwt, userId, workspaceId) {
   if (!isUuid(workspaceId)) throw new TeamError(400, 'invalid_request', 'workspace_id bukan UUID.')
@@ -192,6 +195,18 @@ export async function pullIntoInbox(workspaceId, fetchImpl = fetch) {
   await service(
     `pikat_spark_inbox?workspace_id=eq.${encodeURIComponent(workspaceId)}&status=eq.INVALID` +
     `&spark_code=like.*%2B*&updated_at=lt.${PLUS_FIX_AT}`,
+    { method: 'PATCH', headers: { Prefer: 'return=minimal' },
+      body: JSON.stringify({ status: 'NEW', preview: null, updated_at: nowIso }) }
+  )
+
+  // Kode yang dicap INVALID karena TOKEN TikTok ditolak ("refresh token
+  // expired"), bukan karena kodenya salah → kembalikan NEW supaya diperiksa
+  // ulang. Sejak callBusinessTool memetakan galat token ke 'auth', vonis seperti
+  // ini tak tercipta lagi; langkah ini menyembuhkan sisa lama (946 kode
+  // Asterixsty, 2 Des 2026) dan aman diulang tiap tarikan.
+  await service(
+    `pikat_spark_inbox?workspace_id=eq.${encodeURIComponent(workspaceId)}&status=eq.INVALID` +
+    `&preview->>error=${TOKEN_ERROR_FILTER}`,
     { method: 'PATCH', headers: { Prefer: 'return=minimal' },
       body: JSON.stringify({ status: 'NEW', preview: null, updated_at: nowIso }) }
   )
