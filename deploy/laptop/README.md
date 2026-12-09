@@ -32,9 +32,20 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.praise.keepawake.pli
 sudo pmset repeat wakeorpoweron MTWRFSU 06:00:00
 ```
 
+## Jendela anti-tidur (tutup laptop boleh ditutup, hanya pagi)
+`com.praise.sleepwindow` (LaunchDaemon root) menyalakan `pmset disablesleep 1`
+pukul **06:00–09:00**, dan lebih lama selama `selleros-daily` masih berjalan. Di luar
+itu tidur normal kembali (aman dimasukkan tas). Mac dibangunkan 06:00 oleh `pmset repeat`.
+```bash
+sudo install -o root -g wheel -m 755 deploy/laptop/praise-sleepwindow.sh /Library/Scripts/praise-sleepwindow.sh
+sudo install -o root -g wheel -m 644 deploy/laptop/com.praise.sleepwindow.plist /Library/LaunchDaemons/com.praise.sleepwindow.plist
+sudo launchctl bootstrap system /Library/LaunchDaemons/com.praise.sleepwindow.plist
+```
+Log: `/var/log/praise-sleepwindow.log`. Lepas: `sudo launchctl bootout system/com.praise.sleepwindow && sudo pmset -a disablesleep 0`.
+
 ## Batasan
-- Saat **tutup laptop ditutup** tanpa monitor eksternal, macOS tetap tidur — biarkan
-  terbuka (layar boleh mati) dan sebaiknya dicolok listrik.
+- Tanpa `com.praise.sleepwindow`, **tutup laptop ditutup** = macOS tidur. Sebaiknya
+  tetap dicolok listrik (run pagi bisa 30–60+ menit).
 - Bangun 06:00 dari `pmset` butuh laptop tidak dalam keadaan mati total.
 
 Log: `/Users/macbook/claude/tools/selleros-runner/logs/selleros-daily.log` (ringkas) dan
