@@ -6,8 +6,11 @@
 # Berjalan dari checkout "runner" khusus (git worktree terpisah) yang SELALU
 # disamakan dengan origin/main di awal run — kode yang jalan = kode yang sudah
 # di-merge. Langkah (masing-masing NON-FATAL, hasil di log):
-#   1. pemeriksa kode spark Pikat   (scripts/pikat-spark-check.mjs)  — read-only ke TikTok
-#   2. statistik publik video TikTok (scripts/video-stats-scrape.mjs) — halaman publik
+#   1. GMV Max COMMIT — tarik data iklan kemarin & TULIS ke Supabase
+#      (scripts/gmvmax-mac-commit.sh; pengganti VPS, log: logs/gmvmax-commit.log).
+#      Jalan pertama: worker juga memperpanjang token TikTok yang dipakai langkah 2.
+#   2. pemeriksa kode spark Pikat   (scripts/pikat-spark-check.mjs)  — read-only ke TikTok
+#   3. statistik publik video TikTok (scripts/video-stats-scrape.mjs) — halaman publik
 # Tak mencetak token. Butuh .env.local & .env.sync.local di root runner.
 #
 # Seluruh isi di dalam fungsi: zsh mem-parse fungsi utuh sebelum menjalankannya,
@@ -31,6 +34,8 @@ main() {
   fi
 
   local rc=0
+  /bin/zsh "$RUNNER/scripts/gmvmax-mac-commit.sh" && echo "----- gmvmax-commit OK -----" \
+    || { echo "----- gmvmax-commit exit=$? (detail: logs/gmvmax-commit.log) -----"; rc=1 }
   "$NODE" "$RUNNER/scripts/pikat-spark-check.mjs" || { echo "----- pikat-spark-check exit=$? -----"; rc=1 }
   "$NODE" "$RUNNER/scripts/video-stats-scrape.mjs" || { echo "----- video-stats-scrape exit=$? -----"; rc=1 }
   echo "===== $(date '+%F %T') END selleros-daily rc=$rc ====="
