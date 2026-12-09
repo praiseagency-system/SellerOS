@@ -11,7 +11,7 @@ export const ADVERTISERS = [
   // AsterixSty — MIGRASI AKUN ADS 2026-12-01 (store sama 7495201716088572081).
   // Hari transisi 1 Des kedua akun belanja; mulai 2 Des hanya akun baru.
   // Dijumlahkan, pola sama dengan migrasi Dasfelix. Membership produksi
-  // (gmvmax_tenant_advertisers) diatur di migrasi 0074.
+  // (gmvmax_tenant_advertisers) diatur di migrasi 0075.
   {
     advertiserId: '7608973351255834641',
     storeId: '7495201716088572081',
