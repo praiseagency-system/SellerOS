@@ -36,5 +36,5 @@ export function deltaOf(cur, prev, unit, goodDown = false) {
 export const textLines = (t) => String(t || '').split('\n').map(l => l.replace(/^\s*([-•*]|\d+[.)])\s*/, '').trim()).filter(Boolean)
 
 // Label tindakan Log Optimasi untuk brand (kode mesin → bahasa manusia).
-const TAG_LABEL = { SPARK_BIND: 'Spark diikat', SPARK_UNBIND: 'Spark dilepas', boost: 'Boost', scale: 'Naikkan budget', kill: 'Matikan', exclude: 'Exclude' }
+const TAG_LABEL = { SPARK_BIND: 'Spark diikat', SPARK_UNBIND: 'Spark dilepas', boost: 'Boost', scale: 'Naikkan budget', kill: 'Matikan', exclude: 'Exclude', Setting: 'Setting campaign' }
 export const tagLabel = (t) => TAG_LABEL[t] || t || 'lainnya'

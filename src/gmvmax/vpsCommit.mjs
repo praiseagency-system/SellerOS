@@ -29,6 +29,7 @@ import { findAdvertiser, eligibleAdvertisers, groupByWorkspace } from './adverti
 import { advertiserTargetsForDate } from './sourceModel.mjs'
 import { loadEligibleConnections } from './connections.mjs'
 import { fetchCampaignSettings, persistCampaignSettings } from './campaignSettings.mjs'
+import { logSettingChanges } from './settingsChangeLog.mjs'
 import { fetchBoostSessions, persistBoostSessions, fetchSparkAuth, persistSparkAuth } from './outOfBandCapture.mjs'
 import { openExperimentsFromApprovals, openExperimentsFromSessions, markContamination } from './experimentOpener.mjs'
 import { fetchRegistryInputs, fetchAuthorizedAdvertiserIds } from './featureRegistryFetch.mjs'
@@ -129,6 +130,16 @@ async function processWorkspace({ sb, workspaceId, entries, date, dryRun, now })
           safeLog({ event: 'CAMPAIGN_SETTINGS_CAPTURED', workspace_id: workspaceId, advertiser_id: en.advertiserId, count: written, snapshot_date: date })
         } catch (e) { safeLog({ event: 'CAMPAIGN_SETTINGS_FAILED', workspace_id: workspaceId, advertiser_id: en.advertiserId, level: 'warn', message: e.message }, console.error) }
       }
+    }
+
+    // 4a) Perubahan setting campaign → Log Optimasi (NON-FATAL, default ON;
+    //     GMVMAX_LOG_SETTING_CHANGES=0 mematikan). Sekali per workspace SETELAH
+    //     semua advertiser terpotret. Idempoten (run ulang tak menggandakan).
+    if (!dryRun && process.env.GMVMAX_LOG_SETTING_CHANGES !== '0') {
+      try {
+        const lg = await logSettingChanges(sb, { workspaceId, date, now: new Date(now) })
+        safeLog({ event: 'SETTING_CHANGES_LOGGED', workspace_id: workspaceId, snapshot_date: date, skipped: lg.skipped ?? null, changes: lg.changes, inserted: lg.inserted, updated: lg.updated, unchanged: lg.unchanged })
+      } catch (e) { safeLog({ event: 'SETTING_CHANGES_LOG_FAILED', level: 'warn', workspace_id: workspaceId, snapshot_date: date, message: e.message }, console.error) }
     }
 
     // 4b) POTRET AKSI DI LUAR SELLEROS (NON-FATAL). Sesi boost & otorisasi spark
