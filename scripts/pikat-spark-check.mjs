@@ -58,19 +58,30 @@ if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SECRET_KEY) {
 const { pullIntoInbox, reportToPikat } = await import('../api/_lib/pikat.js')
 const { callBusinessTool, sanitizeAuthCode } = await import('../api/gmvmax/tt-video.js')
 const { judgePreview } = await import('../src/utils/sparkPreview.js')
+const { withRetry, isTransientNetError, isRetryableStatus } = await import('../src/utils/netRetry.js')
+const logRetry = (what) => (e, attempt, delay) => emit({ event: 'PIKAT_CHECK', state: 'RETRY', what, attempt, delay_ms: delay, error: String(e?.cause?.code || e?.message || e).slice(0, 120) })
 
+// Galat jaringan sesaat / 429/502–504 diulang (job jalan tak lama setelah
+// laptop bangun). Semua panggilan idempoten (GET, atau PATCH ke nilai tetap).
 async function service(path, init = {}) {
-  const r = await fetch(`${process.env.SUPABASE_URL}/rest/v1/${path}`, {
-    ...init,
-    headers: {
-      apikey: process.env.SUPABASE_SECRET_KEY, Authorization: `Bearer ${process.env.SUPABASE_SECRET_KEY}`,
-      Accept: 'application/json', ...(init.body ? { 'Content-Type': 'application/json' } : {}), ...(init.headers || {}),
-    },
-  })
-  const t = await r.text()
-  if (!r.ok) throw new Error(`PostgREST ${r.status}: ${t.slice(0, 160)}`)
-  return t.trim() ? JSON.parse(t) : null
+  return withRetry(async () => {
+    const r = await fetch(`${process.env.SUPABASE_URL}/rest/v1/${path}`, {
+      ...init,
+      headers: {
+        apikey: process.env.SUPABASE_SECRET_KEY, Authorization: `Bearer ${process.env.SUPABASE_SECRET_KEY}`,
+        Accept: 'application/json', ...(init.body ? { 'Content-Type': 'application/json' } : {}), ...(init.headers || {}),
+      },
+      signal: AbortSignal.timeout(30000),
+    })
+    const t = await r.text()
+    if (!r.ok) throw Object.assign(new Error(`PostgREST ${r.status}: ${t.slice(0, 160)}`), { retryable: isRetryableStatus(r.status) })
+    return t.trim() ? JSON.parse(t) : null
+  }, { onRetry: logRetry('supabase') })
 }
+
+// Pikat tak terjangkau / waktu habis (9 Des 2026, Asterixsty) = sesaat → ulang.
+// Token Pikat ditolak / balasan salah = bukan sesaat → langsung dilaporkan.
+const pullRetryable = (e) => e?.error === 'pikat_unreachable' || isTransientNetError(e)
 const q = encodeURIComponent
 
 async function boundIds(ws) {
@@ -94,7 +105,7 @@ async function newRows(ws) {
 async function checkWorkspace(ws) {
   const base = { event: 'PIKAT_CHECK', ws: ws.slice(0, 8) }
   if (!DRY) {
-    try { const r = await pullIntoInbox(ws); emit({ ...base, step: 'pull', ...r }) } catch (e) { emit({ ...base, step: 'pull', error: String(e?.message || e).slice(0, 160) }) }
+    try { const r = await withRetry(() => pullIntoInbox(ws), { tries: 3, isRetryable: pullRetryable, onRetry: logRetry('pikat_pull') }); emit({ ...base, step: 'pull', ...r }) } catch (e) { emit({ ...base, step: 'pull', error: String(e?.message || e).slice(0, 160) }) }
   }
   const conn = (await service(`tiktok_connections?workspace_id=eq.${q(ws)}&select=access_token,expires_at,advertiser_id&limit=1`))?.[0]
   const rows = await newRows(ws)
