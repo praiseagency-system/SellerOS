@@ -1,7 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 // reportToPikat dengan database tiruan: tiap path PostgREST dijawab dari tabel kecil.
-const db = vi.hoisted(() => ({ inbox: [], conn: [], auth: [] }))
+const db = vi.hoisted(() => ({ inbox: [], conn: [], auth: [], approvals: [] }))
+// Potret tanggal D diambil worker pagi D+1 (00:30 UTC = 07:30 WIB).
+const nextDay = vi.hoisted(() => (d) => new Date(Date.parse(d + 'T00:00:00Z') + 86400000).toISOString().slice(0, 10))
 vi.mock('./guard.js', () => ({ selectAsUser: vi.fn() }))
 vi.mock('./team.js', () => {
   class TeamError extends Error { constructor(status, error, description) { super(description); this.status = status; this.error = error } }
@@ -15,12 +17,16 @@ vi.mock('./team.js', () => {
     if (path.startsWith('gmvmax_spark_auth')) {
       const adv = /advertiser_id=eq\.(\d+)/.exec(path)?.[1]
       const rows = db.auth.filter(a => !adv || a.advertiser_id === adv)
-      if (path.includes('select=snapshot_date&order')) {
+      if (path.includes('select=snapshot_date,created_at&order')) {
         const d = rows.map(a => a.snapshot_date).sort().reverse()[0]
-        return d ? [{ snapshot_date: d }] : []
+        return d ? [{ snapshot_date: d, created_at: `${d}T00:30:00+00:00`.replace(d, nextDay(d)) }] : []
       }
       const d = /snapshot_date=eq\.([\d-]+)/.exec(path)[1]
       return rows.filter(a => a.snapshot_date === d)
+    }
+    if (path.startsWith('gmvmax_approvals')) {
+      const since = decodeURIComponent(/executed_at=gt\.([^&]+)/.exec(path)[1])
+      return db.approvals.filter(a => a.status === 'EXECUTED' && a.executed_at > since)
     }
     throw new Error('path tak dikenal: ' + path)
   })
@@ -47,6 +53,7 @@ beforeEach(() => {
   db.conn = [{ advertiser_id: NEW }]
   db.inbox = []
   db.auth = []
+  db.approvals = []
 })
 
 describe('activeSparkAuth', () => {
@@ -103,6 +110,26 @@ describe('reportToPikat', () => {
     expect(calls.map(c => c.path.split('/').pop())).toEqual(['spark-status', 'spark-harvest', 'spark-status'])
     expect(calls[1].items).toEqual([{ videoId: vid(8), sparkCode: '#baru', authEndTime: '2027-01-30T00:00:00+00:00', status: 'AUTHORIZED' }])
     expect(calls[2].fullSync).toBeTruthy()
+  })
+
+  // 18 Des 2026: 3 video diikat lewat "Tambah kode" jam 16.49 WIB — sesudah potret
+  // pagi — dan kodenya ada di kotak Pikat sebagai READY. Harus langsung Terikat.
+  it('ikatan manual sesudah potret diambil → langsung BOUND; lepas → PENDING', async () => {
+    db.inbox = [
+      { video_id: vid(1), spark_code: '#a', status: 'READY' },
+      { video_id: vid(2), spark_code: '#b', status: 'BOUND', decided_at: '2026-12-14T06:44:39Z' },
+      { video_id: vid(3), spark_code: '#c', status: 'READY' },
+    ]
+    db.auth = [{ advertiser_id: NEW, snapshot_date: '2026-12-17', item_id: vid(2), ad_auth_status: 'AUTHORIZED', auth_end_time: '2027-12-14T00:00:00+00:00' }]
+    db.approvals = [
+      { action_type: 'SPARK_BIND', status: 'EXECUTED', executed_at: '2026-12-18T09:50:30Z', target: { video_id: vid(1) } },
+      { action_type: 'SPARK_UNBIND', status: 'EXECUTED', executed_at: '2026-12-18T10:00:00Z', target: { video_id: vid(2) } },
+      { action_type: 'SPARK_BIND', status: 'EXECUTED', executed_at: '2026-12-17T09:00:00Z', target: { video_id: vid(3) } }, // sebelum potret
+    ]
+    const { f, calls } = pikatPalsu()
+    await reportToPikat('ws', f)
+    const st = Object.fromEntries(calls[0].items.map(i => [i.videoId, i.status]))
+    expect(st).toEqual({ [vid(1)]: 'BOUND', [vid(2)]: 'PENDING', [vid(3)]: 'PENDING' })
   })
 
   it('Pikat versi lama (tanpa reportedAt) → tak ada permintaan pembersihan', async () => {
