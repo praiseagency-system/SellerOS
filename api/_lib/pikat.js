@@ -230,12 +230,50 @@ export async function pullIntoInbox(workspaceId, fetchImpl = fetch) {
   return { ditarik: feed.items.length, baru: plan.baru, berubah: plan.berubah, dilaporkan, pikat: feed.workspace || null }
 }
 
+// ── Potret otorisasi spark AKUN AKTIF ───────────────────────────────────────
+// Akun aktif = advertiser di Pengaturan → Integrasi (tiktok_connections), akun
+// yang sama tempat kode dari Pikat diikat (src/data/gmvmaxSpark.js).
+//
+// Kenapa disaring per akun (18 Des 2026): AsterixSty pindah akun ads awal Des.
+// Potret "terbaru se-workspace" sempat berisi otorisasi akun LAMA (82 video), dan
+// status itu terkirim ke Pikat sebagai "Terikat" padahal di akun baru baru 4.
+// Workspace tanpa advertiser terpilih memakai potret terbaru se-workspace (lama).
+export async function activeSparkAuth(workspaceId, select = 'item_id,auth_code,ad_auth_status,auth_end_time') {
+  const ws = encodeURIComponent(workspaceId)
+  const conn = await service(`tiktok_connections?workspace_id=eq.${ws}&select=advertiser_id&limit=1`)
+  const adv = conn?.[0]?.advertiser_id ? String(conn[0].advertiser_id) : null
+  const byAdv = adv ? `&advertiser_id=eq.${encodeURIComponent(adv)}` : ''
+  const last = await service(
+    `gmvmax_spark_auth?workspace_id=eq.${ws}${byAdv}&select=snapshot_date&order=snapshot_date.desc&limit=1`
+  )
+  const snapshotDate = last?.[0]?.snapshot_date || null
+  if (!snapshotDate) return { advertiserId: adv, snapshotDate: null, rows: [] }
+  const rows = await service(
+    `gmvmax_spark_auth?workspace_id=eq.${ws}${byAdv}&snapshot_date=eq.${snapshotDate}&select=${select}&limit=5000`
+  ) || []
+  return { advertiserId: adv, snapshotDate, rows }
+}
+
 // ── Status balik ke Pikat ────────────────────────────────────────────────────
-// Vonis kotak masuk + potret otorisasi spark terbaru → status yang dipahami Pikat.
+// Vonis kotak masuk + potret otorisasi spark akun aktif → status yang dipahami Pikat.
 // Dihitung dari database (bukan kiriman browser) supaya tak bisa dipalsukan.
-export function statusForPikat(row, auth, nowMs = Date.now()) {
+//
+// Siapa yang benar soal "terikat":
+//   - potret akun aktif ada → potret itu yang menentukan. Vonis BOUND/ALREADY di
+//     kotak hanya dipercaya bila LEBIH BARU dari potret (diikat setelah potret
+//     diambil); vonis lama bisa milik akun ads sebelumnya.
+//   - belum ada potret → vonis kotak dipercaya (perilaku lama).
+const tglWibIso = (iso) => {
+  const t = Date.parse(String(iso || ''))
+  return Number.isFinite(t) ? new Date(t + 7 * 3600000).toISOString().slice(0, 10) : null
+}
+
+export function statusForPikat(row, auth, nowMs = Date.now(), { snapshotDate = null } = {}) {
   const base = { videoId: String(row.video_id), sparkCode: row.spark_code }
-  const bound = row.status === 'BOUND' || row.status === 'ALREADY' || auth?.ad_auth_status === 'AUTHORIZED'
+  const vonisTerikat = row.status === 'BOUND' || row.status === 'ALREADY'
+  const vonisBaru = !snapshotDate ||
+    (row.status === 'BOUND' && (tglWibIso(row.decided_at) || '') >= String(snapshotDate))
+  const bound = auth?.ad_auth_status === 'AUTHORIZED' || (vonisTerikat && vonisBaru)
   if (auth?.ad_auth_status === 'EXPIRED') return { ...base, status: 'EXPIRED', authEndTime: auth.auth_end_time || null }
   if (bound) {
     const end = auth?.auth_end_time || null
@@ -251,50 +289,76 @@ export function statusForPikat(row, auth, nowMs = Date.now()) {
   }
 }
 
+// Batas Pikat per kiriman (MAKS_LAPORAN di Pikat) dan batas baca kotak masuk.
+export const LAPOR_PER_KIRIM = 1000
+const BACA_PER_HALAMAN = 1000            // = max-rows PostgREST Supabase
+const BACA_MAKS = 20000
+
+async function allInboxRows(workspaceId) {
+  const out = []
+  for (let from = 0; from < BACA_MAKS; from += BACA_PER_HALAMAN) {
+    const rows = await service(
+      `pikat_spark_inbox?workspace_id=eq.${encodeURIComponent(workspaceId)}` +
+      `&select=video_id,spark_code,status,preview,decided_at&order=video_id.asc&offset=${from}&limit=${BACA_PER_HALAMAN}`
+    ) || []
+    out.push(...rows)
+    if (rows.length < BACA_PER_HALAMAN) return { rows: out, complete: true }
+  }
+  return { rows: out, complete: false }
+}
+
+// Laporan LENGKAP: semua kode di kotak, dikirim per 1000. Dulu hanya 1000 baris
+// terbaru yang terkirim, sehingga status video di luar jendela itu (mis. "Terikat"
+// dari akun ads lama) tertinggal selamanya di Pikat.
+//
+// Urutan:
+//   1. semua status kotak, per 1000 → Pikat membalas `reportedAt` (jam Pikat)
+//   2. panen ulang otorisasi akun aktif (spark-harvest) — status hasil panen
+//      ikut tertulis ulang SETELAH (1), jadi tak ikut terhapus di langkah 3
+//   3. `fullSync.since` = reportedAt potongan pertama → Pikat menghapus status
+//      yang tak ditulis ulang kali ini (sisa akun lama / kode yang sudah hilang
+//      dari kotak). Status "Diminta tim Ads" (REQUESTED) tak disentuh Pikat.
+// Jam Pikat sendiri yang dipakai — tak bergantung jam laptop/Vercel. Pikat versi
+// lama tak membalas `reportedAt` → pembersihan dilewati, aman.
 export async function reportToPikat(workspaceId, fetchImpl = fetch) {
   const token = await readLinkToken(workspaceId)
   if (!token) throw new TeamError(404, 'not_connected', 'Pikat belum tersambung untuk workspace ini.')
-  const rows = await service(
-    `pikat_spark_inbox?workspace_id=eq.${encodeURIComponent(workspaceId)}` +
-    '&select=video_id,spark_code,status,preview&order=updated_at.desc&limit=1000'
-  ) || []
+  const { rows, complete } = await allInboxRows(workspaceId)
   if (!rows.length) return { reported: 0 }
-  const last = await service(
-    `gmvmax_spark_auth?workspace_id=eq.${encodeURIComponent(workspaceId)}&select=snapshot_date&order=snapshot_date.desc&limit=1`
-  )
-  const authOf = new Map()
-  if (last?.[0]?.snapshot_date) {
-    const ids = rows.map(r => r.video_id)
-    const parts = await Promise.all(chunk(ids, 100).map(part => service(
-      `gmvmax_spark_auth?workspace_id=eq.${encodeURIComponent(workspaceId)}&snapshot_date=eq.${last[0].snapshot_date}` +
-      `&item_id=in.(${part.join(',')})&select=item_id,ad_auth_status,auth_end_time`
-    )))
-    for (const x of parts.flat()) if (x) authOf.set(String(x.item_id), x)
+  const { snapshotDate, rows: auth } = await activeSparkAuth(workspaceId)
+  const authOf = new Map(auth.map(a => [String(a.item_id), a]))
+  const nowMs = Date.now()
+  const items = rows.map(r => statusForPikat(r, authOf.get(String(r.video_id)), nowMs, { snapshotDate }))
+
+  let since = null
+  for (const part of chunk(items, LAPOR_PER_KIRIM)) {
+    const j = await postPikat(token, '/api/v1/selleros/spark-status', { items: part }, fetchImpl)
+    since ||= j?.reportedAt || null
   }
-  const items = rows.map(r => statusForPikat(r, authOf.get(String(r.video_id))))
-  const r = await fetchImpl(`${pikatBaseUrl()}/api/v1/selleros/spark-status`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify({ items }),
-  })
-  if (r.status === 401) throw new TeamError(401, 'pikat_token_rejected', 'Token Pikat ditolak — buat token baru di Pikat.')
-  if (!r.ok) throw new TeamError(502, 'pikat_error', `Pikat membalas ${r.status} saat menerima status.`)
-  return { reported: items.length }
+  // Kotak terpotong (> BACA_MAKS) = laporan tak lengkap → jangan bersihkan apa pun.
+  let dibersihkan = null
+  if (since && complete) {
+    const panen = panenItems(auth)
+    if (panen.length) await postPikat(token, '/api/v1/selleros/spark-harvest', { items: panen }, fetchImpl)
+    const j = await postPikat(token, '/api/v1/selleros/spark-status', { items: [], fullSync: { since } }, fetchImpl)
+    dibersihkan = Number.isFinite(j?.cleared) ? j.cleared : null
+  }
+  return { reported: items.length, dibersihkan }
 }
 
 // ── F3 panen kode & F4 permintaan kode ──────────────────────────────────────
 // Dikirim tiap tarikan. Keduanya dihitung dari data yang SUDAH dimiliki worker
 // harian (gmvmax_spark_auth & gmvmax_creatives) — tak ada panggilan TikTok baru.
+// Hanya potret akun aktif: kode/otorisasi akun lama tak boleh dipanen, dan video
+// yang hanya terikat di akun lama tetap boleh dimintakan kodenya.
+// F3: otorisasi akun aktif yang membawa kode → dikirim ke Pikat (spark-harvest).
+export function panenItems(auth) {
+  return (auth || []).filter(a => a.auth_code && (a.ad_auth_status === 'AUTHORIZED' || a.ad_auth_status === 'EXPIRED'))
+    .map(a => ({ videoId: String(a.item_id), sparkCode: a.auth_code, authEndTime: a.auth_end_time || null, status: a.ad_auth_status }))
+}
 
 async function latestSparkAuth(workspaceId) {
-  const last = await service(
-    `gmvmax_spark_auth?workspace_id=eq.${encodeURIComponent(workspaceId)}&select=snapshot_date&order=snapshot_date.desc&limit=1`
-  )
-  if (!last?.[0]?.snapshot_date) return []
-  return await service(
-    `gmvmax_spark_auth?workspace_id=eq.${encodeURIComponent(workspaceId)}&snapshot_date=eq.${last[0].snapshot_date}` +
-    '&select=item_id,auth_code,ad_auth_status,auth_end_time&limit=5000'
-  ) || []
+  return (await activeSparkAuth(workspaceId)).rows
 }
 
 // F4 (keputusan user 30 Sep 2026): yang diminta ke kreator HANYA video yang tim Ads
@@ -357,8 +421,7 @@ export async function harvestAndRequest(workspaceId, fetchImpl = fetch) {
 
   // F3: kode aktif mengisi video Pikat yang kodenya kosong / ditolak; kode EXPIRED
   // hanya menandai video Pikat yang cocok sebagai Kedaluwarsa (tak mengisi kode).
-  const panen = auth.filter(a => a.auth_code && (a.ad_auth_status === 'AUTHORIZED' || a.ad_auth_status === 'EXPIRED'))
-    .map(a => ({ videoId: String(a.item_id), sparkCode: a.auth_code, authEndTime: a.auth_end_time || null, status: a.ad_auth_status }))
+  const panen = panenItems(auth)
   const hasilPanen = panen.length ? await postPikat(token, '/api/v1/selleros/spark-harvest', { items: panen }, fetchImpl) : { cocok: 0, diisi: 0 }
 
   // F4: set penuh dari pipeline "Minta kode" (kosong pun dikirim — menghapus yang sudah beres).

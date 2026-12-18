@@ -55,7 +55,7 @@ if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SECRET_KEY) {
 
 // Modul server yang sudah ada (dipakai endpoint Vercel) — env di atas wajib
 // terpasang sebelum dipakai (mereka membaca env saat dipanggil).
-const { pullIntoInbox, reportToPikat } = await import('../api/_lib/pikat.js')
+const { pullIntoInbox, reportToPikat, activeSparkAuth } = await import('../api/_lib/pikat.js')
 const { callBusinessTool, sanitizeAuthCode } = await import('../api/gmvmax/tt-video.js')
 const { judgePreview } = await import('../src/utils/sparkPreview.js')
 const { withRetry, isTransientNetError, isRetryableStatus } = await import('../src/utils/netRetry.js')
@@ -84,12 +84,11 @@ async function service(path, init = {}) {
 const pullRetryable = (e) => e?.error === 'pikat_unreachable' || isTransientNetError(e)
 const q = encodeURIComponent
 
+// Video yang sudah terotorisasi di AKUN ADS AKTIF (bukan potret se-workspace:
+// setelah pindah akun, otorisasi akun lama tak boleh membuat kode dicap ALREADY).
 async function boundIds(ws) {
-  const last = await service(`gmvmax_spark_auth?workspace_id=eq.${q(ws)}&select=snapshot_date&order=snapshot_date.desc&limit=1`)
-  const d = last?.[0]?.snapshot_date
-  if (!d) return new Set()
-  const rows = await service(`gmvmax_spark_auth?workspace_id=eq.${q(ws)}&snapshot_date=eq.${q(d)}&select=item_id,ad_auth_status&limit=5000`)
-  return new Set((rows || []).filter(r => r.ad_auth_status !== 'EXPIRED').map(r => String(r.item_id)))
+  const { rows } = await activeSparkAuth(ws, 'item_id,ad_auth_status')
+  return new Set(rows.filter(r => r.ad_auth_status !== 'EXPIRED').map(r => String(r.item_id)))
 }
 
 async function newRows(ws) {

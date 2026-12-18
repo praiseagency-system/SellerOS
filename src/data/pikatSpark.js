@@ -7,6 +7,7 @@ import { judgePreview } from '../utils/sparkPreview'
 import { postJson as post } from '../lib/apiClient'
 import { getCurrentWorkspaceId } from '../utils/workspace'
 import { fetchSparkInfo, proposeSparkBind } from './gmvmaxSpark'
+import { getConnection } from './tiktokConnection'
 
 // Status yang masih menunggu keputusan tim Ads (tampil di tab utama).
 export const OPEN_STATUSES = ['NEW', 'READY', 'INVALID', 'MISMATCH', 'FAILED']
@@ -97,14 +98,20 @@ export async function listInbox() {
 
 // Video yang sudah terikat menurut potret spark_auth terbaru dari worker —
 // menangkap ikatan yang dibuat di luar kotak ini (tempel manual / Ads Manager).
+// Hanya AKUN ADS AKTIF (Pengaturan → Integrasi): setelah pindah akun, otorisasi
+// akun lama tak boleh membuat kode dicap "sudah terikat" (sama dengan
+// activeSparkAuth di api/_lib/pikat.js).
 export async function loadBoundVideoIds() {
   const wsId = wsOrThrow()
-  const { data: last } = await supabase.from('gmvmax_spark_auth')
-    .select('snapshot_date').eq('workspace_id', wsId)
+  const conn = await getConnection(wsId).catch(() => null)
+  const adv = conn?.advertiser_id ? String(conn.advertiser_id) : null
+  const scoped = (q) => (adv ? q.eq('advertiser_id', adv) : q)
+  const { data: last } = await scoped(supabase.from('gmvmax_spark_auth')
+    .select('snapshot_date').eq('workspace_id', wsId))
     .order('snapshot_date', { ascending: false }).limit(1).maybeSingle()
   if (!last?.snapshot_date) return new Set()
-  const { data } = await supabase.from('gmvmax_spark_auth')
-    .select('item_id, ad_auth_status').eq('workspace_id', wsId).eq('snapshot_date', last.snapshot_date)
+  const { data } = await scoped(supabase.from('gmvmax_spark_auth')
+    .select('item_id, ad_auth_status').eq('workspace_id', wsId).eq('snapshot_date', last.snapshot_date))
     .limit(5000)
   return new Set((data || []).filter(r => r.ad_auth_status !== 'EXPIRED').map(r => String(r.item_id)))
 }

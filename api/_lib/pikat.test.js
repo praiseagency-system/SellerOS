@@ -91,6 +91,24 @@ describe('statusForPikat', () => {
     expect(statusForPikat(row('NEW'), null, NOW).status).toBe('PENDING')
     expect(statusForPikat(row('DISMISSED'), null, NOW).status).toBe('DISMISSED')
   })
+
+  // 18 Des 2026: AsterixSty pindah akun ads. Vonis "terikat" yang lebih tua dari
+  // potret akun aktif bisa milik akun lama → potret yang menentukan.
+  it('ada potret akun aktif → vonis BOUND/ALREADY lama tak dipercaya', () => {
+    const opt = { snapshotDate: '2026-12-17' }
+    const lama = { ...row('BOUND'), decided_at: '2026-11-20T03:00:00Z' }
+    expect(statusForPikat(lama, null, NOW, opt).status).toBe('PENDING')
+    expect(statusForPikat(row('ALREADY'), null, NOW, opt).status).toBe('PENDING')
+  })
+  it('diikat setelah potret diambil (tanggal WIB) → tetap BOUND', () => {
+    const opt = { snapshotDate: '2026-12-17' }
+    expect(statusForPikat({ ...row('BOUND'), decided_at: '2026-12-18T09:28:46Z' }, null, NOW, opt).status).toBe('BOUND')
+    // 17 Des 20:00 UTC = 18 Des 03:00 WIB
+    expect(statusForPikat({ ...row('BOUND'), decided_at: '2026-12-17T20:00:00Z' }, null, NOW, { snapshotDate: '2026-12-18' }).status).toBe('BOUND')
+  })
+  it('potret akun aktif menyatakan AUTHORIZED → BOUND apa pun vonis kotaknya', () => {
+    expect(statusForPikat(row('READY'), { ad_auth_status: 'AUTHORIZED', auth_end_time: '2026-10-27 00:00:00' }, NOW, { snapshotDate: '2026-12-17' }).status).toBe('BOUND')
+  })
 })
 
 describe('planInbox — metrik', () => {
