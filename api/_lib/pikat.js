@@ -10,6 +10,7 @@
 //   pull                  → owner & editor (viewer hanya membaca kotaknya)
 import { selectAsUser } from './guard.js'
 import { service, TeamError } from './team.js'
+import { kodeKedaluwarsa } from '../../src/utils/sparkPreview.js'
 
 export const PIKAT_ERR = TeamError
 const isUuid = (v) => /^[0-9a-f-]{36}$/i.test(v || '')
@@ -296,6 +297,11 @@ export function statusForPikat(row, auth, nowMs = Date.now(), { snapshotDate = n
     const end = auth?.auth_end_time || null
     const lewat = end && Date.parse(String(end).replace(' ', 'T')) <= nowMs
     return { ...base, status: lewat ? 'EXPIRED' : 'BOUND', authEndTime: end }
+  }
+  // Ditolak/gagal karena izinnya sudah habis → Kedaluwarsa di Pikat, bukan "tidak valid"
+  // (kreator tak ditagih ulang kode yang sebenarnya sah).
+  if (kodeKedaluwarsa(row)) {
+    return { ...base, status: 'EXPIRED', authEndTime: row.preview?.auth_end_time || null, detail: row.preview?.error || '' }
   }
   switch (row.status) {
     case 'INVALID': return { ...base, status: 'INVALID', detail: row.preview?.error || '' }

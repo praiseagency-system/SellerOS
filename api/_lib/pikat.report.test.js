@@ -140,3 +140,13 @@ describe('reportToPikat', () => {
     expect(r.dibersihkan).toBeNull()
   })
 })
+
+describe('statusForPikat — kode kedaluwarsa', () => {
+  it('INVALID/FAILED karena kedaluwarsa → EXPIRED (kotak Kedaluwarsa di Pikat)', async () => {
+    const { statusForPikat } = await import('./pikat.js')
+    const r = statusForPikat({ video_id: vid(1), spark_code: '#a', status: 'INVALID', preview: { error: 'izin spark sudah kedaluwarsa', expired: true, auth_end_time: '2026-12-01 10:00:00' } }, null)
+    expect(r).toMatchObject({ status: 'EXPIRED', authEndTime: '2026-12-01 10:00:00' })
+    expect(statusForPikat({ video_id: vid(2), spark_code: '#b', status: 'FAILED', preview: { error: 'Authorization has expired' } }, null).status).toBe('EXPIRED')
+    expect(statusForPikat({ video_id: vid(3), spark_code: '#c', status: 'INVALID', preview: { error: 'Post code is incorrect' } }, null).status).toBe('INVALID')
+  })
+})

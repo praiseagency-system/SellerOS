@@ -9,6 +9,7 @@ import {
   getPikatLink, pullPikat, reportPikat, harvestPikat, listInbox, loadBoundVideoIds, loadAdsStats, previewRow, bindRow, dismissRows,
   OPEN_STATUSES,
 } from '../../data/pikatSpark'
+import { kodeKedaluwarsa } from '../../utils/sparkPreview'
 import { APPROVAL_EVENT } from '../../data/gmvmaxApprovals'
 import { tiktokVideoUrl, fmtRpC } from './ui'
 import { usePaged, Pager } from '../ui/DataTable'
@@ -33,6 +34,8 @@ const STATUS = {
   BOUND: { label: 'Diikat dari sini', tone: 'bg-emerald-500/15 text-emerald-400' },
   DISMISSED: { label: 'Diabaikan', tone: 'bg-fill/10 text-ink-faint' },
 }
+// Izin sudah habis: tak bisa diikat, kreator perlu membuat kode baru (Pikat: Kedaluwarsa).
+const KEDALUWARSA = { label: 'Kode kedaluwarsa', tone: 'bg-fill/10 text-ink-muted' }
 const SUMBER = { campaign: 'Campaign', sample: 'Sampel', manual: 'Input manual' }
 
 // READY + approval_id = sudah diajukan, menunggu disetujui di lonceng.
@@ -49,10 +52,11 @@ const STAGE_MATCH = {
 }
 
 const FILTERS = [
-  { id: 'open', label: 'Perlu keputusan', match: r => OPEN_STATUSES.includes(r.status) && !diLonceng(r) },
+  { id: 'open', label: 'Perlu keputusan', match: r => OPEN_STATUSES.includes(r.status) && !diLonceng(r) && !kodeKedaluwarsa(r) },
   { id: 'ready', label: 'Siap diajukan', match: r => r.status === 'READY' && !r.approval_id },
   { id: 'lonceng', label: 'Menunggu di lonceng', match: diLonceng },
-  { id: 'cek', label: 'Perlu dicek', match: r => ['INVALID', 'MISMATCH', 'FAILED'].includes(r.status) },
+  { id: 'cek', label: 'Perlu dicek', match: r => ['INVALID', 'MISMATCH', 'FAILED'].includes(r.status) && !kodeKedaluwarsa(r) },
+  { id: 'expired', label: 'Kedaluwarsa', match: kodeKedaluwarsa },
   { id: 'bound', label: 'Sudah terikat', match: r => ['ALREADY', 'BOUND'].includes(r.status) },
   { id: 'dismissed', label: 'Diabaikan', match: r => r.status === 'DISMISSED' },
 ]
@@ -344,7 +348,7 @@ export default function PikatInboxSection({ boundIds: boundFromList, onBound, st
               <span className="text-right">Aksi</span>
             </div>
             {pg.paged.map(({ row: r, ads: a, p }) => {
-              const st = diLonceng(r) ? LONCENG : (STATUS[r.status] || STATUS.NEW)
+              const st = diLonceng(r) ? LONCENG : kodeKedaluwarsa(r) ? KEDALUWARSA : (STATUS[r.status] || STATUS.NEW)
               const umurDari = r.uploaded_at || r.recorded_at
               const umur = umurDari && loadedAt ? Math.max(0, Math.floor((loadedAt - Date.parse(umurDari)) / 86400000)) : null
               const judul = r.preview?.title || r.label || '(tanpa judul)'
