@@ -104,11 +104,12 @@ async function newRows(ws) {
 }
 
 // READY yang dinilai sebelum aturan kedaluwarsa (19 Des 2026) — lihat perluCekUlang.
-// Diperiksa ulang dengan sisa jatah MAX sesudah kode NEW, terbaru dulu.
+// Diperiksa ulang dengan sisa jatah MAX sesudah kode NEW, TERLAMA dulu (paling
+// mungkin sudah habis). 19 Des 2026: ±4.700 baris READY lama → beberapa hari.
 async function staleReadyRows(ws) {
   const out = []
   for (let from = 0; from < 10000; from += 1000) {
-    const rows = await service(`pikat_spark_inbox?workspace_id=eq.${q(ws)}&status=eq.READY&approval_id=is.null&select=id,video_id,spark_code,status,approval_id,preview&order=recorded_at.desc.nullslast&offset=${from}&limit=1000`)
+    const rows = await service(`pikat_spark_inbox?workspace_id=eq.${q(ws)}&status=eq.READY&approval_id=is.null&select=id,video_id,spark_code,status,approval_id,preview&order=recorded_at.asc.nullsfirst&offset=${from}&limit=1000`)
     out.push(...(rows || []).filter(perluCekUlang))
     if (!rows || rows.length < 1000) break
   }
