@@ -26,9 +26,36 @@ export function izinHabis(info, nowMs = Date.now()) {
   return null
 }
 
-// Baris kotak masuk yang ditolak/gagal karena kodenya sudah kedaluwarsa.
-export const kodeKedaluwarsa = (row) =>
-  ['INVALID', 'FAILED'].includes(row?.status) && (!!row?.preview?.expired || pesanKedaluwarsa(row?.preview?.error))
+// READY yang tanggal habis izinnya (dicatat saat pratinjau) sudah lewat: kode
+// itu tak bisa diikat lagi walau dulu cocok.
+export const izinSiapLewat = (row, nowMs = Date.now()) => {
+  const end = row?.preview?.auth_end_time
+  return row?.status === 'READY' && !!end && tglTikTok(end) <= nowMs
+}
+
+// Baris kotak masuk yang kodenya sudah kedaluwarsa: ditolak/gagal karena itu,
+// atau READY yang izinnya habis sebelum sempat diikat.
+export const kodeKedaluwarsa = (row, nowMs = Date.now()) =>
+  (['INVALID', 'FAILED'].includes(row?.status) && (!!row?.preview?.expired || pesanKedaluwarsa(row?.preview?.error)))
+  || izinSiapLewat(row, nowMs)
+
+// ── Periksa ulang READY lama (19 Des 2026) ──────────────────────────────────
+// Kode yang dinilai READY sebelum aturan kedaluwarsa ada tak pernah diperiksa
+// lagi (pemeriksa harian hanya mengambil NEW), jadi kode yang sudah habis tetap
+// "Menunggu diikat" di Pikat. Penandanya: preview READY baru SELALU berisi kunci
+// auth_end_time (null bila TikTok tak menyebutnya); READY tanpa kunci itu = belum
+// dinilai dengan aturan ini.
+export const perluCekUlang = (row) =>
+  row?.status === 'READY' && !row?.approval_id && !(row?.preview && 'auth_end_time' in row.preview)
+
+// Hasil periksa ulang hanya boleh memindahkan kode ke Kedaluwarsa atau
+// memperbarui pratinjau READY-nya. Penolakan lain (kode dicabut, salah, milik
+// video lain) tidak dicap di sini, supaya kreator tak ditagih ulang tanpa
+// diperiksa tim; baris diberi tanda supaya tak diperiksa tiap hari.
+export function vonisCekUlang(row, verdict) {
+  if (verdict.status === 'READY' || kodeKedaluwarsa(verdict)) return verdict
+  return { status: 'READY', preview: { ...(row.preview || {}), auth_end_time: null } }
+}
 
 // Keputusan pratinjau — supaya aturannya teruji tanpa TikTok.
 export function judgePreview(row, info, error, boundIds, nowMs = Date.now()) {
@@ -50,5 +77,5 @@ export function judgePreview(row, info, error, boundIds, nowMs = Date.now()) {
       auth_end_time: typeof habis === 'string' ? habis : null,
     } }
   }
-  return { status: 'READY', preview }
+  return { status: 'READY', preview: { ...preview, auth_end_time: pickAuth(info)?.auth_end_time || null } }
 }

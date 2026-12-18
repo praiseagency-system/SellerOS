@@ -300,7 +300,7 @@ export function statusForPikat(row, auth, nowMs = Date.now(), { snapshotDate = n
   }
   // Ditolak/gagal karena izinnya sudah habis → Kedaluwarsa di Pikat, bukan "tidak valid"
   // (kreator tak ditagih ulang kode yang sebenarnya sah).
-  if (kodeKedaluwarsa(row)) {
+  if (kodeKedaluwarsa(row, nowMs)) {
     return { ...base, status: 'EXPIRED', authEndTime: row.preview?.auth_end_time || null, detail: row.preview?.error || '' }
   }
   switch (row.status) {

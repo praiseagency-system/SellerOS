@@ -148,5 +148,8 @@ describe('statusForPikat — kode kedaluwarsa', () => {
     expect(r).toMatchObject({ status: 'EXPIRED', authEndTime: '2026-12-01 10:00:00' })
     expect(statusForPikat({ video_id: vid(2), spark_code: '#b', status: 'FAILED', preview: { error: 'Authorization has expired' } }, null).status).toBe('EXPIRED')
     expect(statusForPikat({ video_id: vid(3), spark_code: '#c', status: 'INVALID', preview: { error: 'Post code is incorrect' } }, null).status).toBe('INVALID')
+    const siap = { video_id: vid(4), spark_code: '#d', status: 'READY', preview: { auth_end_time: '2026-12-01 10:00:00' } }
+    expect(statusForPikat(siap, null, Date.parse('2026-12-18T00:00:00Z'))).toMatchObject({ status: 'EXPIRED', authEndTime: '2026-12-01 10:00:00' })
+    expect(statusForPikat({ ...siap, preview: { auth_end_time: '2027-01-01 10:00:00' } }, null, Date.parse('2026-12-18T00:00:00Z')).status).toBe('PENDING')
   })
 })
