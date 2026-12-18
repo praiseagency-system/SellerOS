@@ -243,15 +243,18 @@ export async function activeSparkAuth(workspaceId, select = 'item_id,auth_code,a
   const conn = await service(`tiktok_connections?workspace_id=eq.${ws}&select=advertiser_id&limit=1`)
   const adv = conn?.[0]?.advertiser_id ? String(conn[0].advertiser_id) : null
   const byAdv = adv ? `&advertiser_id=eq.${encodeURIComponent(adv)}` : ''
+  // created_at baris potret = kapan potret diambil (worker pagi). Ikatan yang
+  // dieksekusi SESUDAH jam ini belum tercermin di potret.
   const last = await service(
-    `gmvmax_spark_auth?workspace_id=eq.${ws}${byAdv}&select=snapshot_date&order=snapshot_date.desc&limit=1`
+    `gmvmax_spark_auth?workspace_id=eq.${ws}${byAdv}&select=snapshot_date,created_at&order=snapshot_date.desc,created_at.desc&limit=1`
   )
   const snapshotDate = last?.[0]?.snapshot_date || null
-  if (!snapshotDate) return { advertiserId: adv, snapshotDate: null, rows: [] }
+  const capturedAt = last?.[0]?.created_at || null
+  if (!snapshotDate) return { advertiserId: adv, snapshotDate: null, capturedAt: null, rows: [] }
   const rows = await service(
     `gmvmax_spark_auth?workspace_id=eq.${ws}${byAdv}&snapshot_date=eq.${snapshotDate}&select=${select}&limit=5000`
   ) || []
-  return { advertiserId: adv, snapshotDate, rows }
+  return { advertiserId: adv, snapshotDate, capturedAt, rows }
 }
 
 // ── Status balik ke Pikat ────────────────────────────────────────────────────
@@ -263,16 +266,30 @@ export async function activeSparkAuth(workspaceId, select = 'item_id,auth_code,a
 //     kotak hanya dipercaya bila LEBIH BARU dari potret (diikat setelah potret
 //     diambil); vonis lama bisa milik akun ads sebelumnya.
 //   - belum ada potret → vonis kotak dipercaya (perilaku lama).
+//   - ikat/lepas yang DIEKSEKUSI SellerOS sesudah potret diambil (`ikatan`,
+//     dari gmvmax_approvals) menang atas potret: termasuk ikatan manual
+//     ("Tambah kode") yang tak lewat kotak Pikat (18 Des 2026: 3 video diikat
+//     sore hari tak muncul sebagai Terikat sampai potret besok pagi).
 const tglWibIso = (iso) => {
   const t = Date.parse(String(iso || ''))
   return Number.isFinite(t) ? new Date(t + 7 * 3600000).toISOString().slice(0, 10) : null
 }
 
-export function statusForPikat(row, auth, nowMs = Date.now(), { snapshotDate = null } = {}) {
+export function statusForPikat(row, auth, nowMs = Date.now(), { snapshotDate = null, capturedAt = null, ikatan = null } = {}) {
   const base = { videoId: String(row.video_id), sparkCode: row.spark_code }
+  if (ikatan === 'UNBIND') return { ...base, status: 'PENDING' }
+  if (ikatan === 'BIND') {
+    // Kode baru → izin baru; tanggal habis dari potret lama tak berlaku lagi.
+    return { ...base, status: 'BOUND', authEndTime: null }
+  }
   const vonisTerikat = row.status === 'BOUND' || row.status === 'ALREADY'
-  const vonisBaru = !snapshotDate ||
-    (row.status === 'BOUND' && (tglWibIso(row.decided_at) || '') >= String(snapshotDate))
+  const lebihBaru = () => {
+    const t = Date.parse(String(row.decided_at || ''))
+    const c = Date.parse(String(capturedAt || ''))
+    if (Number.isFinite(t) && Number.isFinite(c)) return t > c
+    return (tglWibIso(row.decided_at) || '') >= String(snapshotDate)
+  }
+  const vonisBaru = !snapshotDate || (row.status === 'BOUND' && lebihBaru())
   const bound = auth?.ad_auth_status === 'AUTHORIZED' || (vonisTerikat && vonisBaru)
   if (auth?.ad_auth_status === 'EXPIRED') return { ...base, status: 'EXPIRED', authEndTime: auth.auth_end_time || null }
   if (bound) {
@@ -287,6 +304,31 @@ export function statusForPikat(row, auth, nowMs = Date.now(), { snapshotDate = n
     case 'DISMISSED': return { ...base, status: 'DISMISSED' }
     default: return { ...base, status: 'PENDING' }
   }
+}
+
+// Ikat/lepas yang dieksekusi SellerOS sesudah `sinceIso` → video → 'BIND'|'UNBIND'
+// (yang terakhir menang). Semua jalur ikat (kotak Pikat via 🔔, "Tambah kode",
+// Spark Binding) mencatat approval SPARK_BIND/SPARK_UNBIND berstatus EXECUTED.
+export function petaIkatan(approvals) {
+  const out = new Map()
+  const urut = [...(approvals || [])].sort((a, b) => String(a.executed_at).localeCompare(String(b.executed_at)))
+  for (const a of urut) {
+    const v = a?.target?.video_id || a?.execution_result?.read_back?.item_id
+    if (!v || !/^\d{8,25}$/.test(String(v))) continue
+    if (a.action_type === 'SPARK_BIND') out.set(String(v), 'BIND')
+    else if (a.action_type === 'SPARK_UNBIND') out.set(String(v), 'UNBIND')
+  }
+  return out
+}
+
+async function ikatanSejak(workspaceId, sinceIso) {
+  const rows = await service(
+    `gmvmax_approvals?workspace_id=eq.${encodeURIComponent(workspaceId)}` +
+    '&action_type=in.(SPARK_BIND,SPARK_UNBIND)&status=eq.EXECUTED' +
+    `&executed_at=gt.${encodeURIComponent(sinceIso)}` +
+    '&select=action_type,target,execution_result,executed_at&order=executed_at.asc&limit=1000'
+  ) || []
+  return petaIkatan(rows)
 }
 
 // Batas Pikat per kiriman (MAKS_LAPORAN di Pikat) dan batas baca kotak masuk.
@@ -325,10 +367,12 @@ export async function reportToPikat(workspaceId, fetchImpl = fetch) {
   if (!token) throw new TeamError(404, 'not_connected', 'Pikat belum tersambung untuk workspace ini.')
   const { rows, complete } = await allInboxRows(workspaceId)
   if (!rows.length) return { reported: 0 }
-  const { snapshotDate, rows: auth } = await activeSparkAuth(workspaceId)
+  const { snapshotDate, capturedAt, rows: auth } = await activeSparkAuth(workspaceId)
   const authOf = new Map(auth.map(a => [String(a.item_id), a]))
+  const ikatanOf = capturedAt ? await ikatanSejak(workspaceId, capturedAt) : new Map()
   const nowMs = Date.now()
-  const items = rows.map(r => statusForPikat(r, authOf.get(String(r.video_id)), nowMs, { snapshotDate }))
+  const items = rows.map(r => statusForPikat(r, authOf.get(String(r.video_id)), nowMs,
+    { snapshotDate, capturedAt, ikatan: ikatanOf.get(String(r.video_id)) || null }))
 
   let since = null
   for (const part of chunk(items, LAPOR_PER_KIRIM)) {
