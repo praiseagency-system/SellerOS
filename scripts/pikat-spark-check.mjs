@@ -11,6 +11,8 @@
 //   2. periksa kode NEW ke TikTok (tt_video_info_get, READ-ONLY — tidak mengikat
 //      apa pun), keputusan memakai aturan yang sama dengan browser
 //      (utils/sparkPreview.js), lalu simpan hasilnya
+//      + sisa jatah: periksa ulang READY lama yang dinilai sebelum aturan
+//      kedaluwarsa (19 Des 2026) — hanya bisa memindahkannya ke Kedaluwarsa
 //   3. laporkan status ke Spark Center Pikat (reportToPikat)
 // Mengikat TETAP lewat lonceng persetujuan di aplikasi — skrip ini tidak pernah
 // mengikat atau membelanjakan apa pun.
@@ -57,7 +59,7 @@ if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SECRET_KEY) {
 // terpasang sebelum dipakai (mereka membaca env saat dipanggil).
 const { pullIntoInbox, reportToPikat, activeSparkAuth } = await import('../api/_lib/pikat.js')
 const { callBusinessTool, sanitizeAuthCode } = await import('../api/gmvmax/tt-video.js')
-const { judgePreview } = await import('../src/utils/sparkPreview.js')
+const { judgePreview, perluCekUlang, vonisCekUlang } = await import('../src/utils/sparkPreview.js')
 const { withRetry, isTransientNetError, isRetryableStatus } = await import('../src/utils/netRetry.js')
 const logRetry = (what) => (e, attempt, delay) => emit({ event: 'PIKAT_CHECK', state: 'RETRY', what, attempt, delay_ms: delay, error: String(e?.cause?.code || e?.message || e).slice(0, 120) })
 
@@ -101,6 +103,18 @@ async function newRows(ws) {
   return out
 }
 
+// READY yang dinilai sebelum aturan kedaluwarsa (19 Des 2026) — lihat perluCekUlang.
+// Diperiksa ulang dengan sisa jatah MAX sesudah kode NEW, terbaru dulu.
+async function staleReadyRows(ws) {
+  const out = []
+  for (let from = 0; from < 10000; from += 1000) {
+    const rows = await service(`pikat_spark_inbox?workspace_id=eq.${q(ws)}&status=eq.READY&approval_id=is.null&select=id,video_id,spark_code,status,approval_id,preview&order=recorded_at.desc.nullslast&offset=${from}&limit=1000`)
+    out.push(...(rows || []).filter(perluCekUlang))
+    if (!rows || rows.length < 1000) break
+  }
+  return out
+}
+
 async function checkWorkspace(ws) {
   const base = { event: 'PIKAT_CHECK', ws: ws.slice(0, 8) }
   if (!DRY) {
@@ -110,12 +124,16 @@ async function checkWorkspace(ws) {
   const rows = await newRows(ws)
   if (!conn?.access_token || !conn?.advertiser_id) { emit({ ...base, state: 'SKIP_NO_TIKTOK', pending: rows.length }); return }
   if (Date.parse(conn.expires_at || '') && Date.parse(conn.expires_at) < Date.now()) { emit({ ...base, state: 'SKIP_TOKEN_EXPIRED', pending: rows.length }); return }
-  if (DRY) { emit({ ...base, state: 'DRY_RUN', pending: rows.length, would_check: Math.min(rows.length, MAX) }); return }
+  const stale = await staleReadyRows(ws)
+  const antre = [...rows.map(row => ({ row })), ...stale.map(row => ({ row, ulang: true }))].slice(0, MAX)
+  if (DRY) { emit({ ...base, state: 'DRY_RUN', pending: rows.length, ready_recheck: stale.length, would_check: antre.length }); return }
 
   const bound = await boundIds(ws)
-  const tally = { READY: 0, MISMATCH: 0, INVALID: 0, ALREADY: 0, skipped: 0 }
+  const tally = { READY: 0, MISMATCH: 0, INVALID: 0, ALREADY: 0, skipped: 0, recheck: 0, recheck_expired: 0 }
   let transient = 0, calls = 0, stop = null
-  for (const row of rows.slice(0, MAX)) {
+  for (const { row, ulang } of antre) {
+    // READY lama yang videonya kini terikat: biarkan, laporan ikatan yang mengurusnya.
+    if (ulang && bound.has(String(row.video_id))) continue
     let info = null, err = null
     if (!bound.has(String(row.video_id))) {
       if (calls++) await sleep(GAP_MS)
@@ -130,15 +148,17 @@ async function checkWorkspace(ws) {
       if (r.error) err = r.error_description || 'kode ditolak TikTok'
       else info = r.data
     }
-    const verdict = judgePreview(row, info, err, bound)
+    const vonis = judgePreview(row, info, err, bound)
+    const verdict = ulang ? vonisCekUlang(row, vonis) : vonis
     await service(`pikat_spark_inbox?id=eq.${q(row.id)}&workspace_id=eq.${q(ws)}`, {
       method: 'PATCH', headers: { Prefer: 'return=minimal' },
       body: JSON.stringify({ ...verdict, updated_at: new Date().toISOString() }),
     })
+    if (ulang) { tally.recheck++; if (verdict.status !== 'READY') tally.recheck_expired++; continue }
     tally[verdict.status] = (tally[verdict.status] || 0) + 1
   }
   try { await reportToPikat(ws) } catch (e) { emit({ ...base, step: 'report', error: String(e?.message || e).slice(0, 160) }) }
-  emit({ ...base, state: stop || 'DONE', pending_before: rows.length, checked: Object.values(tally).reduce((a, b) => a + b, 0) - tally.skipped, calls, ...tally })
+  emit({ ...base, state: stop || 'DONE', pending_before: rows.length, checked: tally.READY + tally.MISMATCH + tally.INVALID + tally.ALREADY, calls, ...tally })
 }
 
 const links = await service(`pikat_links?select=workspace_id${ONLY_WS ? `&workspace_id=eq.${q(ONLY_WS)}` : ''}`)
