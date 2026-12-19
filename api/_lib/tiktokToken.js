@@ -130,7 +130,18 @@ async function refreshToken(conn) {
 // `force` dipakai tombol "Perbarui token" di Pengaturan.
 export async function resolveConnection(userJwt, workspaceId, { force = false } = {}) {
   await assertOwnsWorkspace(userJwt, workspaceId)
+  return resolveConnectionTrusted(workspaceId, { force })
+}
 
+// Sama seperti resolveConnection TANPA lapis 1 (kepemilikan). Hanya untuk
+// pemanggil server yang workspace-nya sudah dibuktikan dengan cara lain —
+// mis. permintaan Pikat yang tanda tangannya cocok dengan token sambungan
+// workspace itu (api/pikat/play.js). Jangan pernah dipanggil dengan
+// workspace_id kiriman browser.
+export async function resolveConnectionTrusted(workspaceId, { force = false } = {}) {
+  if (!/^[0-9a-f-]{36}$/i.test(workspaceId || '')) {
+    throw new TokenError(400, 'invalid_request', 'workspace_id bukan UUID.')
+  }
   const rows = await serviceRequest(
     `tiktok_connections?workspace_id=eq.${encodeURIComponent(workspaceId)}` +
     '&select=workspace_id,client_id,access_token,refresh_token,expires_at,advertiser_id,advertiser_name&limit=1'

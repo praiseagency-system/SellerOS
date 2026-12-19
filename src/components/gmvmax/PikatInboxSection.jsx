@@ -4,7 +4,7 @@
 // memutuskan. Pemeriksaan sengaja terjadi SEBELUM mengikat: video yang terikat
 // masuk kolam GMV Max dan bisa langsung memakai budget iklan.
 import { useState, useEffect, useCallback, useRef } from 'react'
-import { Loader2, RefreshCw, Link2, AlertCircle, CheckCircle2 } from 'lucide-react'
+import { Loader2, RefreshCw, Link2, AlertCircle, CheckCircle2, Play } from 'lucide-react'
 import {
   getPikatLink, pullPikat, reportPikat, harvestPikat, listInbox, loadBoundVideoIds, loadAdsStats, previewRow, bindRow, dismissRows,
   OPEN_STATUSES,
@@ -12,6 +12,7 @@ import {
 import { kodeKedaluwarsa } from '../../utils/sparkPreview'
 import { APPROVAL_EVENT } from '../../data/gmvmaxApprovals'
 import { tiktokVideoUrl, fmtRpC } from './ui'
+import SparkVideoPlayer from './SparkVideoPlayer'
 import { usePaged, Pager } from '../ui/DataTable'
 import { prioritasIkat, bandingPrioritas, roasTerpercaya, engagementRate, STATUS_TAYANG, MIN_SPEND } from '../../utils/pikatPriority'
 
@@ -23,6 +24,11 @@ const PRATINJAU_MAKS = 1000            // tombol "Periksa semua sekarang"
 // tak pernah habis karena halaman ditutup sebelum selesai.
 const PRATINJAU_OTOMATIS = 25
 const JEDA_PRATINJAU_MS = 1200          // tt-video dibatasi 60/menit per user
+
+// Video bisa diputar dari kodenya selama kode itu sah dan memang milik video
+// baris ini. Kode tak valid / kedaluwarsa / milik video lain → hanya link TikTok.
+const bisaDiputar = (r) =>
+  !!String(r.spark_code || '').trim() && !['INVALID', 'MISMATCH'].includes(r.status) && !kodeKedaluwarsa(r)
 
 const STATUS = {
   NEW: { label: 'Memeriksa…', tone: 'bg-fill/10 text-ink-faint' },
@@ -98,6 +104,7 @@ export default function PikatInboxSection({ boundIds: boundFromList, onBound, st
   const [note, setNote] = useState(null)
   const [ads, setAds] = useState(() => new Map())   // video_id → kinerja GMV Max 7 snapshot terakhir
   const [rowBusy, setRowBusy] = useState(null)      // id baris yang sedang diikat/diabaikan satuan
+  const [playing, setPlaying] = useState(null)      // baris yang videonya sedang diputar
   const boundRef = useRef(new Set())
 
   const refresh = useCallback(async () => {
@@ -360,8 +367,16 @@ export default function PikatInboxSection({ boundIds: boundFromList, onBound, st
                   <input type="checkbox" aria-label={`Pilih video ${r.video_id}`} checked={selected.has(r.id)}
                     onChange={() => toggle(r.id)} disabled={!selectable(r) || busy} className="accent-blue-600 justify-self-center" />
                   <div className="min-w-0">
-                    <a href={tiktokVideoUrl(r.video_id, r.tiktok_username) || '#'} target="_blank" rel="noreferrer"
-                      className="block text-ink hover:text-blue-300 truncate">{judul}</a>
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      {bisaDiputar(r) && (
+                        <button onClick={() => setPlaying(r)} aria-label={`Putar video ${r.video_id}`} title="Putar video di sini"
+                          className="flex-shrink-0 w-5 h-5 rounded-full flex items-center justify-center bg-fill/10 text-ink-muted hover:bg-blue-600 hover:text-white transition-colors">
+                          <Play className="w-2.5 h-2.5 fill-current translate-x-[0.5px]" />
+                        </button>
+                      )}
+                      <a href={tiktokVideoUrl(r.video_id, r.tiktok_username) || '#'} target="_blank" rel="noreferrer"
+                        className="block min-w-0 text-ink hover:text-blue-300 truncate">{judul}</a>
+                    </div>
                     <p className="text-[10.5px] text-ink-faint truncate">
                       @{r.tiktok_username || '?'} · {SUMBER[r.source] || r.source || '—'}{umur == null ? '' : ` · ${umur} hr`}
                       <span className="font-mono"> · …{String(r.spark_code).slice(-6)}</span>
@@ -446,6 +461,11 @@ export default function PikatInboxSection({ boundIds: boundFromList, onBound, st
         <p className="text-[11px] flex items-start gap-1.5 text-green-300">
           <CheckCircle2 className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />{note}
         </p>
+      )}
+
+      {playing && (
+        <SparkVideoPlayer authCode={playing.spark_code} videoId={playing.video_id} account={playing.tiktok_username}
+          title={playing.preview?.title || playing.label} onClose={() => setPlaying(null)} />
       )}
     </div>
   )
