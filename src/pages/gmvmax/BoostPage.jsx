@@ -237,7 +237,7 @@ export default function BoostPage() {
     desc="Upload dulu di Input Data untuk melihat rekomendasi video yang layak di-boost." />
 
   return (
-    <div className="p-6 space-y-6">
+    <div className="px-4 sm:px-6 py-5 sm:py-6 space-y-6">
       <StageStrip stage={stage} onPick={pilihTahap} counts={{
         kandidat: recs.length,
         diminta: (counts.diminta || 0) + (counts.ada_kode || 0),

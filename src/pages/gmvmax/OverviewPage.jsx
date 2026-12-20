@@ -134,7 +134,7 @@ export default function OverviewPage({ onOpenUpload }) {
   }, {})
 
   return (
-    <div className="p-6 space-y-4">
+    <div className="px-4 sm:px-6 py-5 sm:py-6 space-y-4">
       {periodName && prev && (
         <p className="text-sm text-ink-muted -mb-1">{periodName} <span className="text-ink-faint">· vs {prev.name}</span></p>
       )}

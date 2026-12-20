@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { Mail, Lock, AlertCircle, CheckCircle2 } from 'lucide-react'
+import { useId, useState } from 'react'
+import { Mail, Lock, AlertCircle, CheckCircle2, Eye, EyeOff } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { isSupabaseConfigured } from '../lib/supabase'
 
@@ -13,6 +13,7 @@ export default function LoginPage() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
   const [info, setInfo] = useState(null)
+  const emailId = useId()
 
   async function handleSubmit(e) {
     e.preventDefault()
@@ -76,20 +77,13 @@ export default function LoginPage() {
     return (
       <AuthShell title="Atur sandi baru" subtitle="Masukkan kata sandi baru untuk akunmu">
         <form onSubmit={handleSetNewPassword} className="space-y-3">
-          <div>
-            <label className="block text-xs font-medium text-ink-muted mb-1.5">Kata Sandi Baru</label>
-            <div className="relative flex items-center">
-              <Lock className="absolute left-3 w-4 h-4 text-ink-faint" />
-              <input type="password" value={password} onChange={e => setPassword(e.target.value)}
-                autoComplete="new-password" placeholder="minimal 6 karakter"
-                className="w-full bg-fill/5 border border-line/10 rounded-xl pl-10 pr-3 py-2.5 text-sm text-ink-strong focus:outline-none focus:ring-2 focus:ring-blue-600/50" />
-            </div>
-          </div>
+          <PasswordField label="Kata Sandi Baru" value={password} onChange={setPassword}
+            autoComplete="new-password" hint="Minimal 6 karakter." />
           <Banner error={error} info={info} />
           <button type="submit" disabled={busy}
-            className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl font-semibold text-sm bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50 transition-colors">
+            className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl font-semibold text-sm bg-accent text-white hover:bg-accent-hover disabled:opacity-50 transition-colors">
             {busy
-              ? <><span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />Menyimpan...</>
+              ? <><span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" aria-hidden="true" />Menyimpan…</>
               : 'Simpan sandi baru'}
           </button>
         </form>
@@ -119,9 +113,9 @@ export default function LoginPage() {
       }
     >
       {!isSupabaseConfigured && (
-        <div className="flex items-start gap-2 bg-amber-500/10 border border-amber-500/25 rounded-xl p-3">
-          <AlertCircle className="w-4 h-4 text-amber-400 flex-shrink-0 mt-0.5" />
-          <p className="text-xs text-amber-300">
+        <div role="alert" className="flex items-start gap-2 tone-warning border rounded-xl p-3">
+          <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" aria-hidden="true" />
+          <p className="text-xs">
             Supabase belum dikonfigurasi. Set <code>VITE_SUPABASE_URL</code> dan{' '}
             <code>VITE_SUPABASE_ANON_KEY</code> di <code>.env.local</code>.
           </p>
@@ -130,48 +124,40 @@ export default function LoginPage() {
 
       <form onSubmit={handleSubmit} className="space-y-3">
         <div>
-          <label className="block text-xs font-medium text-ink-muted mb-1.5">Email</label>
+          <label htmlFor={emailId} className="block text-xs font-medium text-ink-muted mb-1.5">Email</label>
           <div className="relative flex items-center">
-            <Mail className="absolute left-3 w-4 h-4 text-ink-faint" />
-            <input type="email" value={email} onChange={e => setEmail(e.target.value)}
+            <Mail className="absolute left-3 w-4 h-4 text-ink-faint" aria-hidden="true" />
+            <input id={emailId} type="email" value={email} required onChange={e => setEmail(e.target.value)}
               autoComplete="email" placeholder="kamu@contoh.com"
-              className="w-full bg-fill/5 border border-line/10 rounded-xl pl-10 pr-3 py-2.5 text-sm text-ink-strong focus:outline-none focus:ring-2 focus:ring-blue-600/50" />
+              className="w-full bg-fill/5 border border-line/10 rounded-xl pl-10 pr-3 py-2.5 text-base sm:text-sm text-ink-strong focus:outline-none focus:ring-2 focus:ring-accent/50" />
           </div>
         </div>
         {mode !== 'forgot' && (
-          <div>
-            <div className="flex items-center justify-between mb-1.5">
-              <label className="block text-xs font-medium text-ink-muted">Kata Sandi</label>
-              {mode === 'login' && (
-                <button type="button"
-                  onClick={() => { setMode('forgot'); setPassword(''); setError(null); setInfo(null) }}
-                  className="text-xs text-blue-400 font-medium hover:underline">
-                  Lupa sandi?
-                </button>
-              )}
-            </div>
-            <div className="relative flex items-center">
-              <Lock className="absolute left-3 w-4 h-4 text-ink-faint" />
-              <input type="password" value={password} onChange={e => setPassword(e.target.value)}
-                autoComplete={mode === 'login' ? 'current-password' : 'new-password'} placeholder="••••••••"
-                className="w-full bg-fill/5 border border-line/10 rounded-xl pl-10 pr-3 py-2.5 text-sm text-ink-strong focus:outline-none focus:ring-2 focus:ring-blue-600/50" />
-            </div>
-          </div>
+          <PasswordField label="Kata Sandi" value={password} onChange={setPassword}
+            autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+            hint={mode === 'signup' ? 'Minimal 6 karakter.' : null}
+            extra={mode === 'login' && (
+              <button type="button"
+                onClick={() => { setMode('forgot'); setPassword(''); setError(null); setInfo(null) }}
+                className="text-xs text-blue-400 font-medium hover:underline">
+                Lupa sandi?
+              </button>
+            )} />
         )}
 
         <Banner error={error} info={info} />
 
         <button type="submit" disabled={busy}
-          className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl font-semibold text-sm bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50 transition-colors">
+          className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl font-semibold text-sm bg-accent text-white hover:bg-accent-hover disabled:opacity-50 transition-colors">
           {busy
-            ? <><span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />Memproses...</>
+            ? <><span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" aria-hidden="true" />Memproses…</>
             : (mode === 'login' ? 'Masuk' : mode === 'signup' ? 'Daftar' : 'Kirim link reset')}
         </button>
       </form>
 
       {mode === 'forgot' ? (
         <p className="text-center text-xs text-ink-muted">
-          <button onClick={() => { setMode('login'); setError(null); setInfo(null) }}
+          <button type="button" onClick={() => { setMode('login'); setError(null); setInfo(null) }}
             className="text-blue-400 font-semibold hover:underline">
             Kembali ke halaman masuk
           </button>
@@ -184,14 +170,14 @@ export default function LoginPage() {
             <div className="flex-1 h-px bg-line/10" />
           </div>
 
-          <button onClick={handleGoogle} disabled={busy}
+          <button type="button" onClick={handleGoogle} disabled={busy}
             className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl font-semibold text-sm border border-line/15 text-ink hover:bg-fill/5 disabled:opacity-50 transition-colors">
             <GoogleIcon />Lanjut dengan Google
           </button>
 
           <p className="text-center text-xs text-ink-muted">
             {mode === 'login' ? 'Belum punya akun? ' : 'Sudah punya akun? '}
-            <button onClick={() => { setMode(mode === 'login' ? 'signup' : 'login'); setError(null); setInfo(null) }}
+            <button type="button" onClick={() => { setMode(mode === 'login' ? 'signup' : 'login'); setError(null); setInfo(null) }}
               className="text-blue-400 font-semibold hover:underline">
               {mode === 'login' ? 'Daftar' : 'Masuk'}
             </button>
@@ -213,7 +199,7 @@ function AuthShell({ title, subtitle, children }) {
           <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-gray-900 mb-3 shadow-card">
             <img src="/logo-selleros.svg" alt="" className="w-full h-full object-contain p-3" />
           </div>
-          <p className="text-[10px] font-bold text-ink-faint uppercase tracking-[0.15em]">Seller Operating System</p>
+          <p className="text-2xs font-bold text-ink-faint uppercase tracking-[0.15em]">Seller Operating System</p>
           <h1 className="text-2xl font-bold text-ink-strong tracking-tight mt-0.5">{title}</h1>
           <p className="text-ink-muted mt-1 text-sm">{subtitle}</p>
         </div>
@@ -222,7 +208,7 @@ function AuthShell({ title, subtitle, children }) {
         </div>
         {/* Dokumen publik wajib bisa ditemukan tanpa login — selain syarat
             consent screen Google, orang berhak tahu isinya SEBELUM membuat akun. */}
-        <p className="mt-5 text-center text-[11px] text-ink-faint">
+        <p className="mt-5 text-center text-2xs text-ink-faint">
           <a href="/privasi" className="hover:text-ink">Kebijakan Privasi</a>
           <span className="mx-2">·</span>
           <a href="/ketentuan" className="hover:text-ink">Ketentuan Layanan</a>
@@ -234,22 +220,52 @@ function AuthShell({ title, subtitle, children }) {
   )
 }
 
+// Field kata sandi: label terhubung (htmlFor), tombol lihat/sembunyikan, dan
+// syarat (mis. minimal 6 karakter) sebagai teks terlihat + aria-describedby —
+// dulu hanya placeholder yang hilang begitu mengetik.
+function PasswordField({ label, value, onChange, autoComplete, hint, extra }) {
+  const id = useId()
+  const [show, setShow] = useState(false)
+  return (
+    <div>
+      <div className="flex items-center justify-between mb-1.5">
+        <label htmlFor={id} className="block text-xs font-medium text-ink-muted">{label}</label>
+        {extra}
+      </div>
+      <div className="relative flex items-center">
+        <Lock className="absolute left-3 w-4 h-4 text-ink-faint" aria-hidden="true" />
+        <input id={id} type={show ? 'text' : 'password'} value={value} onChange={e => onChange(e.target.value)}
+          autoComplete={autoComplete} aria-describedby={hint ? `${id}-hint` : undefined}
+          className="w-full bg-fill/5 border border-line/10 rounded-xl pl-10 pr-11 py-2.5 text-base sm:text-sm text-ink-strong focus:outline-none focus:ring-2 focus:ring-accent/50" />
+        <button type="button" onClick={() => setShow(v => !v)}
+          aria-label={show ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'} aria-pressed={show}
+          className="absolute right-1.5 w-8 h-8 flex items-center justify-center rounded-lg text-ink-faint hover:text-ink hover:bg-fill/5 transition-colors">
+          {show ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+        </button>
+      </div>
+      {hint && <p id={`${id}-hint`} className="text-2xs text-ink-faint mt-1.5">{hint}</p>}
+    </div>
+  )
+}
+
+// Wilayah live SELALU dirender (kosong bila tak ada pesan) supaya pembaca layar
+// mengumumkan error/info yang muncul setelah submit async.
 function Banner({ error, info }) {
   return (
-    <>
+    <div aria-live="polite" className="empty:hidden space-y-2">
       {error && (
-        <div className="flex items-start gap-2 bg-red-500/10 border border-red-500/25 rounded-xl p-3">
-          <AlertCircle className="w-4 h-4 text-red-400 flex-shrink-0 mt-0.5" />
-          <p className="text-xs text-red-300">{error}</p>
+        <div role="alert" className="flex items-start gap-2 bg-danger/10 border border-danger/25 rounded-xl p-3">
+          <AlertCircle className="w-4 h-4 text-danger flex-shrink-0 mt-0.5" aria-hidden="true" />
+          <p className="text-xs text-ink">{error}</p>
         </div>
       )}
       {info && (
-        <div className="flex items-start gap-2 bg-green-500/10 border border-green-500/25 rounded-xl p-3">
-          <CheckCircle2 className="w-4 h-4 text-green-400 flex-shrink-0 mt-0.5" />
-          <p className="text-xs text-green-300">{info}</p>
+        <div className="flex items-start gap-2 bg-success/10 border border-success/25 rounded-xl p-3">
+          <CheckCircle2 className="w-4 h-4 text-success flex-shrink-0 mt-0.5" aria-hidden="true" />
+          <p className="text-xs text-ink">{info}</p>
         </div>
       )}
-    </>
+    </div>
   )
 }
 
@@ -271,6 +287,14 @@ function translateAuthError(msg) {
   if (m.includes('invalid login credentials')) return 'Email atau kata sandi salah.'
   if (m.includes('email not confirmed')) return 'Email belum dikonfirmasi. Cek kotak masuk kamu.'
   if (m.includes('user already registered')) return 'Email sudah terdaftar. Silakan masuk.'
-  if (m.includes('rate limit')) return 'Terlalu banyak percobaan. Coba lagi nanti.'
-  return msg
+  if (m.includes('rate limit') || m.includes('too many requests')) return 'Terlalu banyak percobaan. Tunggu beberapa menit lalu coba lagi.'
+  if (m.includes('failed to fetch') || m.includes('network') || m.includes('load failed')) return 'Tidak bisa terhubung ke server. Periksa koneksi internet lalu coba lagi.'
+  if (m.includes('password should be at least') || m.includes('weak password')) return 'Kata sandi terlalu pendek atau lemah — minimal 6 karakter.'
+  if (m.includes('unable to validate email') || m.includes('invalid email') || (m.includes('email address') && m.includes('invalid'))) return 'Format email tidak valid.'
+  if (m.includes('signups not allowed') || m.includes('signup is disabled')) return 'Pendaftaran akun baru sedang ditutup.'
+  if (m.includes('same as the old') || m.includes('should be different')) return 'Kata sandi baru harus berbeda dari yang lama.'
+  if (m.includes('expired') || (m.includes('invalid') && m.includes('token'))) return 'Tautan sudah kedaluwarsa. Minta tautan baru.'
+  // Pesan lain: tetap tampilkan (bisa penting untuk dukungan), tapi diberi
+  // kalimat Indonesia di depannya, bukan teks Inggris mentah sendirian.
+  return `Terjadi kesalahan. Coba lagi. (${msg})`
 }

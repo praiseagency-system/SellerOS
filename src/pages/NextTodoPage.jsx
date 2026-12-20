@@ -47,7 +47,7 @@ export default function NextTodoPage({ onNavigate }) {
   }
 
   return (
-    <div className="p-6 space-y-5">
+    <div className="px-4 sm:px-6 py-5 sm:py-6 space-y-5">
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <p className="text-sm text-ink-muted max-w-2xl">
           Tindakan paling penting di atas, urut dari tingkat bahaya lalu nilai yang dipertaruhkan.

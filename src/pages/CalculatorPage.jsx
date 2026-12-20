@@ -1,6 +1,5 @@
-import { useState, useMemo, useEffect, useRef } from 'react'
-import { TrendingUp, ChevronDown, Truck, Save, X, AlertTriangle, ImagePlus, Trash2, Layers, Check } from 'lucide-react'
-import { PlatformIcon } from '../components/PlatformIcon'
+import { useState, useMemo, useEffect, useRef, useId } from 'react'
+import { TrendingUp, ChevronDown, Truck, Save, X, AlertTriangle, ImagePlus, Trash2, Layers, Check, ShoppingBag, Music } from 'lucide-react'
 import CategoryPicker from '../components/CategoryPicker'
 import OngkirPicker from '../components/OngkirPicker'
 import CalcBreakdown from '../components/CalcBreakdown'
@@ -12,73 +11,131 @@ import { saveProduct } from '../data/calcProducts'
 import { uploadProductImage, deleteProductImage } from '../data/productImages'
 import { blendedLogistics } from '../utils/storeData'
 import { loadStore } from '../data/storeDataset'
+import { fmtRp, fmtPersen, fmtDesimal, fmtRoas } from '../utils/format'
+import Button from '../components/ui/Button'
+import SegmentedControl from '../components/ui/SegmentedControl'
+import { toast, pesanError } from '../components/ui/feedback'
+import useDialogA11y from '../components/ui/useDialogA11y'
 
-function fmt(n) {
-  if (n == null || isNaN(n)) return '—'
-  return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(n)
+// Satu pemformat untuk seluruh halaman (audit UI 2026-12-20): dulu salinan
+// fmt()/pct() lokal + `toFixed` bertitik ("1.8%" di samping "1,8%").
+const fmt = fmtRp
+const pct = (n, digits = 1) => fmtPersen(n, digits)
+// Tarif dari data biaya: 2 desimal ("6,50%"), seperti tampilan lama.
+const pct2 = (n) => fmtPersen(Number(n) || 0, 2)
+// Tarif bulat tanpa desimal ("3%"), pecahan satu desimal ("4,5%").
+const pctAuto = (n) => fmtPersen(Number(n), Number.isInteger(Number(n)) ? 0 : 1)
+// Batas biaya ditulis satu gaya: "maks. Rp 50.000".
+const maks = (n) => `maks. ${fmtRp(n)}`
+const BIAYA_PROSES = fmtRp(1250)
+
+const inputCls = 'w-full bg-fill/5 border border-line/10 rounded-xl text-base sm:text-sm text-ink-strong focus:outline-none focus:ring-2 focus:ring-accent/50'
+
+// Angka Rupiah di input: saat tidak difokus ditampilkan dengan pemisah ribuan
+// ("1.250.000"); saat difokus tampil mentah supaya mudah diedit. Nilai yang
+// disimpan TETAP string angka mentah ("1250000") — perhitungan tidak berubah.
+const nfInput = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 })
+function tampilRp(v) {
+  if (v === '' || v == null) return ''
+  const n = Number(v)
+  return Number.isFinite(n) ? nfInput.format(n) : String(v)
 }
-
-function pct(n, digits = 1) {
-  if (n == null || isNaN(n)) return '—'
-  return `${n.toFixed(digits)}%`
+function bersihkanRp(raw) {
+  // Hanya digit + satu titik desimal; koma diperlakukan sebagai desimal.
+  const t = String(raw).replace(',', '.').replace(/[^\d.]/g, '')
+  const i = t.indexOf('.')
+  return i < 0 ? t : t.slice(0, i + 1) + t.slice(i + 1).replace(/\./g, '')
 }
 
 function NumInput({ label, value, onChange, suffix, hint, badge }) {
+  const id = useId()
+  const hintId = useId()
+  const [focused, setFocused] = useState(false)
+  const isRp = !suffix
   return (
     <div>
-      <label className="flex items-center gap-2 text-xs font-medium text-ink-muted mb-1.5">
+      <label htmlFor={id} className="flex items-center gap-2 text-xs font-medium text-ink-muted mb-1.5">
         {label}{badge}
       </label>
       <div className="relative flex items-center">
-        {!suffix && (
-          <span className="absolute left-3 text-xs text-ink-faint font-medium select-none">Rp</span>
+        {isRp && (
+          <span className="absolute left-3 text-xs text-ink-faint font-medium select-none" aria-hidden="true">Rp</span>
         )}
-        <input
-          type="number"
-          min="0"
-          value={value}
-          onChange={e => onChange(e.target.value)}
-          placeholder="0"
-          className={`w-full bg-fill/5 border border-line/10 rounded-xl py-2.5 text-sm text-ink-strong focus:outline-none focus:ring-2 focus:ring-blue-600/50 ${suffix ? 'pl-4 pr-10' : 'pl-10 pr-4'}`}
-        />
+        {isRp ? (
+          <input
+            id={id}
+            type="text"
+            inputMode="decimal"
+            autoComplete="off"
+            value={focused ? (value ?? '') : tampilRp(value)}
+            onFocus={() => setFocused(true)}
+            onBlur={() => setFocused(false)}
+            onChange={e => onChange(bersihkanRp(e.target.value))}
+            placeholder="0"
+            aria-describedby={hint ? hintId : undefined}
+            className={`${inputCls} num py-2.5 pl-10 pr-4`}
+          />
+        ) : (
+          <input
+            id={id}
+            type="number"
+            min="0"
+            inputMode="decimal"
+            value={value}
+            onChange={e => onChange(e.target.value)}
+            placeholder="0"
+            aria-describedby={hint ? hintId : undefined}
+            className={`${inputCls} num py-2.5 pl-4 pr-10`}
+          />
+        )}
         {suffix && (
-          <span className="absolute right-3 text-xs text-ink-faint select-none">{suffix}</span>
+          <span className="absolute right-3 text-xs text-ink-faint select-none" aria-hidden="true">{suffix}</span>
         )}
       </div>
-      {hint && <p className="text-xs text-ink-faint mt-1">{hint}</p>}
+      {hint && <p id={hintId} className="text-xs text-ink-faint mt-1">{hint}</p>}
     </div>
   )
 }
 
 function Row({ label, value, className = '' }) {
   return (
-    <div className={`flex justify-between items-baseline text-sm ${className}`}>
+    <div className={`flex justify-between items-baseline gap-3 text-sm ${className}`}>
       <span className="text-ink-muted">{label}</span>
-      <span>{value}</span>
+      <span className="num text-right">{value}</span>
     </div>
   )
 }
+
+// Ikon tab platform berwarna merek (token shopee/tiktok); tab aktif sendiri
+// netral (SegmentedControl) — dulu isian penuh biru (Shopee) / abu (TikTok).
+const ShopeeTabIcon = ({ className }) => <ShoppingBag className={`${className} text-shopee`} />
+const TiktokTabIcon = ({ className }) => <Music className={`${className} text-tiktok`} />
+const PLATFORM_OPTS = [
+  { value: 'shopee', label: 'Shopee', icon: ShopeeTabIcon },
+  { value: 'tiktok', label: 'TikTok Shop', icon: TiktokTabIcon },
+]
 
 function ProgramToggle({ label, desc, value, isOn, onToggle, accent = 'orange' }) {
   const onColor  = accent === 'blue' ? 'bg-blue-500' : 'bg-orange-500'
   const onBorder = accent === 'blue' ? 'border-blue-500/25 bg-blue-500/5' : 'border-orange-500/25 bg-orange-500/5'
   return (
-    <div className={`flex items-center justify-between gap-3 p-3 rounded-xl border transition-all ${
+    <div className={`flex items-center justify-between gap-3 p-3 rounded-xl border transition-colors ${
       isOn ? onBorder : 'border-line/8 hover:border-line/15'
     }`}>
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2">
           <p className={`text-sm font-medium leading-snug ${isOn ? 'text-ink-strong' : 'text-ink-muted'}`}>{label}</p>
           {value && (
-            <span className={`text-xs font-bold tabular-nums ${isOn ? (accent === 'blue' ? 'text-blue-400' : 'text-orange-400') : 'text-ink-faint'}`}>{value}</span>
+            <span className={`text-xs font-bold num ${isOn ? (accent === 'blue' ? 'text-blue-400' : 'text-orange-400') : 'text-ink-faint'}`}>{value}</span>
           )}
         </div>
-        <p className="text-[11px] text-ink-faint mt-0.5 leading-relaxed">{desc}</p>
+        <p className="text-2xs text-ink-faint mt-0.5 leading-relaxed">{desc}</p>
       </div>
       <button
         type="button"
         role="switch"
         aria-checked={isOn}
+        aria-label={label}
         onClick={onToggle}
         className={`relative inline-flex flex-shrink-0 h-5 w-9 items-center rounded-full transition-colors duration-200 ${isOn ? onColor : 'bg-fill/25'}`}
       >
@@ -175,7 +232,7 @@ export default function CalculatorPage({ initialProduct = null, onAfterSave }) {
   const [ttGmvMax,      setTtGmvMax]      = useState(init.ttGmvMax ?? false)
   const [ttGxp,         setTtGxp]         = useState(init.ttGxp ?? false)
   const [ttPreOrder,    setTtPreOrder]    = useState(init.ttPreOrder ?? false)
-  const [cComm,         setCComm]         = useState(init.cComm ?? '')             // komisi affiliasi manual
+  const [cComm,         setCComm]         = useState(init.cComm ?? '')             // komisi afiliasi manual
 
   // Simpan Produk
   const [showSaveModal, setShowSaveModal] = useState(false)
@@ -207,8 +264,17 @@ export default function CalculatorPage({ initialProduct = null, onAfterSave }) {
   const c = useMemo(() => computeCalc(calcState), [calcState])
   const tiers = useMemo(() => computePriceTiers(calcState), [calcState])
 
-  const profitCls = c ? (c.profit >= 0 ? 'text-green-400' : 'text-red-400') : 'text-ink-faint'
-  const profitBg  = c ? (c.profit >= 0 ? 'bg-green-500/8 border-green-500/20' : 'bg-red-500/8 border-red-500/20') : ''
+  const profitCls = c ? (c.profit >= 0 ? 'text-success' : 'text-danger') : 'text-ink-faint'
+  const profitBg  = c ? (c.profit >= 0 ? 'bg-success/8 border-success/20' : 'bg-danger/8 border-danger/20') : ''
+  // Warna ROAS iklan relatif ke ROAS BEP yang sudah dihitung computeCalc
+  // (dulu ambang tetap ≥3 hijau — hijau walau di bawah BEP). Batas "tipis"
+  // = 1,3× BEP, kelipatan level "Aman" di RoasIntelligence.
+  const roasStatus = !c || c.roas == null ? null
+    : c.roasBep == null || c.roas < c.roasBep
+      ? { cls: 'text-danger', note: c.roasBep == null ? 'Produk rugi sebelum iklan' : `Di bawah BEP ${fmtRoas(c.roasBep, 1)} — iklan bikin rugi` }
+      : c.roas < c.roasBep * 1.3
+        ? { cls: 'text-warning-fg', note: `Di atas BEP ${fmtRoas(c.roasBep, 1)}, tapi tipis` }
+        : { cls: 'text-success', note: `Aman di atas BEP ${fmtRoas(c.roasBep, 1)}` }
 
   function switchPlatform(id) {
     setPlatform(id)
@@ -267,15 +333,16 @@ export default function CalculatorPage({ initialProduct = null, onAfterSave }) {
         variations: vars,
       })
       setShowSaveModal(false)
+      toast.success(initialProduct ? 'Produk diperbarui.' : 'Produk tersimpan.')
       onAfterSave?.()
     } catch (e) {
       console.error(e)
-      alert('Gagal menyimpan produk. Coba lagi.')
+      toast.error(pesanError('Gagal menyimpan produk.', e))
     }
   }
 
   return (
-    <div className="p-6">
+    <div className="px-4 sm:px-6 py-5 sm:py-6">
       {/* Header produk — nama produk yang sedang diedit (dari menu Produk) */}
       {initialProduct && (
         <div className="flex items-center gap-3 mb-4">
@@ -285,7 +352,7 @@ export default function CalculatorPage({ initialProduct = null, onAfterSave }) {
           )}
           <div className="min-w-0">
             <h2 className="text-lg font-bold text-ink-strong truncate">{initialProduct.name}</h2>
-            <p className="text-[11px] text-ink-faint truncate">
+            <p className="text-2xs text-ink-faint truncate">
               {initialProduct.sku ? `SKU ${initialProduct.sku}` : 'Tanpa SKU'}
               {catLabel ? ` · ${catLabel}` : ''}
               {variations.length > 1 ? ` · ${variations.length} varian` : ''}
@@ -295,26 +362,12 @@ export default function CalculatorPage({ initialProduct = null, onAfterSave }) {
       )}
 
       {/* Platform tabs + Simpan Produk */}
-      <div className="flex items-center gap-2 mb-6">
-        {[
-          { id: 'shopee', label: 'Shopee',     cls: 'bg-blue-600' },
-          { id: 'tiktok', label: 'TikTok Shop', cls: 'bg-gray-600' },
-        ].map(p => (
-          <button key={p.id} onClick={() => switchPlatform(p.id)}
-            className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold border transition-all ${
-              platform === p.id
-                ? `${p.cls} text-white border-transparent`
-                : 'border-line/10 text-ink-muted hover:border-line/20'
-            }`}>
-            <PlatformIcon id={p.id} />{p.label}
-          </button>
-        ))}
-        <button
-          onClick={() => setShowSaveModal(true)}
-          className="ml-auto flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold bg-green-600 text-white hover:bg-green-700 transition-all">
-          <Save className="w-4 h-4" />
+      <div className="flex items-center gap-2 mb-6 flex-wrap">
+        <SegmentedControl ariaLabel="Platform" options={PLATFORM_OPTS} value={platform} onChange={switchPlatform} />
+        {/* Aksi utama halaman = primary biru (dulu hijau, beda dari primary lain). */}
+        <Button variant="primary" icon={Save} onClick={() => setShowSaveModal(true)} className="ml-auto">
           {initialProduct ? 'Perbarui Produk' : 'Simpan Produk'}
-        </button>
+        </Button>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -325,7 +378,7 @@ export default function CalculatorPage({ initialProduct = null, onAfterSave }) {
           <section className="bg-surface rounded-2xl border border-line/10 shadow-sm p-5 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-sm font-semibold text-ink">Harga &amp; Modal</h3>
-              {variations.length > 1 && <span className="text-[11px] text-ink-faint">Varian {ai + 1}/{variations.length}</span>}
+              {variations.length > 1 && <span className="text-2xs text-ink-faint num">Varian {ai + 1}/{variations.length}</span>}
             </div>
 
             {/* Selektor varian — hanya muncul saat produk punya >1 varian.
@@ -333,31 +386,38 @@ export default function CalculatorPage({ initialProduct = null, onAfterSave }) {
             {variations.length > 1 && (
               <div className="space-y-3">
                 <div className="flex items-center gap-1.5 flex-wrap">
-                  {variations.map((v, i) => (
-                    <button type="button" key={i} onClick={() => setActiveIdx(i)}
-                      className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-all ${
+                  {/* Chip varian: tombol pilih + tombol hapus bersebelahan (dulu
+                      <span onClick> "×" di dalam <button> — tak bisa keyboard). */}
+                  {variations.map((v, i) => {
+                    const nama = v.name?.trim() || `Varian ${i + 1}`
+                    return (
+                      <span key={i} className={`inline-flex items-center rounded-lg text-xs font-medium border transition-colors ${
                         i === ai ? 'bg-blue-600/20 text-blue-400 border-blue-600/30' : 'border-line/10 text-ink-muted hover:border-line/20 hover:text-ink'
                       }`}>
-                      {v.name?.trim() || `Varian ${i + 1}`}
-                      <span onClick={e => { e.stopPropagation(); removeVariation(i) }}
-                        className="text-ink-faint hover:text-red-400 ml-0.5">×</span>
-                    </button>
-                  ))}
+                        <button type="button" onClick={() => setActiveIdx(i)} aria-pressed={i === ai}
+                          className="pl-2.5 pr-1 py-1.5 rounded-l-lg">
+                          {nama}
+                        </button>
+                        <button type="button" onClick={() => removeVariation(i)} aria-label={`Hapus ${nama}`}
+                          className="pr-2 pl-1 py-1.5 rounded-r-lg text-ink-faint hover:text-red-400">×</button>
+                      </span>
+                    )
+                  })}
                   <button type="button" onClick={() => setShowBulkModal(true)}
-                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-dashed border-blue-600/30 text-blue-400 hover:bg-blue-600/10 transition-all ml-auto">
-                    <Layers className="w-3.5 h-3.5" /> Set Harga Massal
+                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-dashed border-blue-600/30 text-blue-400 hover:bg-blue-600/10 transition-colors ml-auto">
+                    <Layers className="w-3.5 h-3.5" aria-hidden="true" /> Set Harga Massal
                   </button>
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-medium text-ink-muted mb-1.5">Nama Varian</label>
-                    <input value={av.name ?? ''} onChange={e => setVarField('name', e.target.value)} placeholder="mis. 50ml"
-                      className="w-full bg-fill/5 border border-line/10 rounded-xl px-3 py-2 text-sm text-ink-strong focus:outline-none focus:ring-2 focus:ring-blue-600/50" />
+                    <label htmlFor="calc-var-nama" className="block text-xs font-medium text-ink-muted mb-1.5">Nama Varian</label>
+                    <input id="calc-var-nama" value={av.name ?? ''} onChange={e => setVarField('name', e.target.value)} placeholder="mis. 50ml"
+                      className={`${inputCls} px-3 py-2`} />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-ink-muted mb-1.5">SKU Varian</label>
-                    <input value={av.sku ?? ''} onChange={e => setVarField('sku', e.target.value)} placeholder="mis. MNR-50"
-                      className="w-full bg-fill/5 border border-line/10 rounded-xl px-3 py-2 text-sm text-ink-strong focus:outline-none focus:ring-2 focus:ring-blue-600/50" />
+                    <label htmlFor="calc-var-sku" className="block text-xs font-medium text-ink-muted mb-1.5">SKU Varian</label>
+                    <input id="calc-var-sku" value={av.sku ?? ''} onChange={e => setVarField('sku', e.target.value)} placeholder="mis. MNR-50"
+                      className={`${inputCls} px-3 py-2`} />
                   </div>
                 </div>
               </div>
@@ -367,7 +427,7 @@ export default function CalculatorPage({ initialProduct = null, onAfterSave }) {
             <NumInput label="Harga Sebelum Diskon (coret)" value={hargaCoret} onChange={setHargaCoret} hint="Opsional — harga normal yang dicoret. Hanya referensi, tidak dipakai hitung margin." />
             <NumInput label="Harga Jual (setelah diskon)" value={jual} onChange={setJual} hint={coretPct != null ? `Diskon ${coretPct}% dari harga coret` : undefined} />
             <div className="pt-1 border-t border-line/8 space-y-4">
-              <p className="text-[11px] text-ink-faint -mb-1">Harga promo <span className="font-normal">(opsional)</span> — biaya & program ikut konfigurasi di bawah, hanya harga yang berbeda.</p>
+              <p className="text-2xs text-ink-faint -mb-1">Harga promo <span className="font-normal">(opsional)</span> — biaya & program ikut konfigurasi di bawah, hanya harga yang berbeda.</p>
               <NumInput label="Harga Campaign"   value={jualCampaign} onChange={setJualCampaign} hint="Harga saat ikut campaign (mis. 6.6, payday sale)" />
               <NumInput label="Harga Flash Sale"  value={jualFlash}    onChange={setJualFlash}    hint="Harga saat slot Flash Sale" />
             </div>
@@ -386,8 +446,8 @@ export default function CalculatorPage({ initialProduct = null, onAfterSave }) {
                       { id: 'marketplace', label: 'Marketplace' },
                       { id: 'mall',        label: 'Mall' },
                     ].map(t => (
-                      <button key={t.id} onClick={() => setTtSeller(t.id)}
-                        className={`py-2 text-xs font-medium rounded-xl border transition-all ${
+                      <button key={t.id} onClick={() => setTtSeller(t.id)} aria-pressed={ttSeller === t.id}
+                        className={`py-2 text-xs font-medium rounded-xl border transition-colors ${
                           ttSeller === t.id
                             ? 'bg-gray-500/20 text-ink-strong border-gray-400/30'
                             : 'border-line/10 text-ink-muted hover:border-line/20 hover:text-ink'
@@ -403,21 +463,21 @@ export default function CalculatorPage({ initialProduct = null, onAfterSave }) {
                   <p className="text-xs font-medium text-ink-muted mb-1.5">Kategori Produk</p>
                   <button
                     onClick={() => setShowTtPicker(true)}
-                    className="w-full flex items-center justify-between bg-fill/5 border border-line/10 rounded-xl px-4 py-3 hover:border-blue-600/40 hover:bg-fill/8 transition-all group"
+                    className="w-full flex items-center justify-between bg-fill/5 border border-line/10 rounded-xl px-4 py-3 hover:border-blue-600/40 hover:bg-fill/8 transition-colors group"
                   >
                     <div className="text-left">
                       <p className={`text-sm font-medium ${selectedTtCat ? 'text-ink-strong' : 'text-ink-faint'}`}>
-                        {selectedTtCat ? selectedTtCat.label : 'Pilih kategori produk...'}
+                        {selectedTtCat ? selectedTtCat.label : 'Pilih kategori produk…'}
                       </p>
                       {selectedTtCat && (
-                        <p className="text-[11px] text-ink-faint mt-0.5">Platform {ttPlatformRate.toFixed(2)}% + Dinamis {ttDinamisRate.toFixed(2)}%</p>
+                        <p className="text-2xs text-ink-faint mt-0.5 num">Platform {pct2(ttPlatformRate)} + Dinamis {pct2(ttDinamisRate)}</p>
                       )}
                     </div>
                     <div className="flex items-center gap-2 flex-shrink-0">
-                      <span className={`text-lg font-bold tabular-nums ${selectedTtCat ? 'text-blue-400' : 'text-ink-faint'}`}>
-                        {selectedTtCat ? `${(ttPlatformRate + ttDinamisRate).toFixed(2)}%` : '0.00%'}
+                      <span className={`text-lg font-bold num ${selectedTtCat ? 'text-blue-400' : 'text-ink-faint'}`}>
+                        {pct2(selectedTtCat ? ttPlatformRate + ttDinamisRate : 0)}
                       </span>
-                      <ChevronDown className="w-4 h-4 text-ink-faint group-hover:text-ink-muted transition-colors" />
+                      <ChevronDown className="w-4 h-4 text-ink-faint group-hover:text-ink-muted transition-colors" aria-hidden="true" />
                     </div>
                   </button>
                   {selectedTtCat ? (
@@ -430,8 +490,8 @@ export default function CalculatorPage({ initialProduct = null, onAfterSave }) {
                   )}
                 </div>
 
-                {/* Komisi Affiliasi opsional */}
-                <NumInput label="Komisi Affiliasi (%)" value={cComm} onChange={setCComm} suffix="%" hint="Isi jika produk dipromosikan via afiliasi/kreator" />
+                {/* Komisi Afiliasi opsional */}
+                <NumInput label="Komisi Afiliasi (%)" value={cComm} onChange={setCComm} suffix="%" hint="Isi jika produk dipromosikan via afiliasi/kreator" />
 
                 {/* Program TikTok */}
                 <div className="pt-1">
@@ -446,16 +506,16 @@ export default function CalculatorPage({ initialProduct = null, onAfterSave }) {
                     />
                     <ProgramToggle
                       label="Growth Xtra (GXP)"
-                      value={ttGxp && selectedTtCat ? `+${selectedTtCat.gxpFee}%` : null}
+                      value={ttGxp && selectedTtCat ? `+${pctAuto(selectedTtCat.gxpFee)}` : null}
                       desc={ttGxp && selectedTtCat
-                        ? `Komisi turun, + biaya layanan ${selectedTtCat.gxpFee}% (maks Rp20.000/produk)`
+                        ? `Komisi turun, + biaya layanan ${pctAuto(selectedTtCat.gxpFee)} (${maks(20000)}/produk)`
                         : 'Diskon komisi tingkat toko + biaya layanan GXP per kategori'}
                       isOn={ttGxp}
                       onToggle={() => setTtGxp(v => !v)}
                     />
                     <ProgramToggle
                       label="Pre-Order"
-                      value="3%"
+                      value={pct(3, 0)}
                       desc="Biaya layanan pre-order per produk"
                       isOn={ttPreOrder}
                       onToggle={() => setTtPreOrder(v => !v)}
@@ -465,18 +525,18 @@ export default function CalculatorPage({ initialProduct = null, onAfterSave }) {
 
                 {/* Summary TikTok */}
                 <div className="bg-fill/5 rounded-xl p-3 space-y-1.5 text-xs">
-                  <Row label={`Biaya Platform${ttGmvMax || ttGxp ? ' (hemat)' : ''}`} value={`${ttPlatformRate.toFixed(2)}%`} />
-                  {ttDinamisRate > 0 && <Row label="Biaya Komisi Dinamis" value={`${ttDinamisRate.toFixed(2)}% (maks Rp650rb)`} />}
-                  {(+cComm || 0) > 0 && <Row label="Komisi Affiliasi" value={`${(+cComm).toFixed(2)}%`} />}
-                  <Row label="Biaya Pemrosesan Order" value="Rp1.250 / pesanan" className="text-ink-muted" />
-                  {ttGxp && selectedTtCat && <Row label="Biaya Layanan GXP" value={`${selectedTtCat.gxpFee.toFixed(2)}% (maks Rp20rb)`} className="text-orange-400/90" />}
-                  {ttPreOrder && <Row label="Pre-Order" value="3%" className="text-orange-400/90" />}
+                  <Row label={`Biaya Platform${ttGmvMax || ttGxp ? ' (hemat)' : ''}`} value={pct2(ttPlatformRate)} />
+                  {ttDinamisRate > 0 && <Row label="Biaya Komisi Dinamis" value={`${pct2(ttDinamisRate)} (${maks(650000)})`} />}
+                  {(+cComm || 0) > 0 && <Row label="Komisi Afiliasi" value={pct2(+cComm)} />}
+                  <Row label="Biaya Pemrosesan Order" value={`${BIAYA_PROSES} / pesanan`} className="text-ink-muted" />
+                  {ttGxp && selectedTtCat && <Row label="Biaya Layanan GXP" value={`${pct2(selectedTtCat.gxpFee)} (${maks(20000)})`} />}
+                  {ttPreOrder && <Row label="Pre-Order" value={pct(3, 0)} />}
                   <Row label="Total Komisi & Biaya %"
-                       value={<span className="text-blue-400 font-semibold">{(
+                       value={<span className="text-blue-400 font-semibold">{pct2(
                          ttPlatformRate + ttDinamisRate + (+cComm || 0) +
                          (ttGxp && selectedTtCat ? selectedTtCat.gxpFee : 0) +
                          (ttPreOrder ? 3 : 0)
-                       ).toFixed(2)}% + Rp1.250</span>}
+                       )} + {BIAYA_PROSES}</span>}
                        className="border-t border-line/10 pt-1.5 font-semibold" />
                 </div>
               </>
@@ -491,8 +551,8 @@ export default function CalculatorPage({ initialProduct = null, onAfterSave }) {
                       { id: 'star',    label: 'Star / Star+' },
                       { id: 'mall',    label: 'Shopee Mall' },
                     ].map(t => (
-                      <button key={t.id} onClick={() => setSellerType(t.id)}
-                        className={`py-2 text-xs font-medium rounded-xl border transition-all ${
+                      <button key={t.id} onClick={() => setSellerType(t.id)} aria-pressed={sellerType === t.id}
+                        className={`py-2 text-xs font-medium rounded-xl border transition-colors ${
                           sellerType === t.id
                             ? 'bg-blue-600/20 text-blue-400 border-blue-600/30'
                             : 'border-line/10 text-ink-muted hover:border-line/20 hover:text-ink'
@@ -503,7 +563,7 @@ export default function CalculatorPage({ initialProduct = null, onAfterSave }) {
                   </div>
                   {sellerType === 'mall' && (
                     <p className="text-xs text-blue-400/80 mt-1.5">
-                      + Biaya Pembayaran 1,8% (maks. Rp50.000/produk) ditambahkan otomatis
+                      + Biaya Pembayaran 1,8% ({maks(50000)}/produk) ditambahkan otomatis
                     </p>
                   )}
                 </div>
@@ -513,25 +573,25 @@ export default function CalculatorPage({ initialProduct = null, onAfterSave }) {
                   <p className="text-xs font-medium text-ink-muted mb-1.5">Biaya Administrasi (dari Kategori Produk)</p>
                   <button
                     onClick={() => setShowPicker(true)}
-                    className="w-full flex items-center justify-between bg-fill/5 border border-line/10 rounded-xl px-4 py-3 hover:border-blue-600/40 hover:bg-fill/8 transition-all group"
+                    className="w-full flex items-center justify-between bg-fill/5 border border-line/10 rounded-xl px-4 py-3 hover:border-blue-600/40 hover:bg-fill/8 transition-colors group"
                   >
                     <div className="text-left">
                       <p className={`text-sm font-medium ${selectedCat ? 'text-ink-strong' : 'text-ink-faint'}`}>
-                        {selectedCat ? selectedCat.label : 'Pilih kategori produk...'}
+                        {selectedCat ? selectedCat.label : 'Pilih kategori produk…'}
                       </p>
                       {selectedCat && (
                         <p className="text-xs text-ink-muted mt-0.5 flex items-center gap-1">
                           {selectedCat.special
-                            ? <><AlertTriangle className="w-3 h-3 text-amber-400 flex-shrink-0" /> Ada ketentuan tambahan</>
+                            ? <><AlertTriangle className="w-3 h-3 text-amber-400 flex-shrink-0" aria-hidden="true" /> Ada ketentuan tambahan</>
                             : 'Biaya Administrasi resmi Shopee'}
                         </p>
                       )}
                     </div>
                     <div className="flex items-center gap-2 flex-shrink-0">
-                      <span className={`text-lg font-bold tabular-nums ${selectedCat ? (selectedCat.special ? 'text-amber-400' : 'text-blue-400') : 'text-ink-faint'}`}>
-                        {selectedCat ? `${selectedCat.fee.toFixed(2)}%` : '0.00%'}
+                      <span className={`text-lg font-bold num ${selectedCat ? (selectedCat.special ? 'text-amber-400' : 'text-blue-400') : 'text-ink-faint'}`}>
+                        {pct2(selectedCat ? selectedCat.fee : 0)}
                       </span>
-                      <ChevronDown className="w-4 h-4 text-ink-faint group-hover:text-ink-muted transition-colors" />
+                      <ChevronDown className="w-4 h-4 text-ink-faint group-hover:text-ink-muted transition-colors" aria-hidden="true" />
                     </div>
                   </button>
                   {!selectedCat && (
@@ -553,21 +613,21 @@ export default function CalculatorPage({ initialProduct = null, onAfterSave }) {
                 {/* GO XTRA fee */}
                 <div>
                   <div className="flex items-center gap-2 mb-1.5">
-                    <Truck className="w-3.5 h-3.5 text-orange-400" />
+                    <Truck className="w-3.5 h-3.5 text-orange-400" aria-hidden="true" />
                     <p className="text-xs font-medium text-ink-muted">Biaya GO XTRA <span className="text-ink-faint font-normal">(opsional)</span></p>
                   </div>
                   <button
                     onClick={() => setShowGoxPicker(true)}
-                    className="w-full flex items-center justify-between bg-fill/5 border border-line/10 rounded-xl px-4 py-3 hover:border-orange-500/40 hover:bg-fill/8 transition-all group"
+                    className="w-full flex items-center justify-between bg-fill/5 border border-line/10 rounded-xl px-4 py-3 hover:border-orange-500/40 hover:bg-fill/8 transition-colors group"
                   >
                     <p className={`text-sm font-medium ${selectedGox ? 'text-ink-strong' : 'text-ink-faint'}`}>
-                      {selectedGox ? selectedGox.label : 'Pilih program GO XTRA...'}
+                      {selectedGox ? selectedGox.label : 'Pilih program GO XTRA…'}
                     </p>
                     <div className="flex items-center gap-2 flex-shrink-0">
-                      <span className={`text-lg font-bold tabular-nums ${selectedGox ? 'text-orange-400' : 'text-ink-faint'}`}>
-                        {selectedGox ? `${selectedGox.fee.toFixed(2)}%` : '0.00%'}
+                      <span className={`text-lg font-bold num ${selectedGox ? 'text-orange-400' : 'text-ink-faint'}`}>
+                        {pct2(selectedGox ? selectedGox.fee : 0)}
                       </span>
-                      <ChevronDown className="w-4 h-4 text-ink-faint group-hover:text-ink-muted transition-colors" />
+                      <ChevronDown className="w-4 h-4 text-ink-faint group-hover:text-ink-muted transition-colors" aria-hidden="true" />
                     </div>
                   </button>
                   {selectedGox && (
@@ -584,21 +644,21 @@ export default function CalculatorPage({ initialProduct = null, onAfterSave }) {
                   <div className="space-y-2">
                     <ProgramToggle
                       label="Promo XTRA"
-                      value="4.5%"
-                      desc="maks. Rp60.000/produk"
+                      value={pct(4.5)}
+                      desc={`${maks(60000)}/produk`}
                       isOn={promoXtraOn}
                       onToggle={() => setPromoXtraOn(v => !v)}
                     />
                     <ProgramToggle
                       label="Shopee Live XTRA"
-                      value={promoXtraOn ? '2%' : '3%'}
-                      desc={promoXtraOn ? 'maks. Rp20.000/produk (diskon karena Promo XTRA aktif)' : 'maks. Rp20.000/produk'}
+                      value={pct(promoXtraOn ? 2 : 3, 0)}
+                      desc={promoXtraOn ? `${maks(20000)}/produk (diskon karena Promo XTRA aktif)` : `${maks(20000)}/produk`}
                       isOn={liveXtraOn}
                       onToggle={() => setLiveXtraOn(v => !v)}
                     />
                     <ProgramToggle
                       label="Pre-Order"
-                      value="3%"
+                      value={pct(3, 0)}
                       desc="per kuantitas produk pre-order aktif"
                       isOn={preOrderOn}
                       onToggle={() => setPreOrderOn(v => !v)}
@@ -608,21 +668,21 @@ export default function CalculatorPage({ initialProduct = null, onAfterSave }) {
 
                 {/* Summary */}
                 <div className="bg-fill/5 rounded-xl p-3 space-y-1.5 text-xs">
-                  <Row label="Biaya Admin"          value={`${shopeeAdminRate.toFixed(2)}%`} />
-                  <Row label="Biaya Proses Pesanan" value="Rp1.250 / transaksi" className="text-ink-muted" />
-                  {shopeeGoxRate > 0 && <Row label="Biaya GO XTRA" value={`${shopeeGoxRate.toFixed(2)}%`} className="text-orange-400/90" />}
-                  {sellerType === 'mall' && <Row label="Biaya Pembayaran (Mall)" value="1.8% (maks Rp50rb)" className="text-blue-400/80" />}
-                  {promoXtraOn && <Row label="Promo XTRA" value="4.5% (maks Rp60rb)" className="text-orange-400/90" />}
-                  {liveXtraOn && <Row label="Shopee Live XTRA" value={`${promoXtraOn ? 2 : 3}% (maks Rp20rb)`} className="text-orange-400/90" />}
-                  {preOrderOn && <Row label="Pre-Order" value="3%" className="text-orange-400/90" />}
+                  <Row label="Biaya Admin"          value={pct2(shopeeAdminRate)} />
+                  <Row label="Biaya Proses Pesanan" value={`${BIAYA_PROSES} / transaksi`} className="text-ink-muted" />
+                  {shopeeGoxRate > 0 && <Row label="Biaya GO XTRA" value={pct2(shopeeGoxRate)} />}
+                  {sellerType === 'mall' && <Row label="Biaya Pembayaran (Mall)" value={`${pct(1.8)} (${maks(50000)})`} />}
+                  {promoXtraOn && <Row label="Promo XTRA" value={`${pct(4.5)} (${maks(60000)})`} />}
+                  {liveXtraOn && <Row label="Shopee Live XTRA" value={`${pct(promoXtraOn ? 2 : 3, 0)} (${maks(20000)})`} />}
+                  {preOrderOn && <Row label="Pre-Order" value={pct(3, 0)} />}
                   <Row label="Total Potongan Platform"
-                       value={<span className="text-blue-400 font-semibold">{(
+                       value={<span className="text-blue-400 font-semibold">{pct2(
                          shopeeAdminRate + shopeeGoxRate +
                          (sellerType === 'mall' ? 1.8 : 0) +
                          (promoXtraOn ? 4.5 : 0) +
                          (liveXtraOn ? (promoXtraOn ? 2 : 3) : 0) +
                          (preOrderOn ? 3 : 0)
-                       ).toFixed(2)}% + Rp1.250</span>}
+                       )} + {BIAYA_PROSES}</span>}
                        className="border-t border-line/10 pt-1.5 font-semibold" />
                 </div>
               </>
@@ -642,7 +702,7 @@ export default function CalculatorPage({ initialProduct = null, onAfterSave }) {
               badge={isTikTok && storeLSF?.hasData && (
                 <span
                   title="Estimasi berbasis tarif Standard ≤1kg dari Jawa. Order berbobot >1kg atau layanan lain bisa berbeda."
-                  className="inline-flex items-center text-[10px] font-semibold text-blue-400 bg-blue-500/10 border border-blue-500/20 rounded-full px-1.5 py-0.5 cursor-help">
+                  className="inline-flex items-center text-2xs font-semibold text-blue-400 bg-blue-500/10 border border-blue-500/20 rounded-full px-1.5 py-0.5 cursor-help">
                   auto dari data toko
                 </span>
               )} />
@@ -653,47 +713,51 @@ export default function CalculatorPage({ initialProduct = null, onAfterSave }) {
         <div className="space-y-5">
           {c ? (
             <>
-              {/* Profit highlight */}
+              {/* Profit highlight — menempel di atas (desktop) selama kolom
+                  input digulir, supaya hasil terlihat saat mengisi. Latar
+                  surface solid di bawah tint agar isi yang lewat tidak tembus. */}
+              <div className="lg:sticky lg:top-4 z-10 rounded-2xl bg-surface">
               <div className={`rounded-2xl p-5 border ${profitBg}`}>
-                <p className="text-xs font-semibold tracking-wider text-ink-muted mb-1">PROFIT BERSIH</p>
-                <p className={`text-4xl font-bold ${profitCls}`}>{fmt(c.profit)}</p>
+                <p className="text-xs font-semibold uppercase tracking-wider text-ink-muted mb-1">Profit bersih</p>
+                <p className={`text-4xl font-bold num ${profitCls}`}>{fmt(c.profit)}</p>
                 <div className="flex gap-5 mt-3">
                   <div>
                     <p className="text-xs text-ink-faint">Margin dari Harga Jual</p>
-                    <p className={`text-sm font-bold ${profitCls}`}>{pct(c.margin)}</p>
+                    <p className={`text-sm font-bold num ${profitCls}`}>{pct(c.margin)}</p>
                   </div>
                   {c.rom != null && (
                     <div>
                       <p className="text-xs text-ink-faint">Return on Modal</p>
-                      <p className={`text-sm font-bold ${profitCls}`}>{pct(c.rom)}</p>
+                      <p className={`text-sm font-bold num ${profitCls}`}>{pct(c.rom)}</p>
                     </div>
                   )}
                 </div>
+              </div>
               </div>
 
               {/* Perbandingan tier harga (Normal/Campaign/Flash Sale) */}
               {tiers.length > 1 && (
                 <div className="bg-surface rounded-2xl border border-line/10 shadow-sm p-5">
                   <h3 className="text-sm font-semibold text-ink mb-1">Perbandingan Harga</h3>
-                  <p className="text-[11px] text-ink-faint mb-3">Profit &amp; margin per unit (sebelum iklan) — biaya sama, hanya harga berbeda</p>
+                  <p className="text-2xs text-ink-faint mb-3">Profit &amp; margin per unit (sebelum iklan) — biaya sama, hanya harga berbeda</p>
                   <div className="space-y-2">
                     {tiers.map(ti => {
                       const st = productStatus(ti.calc.marginNoAd)
-                      const txt = st.color === 'green' ? 'text-green-400' : st.color === 'yellow' ? 'text-yellow-400' : 'text-red-400'
-                      const dot = st.color === 'green' ? 'bg-green-500' : st.color === 'yellow' ? 'bg-yellow-500' : 'bg-red-500'
+                      const txt = st.color === 'green' ? 'text-success' : st.color === 'yellow' ? 'text-warning-fg' : 'text-danger'
+                      const dot = st.color === 'green' ? 'bg-success' : st.color === 'yellow' ? 'bg-warning' : 'bg-danger'
                       return (
                         <div key={ti.key} className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl bg-fill/5">
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5">
-                              <span className={`w-1.5 h-1.5 rounded-full ${dot}`} />
+                              <span className={`w-1.5 h-1.5 rounded-full ${dot}`} aria-hidden="true" />
                               <p className="text-sm font-medium text-ink-strong">{ti.label}</p>
-                              {ti.belowBep && <span className="text-[10px] font-semibold text-red-400 bg-red-500/10 rounded px-1.5 py-0.5">di bawah BEP</span>}
+                              {ti.belowBep && <span className="text-2xs font-semibold text-danger bg-danger/10 rounded px-1.5 py-0.5">di bawah BEP</span>}
                             </div>
-                            <p className="text-[11px] text-ink-faint mt-0.5 ml-3">{fmt(ti.price)}</p>
+                            <p className="text-2xs text-ink-faint mt-0.5 ml-3 num">{fmt(ti.price)}</p>
                           </div>
                           <div className="text-right flex-shrink-0">
-                            <p className={`text-sm font-bold tabular-nums ${ti.calc.profitNoAd >= 0 ? 'text-ink-strong' : 'text-red-400'}`}>{fmt(ti.calc.profitNoAd)}</p>
-                            <p className={`text-[11px] font-medium tabular-nums ${txt}`}>{ti.calc.marginNoAd.toFixed(1)}%</p>
+                            <p className={`text-sm font-bold num ${ti.calc.profitNoAd >= 0 ? 'text-ink-strong' : 'text-danger'}`}>{fmt(ti.calc.profitNoAd)}</p>
+                            <p className={`text-2xs font-medium num ${txt}`}>{pct(ti.calc.marginNoAd)}</p>
                           </div>
                         </div>
                       )
@@ -718,27 +782,25 @@ export default function CalculatorPage({ initialProduct = null, onAfterSave }) {
                 {c.bep != null && (
                   <div className="bg-surface rounded-2xl border border-line/10 shadow-sm p-4">
                     <p className="text-xs text-ink-faint mb-0.5">Harga BEP (titik impas)</p>
-                    <p className="text-lg font-bold text-ink-strong">{fmt(Math.ceil(c.bep))}</p>
+                    <p className="text-lg font-bold text-ink-strong num">{fmt(Math.ceil(c.bep))}</p>
                     <p className="text-xs text-ink-faint mt-1.5">Harga jual minimal agar tidak rugi</p>
                   </div>
                 )}
                 {c.roas != null && (
                   <div className="bg-surface rounded-2xl border border-line/10 shadow-sm p-4">
                     <p className="text-xs text-ink-faint mb-0.5">ROAS Iklan</p>
-                    <p className={`text-lg font-bold ${c.roas >= 3 ? 'text-green-400' : c.roas >= 1.5 ? 'text-yellow-400' : 'text-red-400'}`}>
-                      {c.roas.toFixed(2)}&times;
+                    <p className={`text-lg font-bold num ${roasStatus.cls}`}>
+                      {fmtRoas(c.roas)}
                     </p>
-                    <p className="text-xs text-ink-faint mt-1.5">
-                      {c.roas >= 3 ? 'Efisiensi iklan bagus' : c.roas >= 1.5 ? 'Cukup, bisa dioptimasi' : 'Perlu dioptimasi'}
-                    </p>
+                    <p className="text-xs text-ink-faint mt-1.5">{roasStatus.note}</p>
                   </div>
                 )}
               </div>
             </>
           ) : (
             <div className="bg-surface rounded-2xl border border-line/10 shadow-sm flex flex-col items-center justify-center text-center p-12 min-h-[300px]">
-              <div className="w-12 h-12 rounded-2xl bg-blue-600/10 flex items-center justify-center mb-3">
-                <TrendingUp className="w-6 h-6 text-blue-500" />
+              <div className="w-12 h-12 rounded-2xl tone-accent flex items-center justify-center mb-3">
+                <TrendingUp className="w-6 h-6" aria-hidden="true" />
               </div>
               <p className="text-sm font-medium text-ink">Masukkan Harga Jual</p>
               <p className="text-xs text-ink-faint mt-1 max-w-[200px]">
@@ -748,6 +810,21 @@ export default function CalculatorPage({ initialProduct = null, onAfterSave }) {
           )}
         </div>
       </div>
+
+      {/* HP: ringkasan profit menempel di bawah layar — kolom hasil baru muncul
+          setelah semua input. pr-20 memberi ruang tombol AI melayang. */}
+      {c && (
+        <div className="lg:hidden sticky bottom-0 z-20 -mx-4 sm:-mx-6 mt-5 px-4 sm:px-6 pr-20 py-3 bg-surface/95 backdrop-blur border-t border-line/10 flex items-center gap-4">
+          <div className="min-w-0">
+            <p className="text-2xs font-semibold uppercase tracking-wider text-ink-faint">Profit bersih</p>
+            <p className={`text-lg font-bold num leading-tight truncate ${profitCls}`}>{fmt(c.profit)}</p>
+          </div>
+          <div className="min-w-0">
+            <p className="text-2xs font-semibold uppercase tracking-wider text-ink-faint">Margin</p>
+            <p className={`text-sm font-bold num leading-tight ${profitCls}`}>{pct(c.margin)}</p>
+          </div>
+        </div>
+      )}
 
       {showPicker && (
         <CategoryPicker
@@ -829,15 +906,20 @@ function BulkPriceModal({ variations, activeIdx, onApply, onClose }) {
     onClose()
   }
 
+  const dlgRef = useRef(null)
+  useDialogA11y(dlgRef, onClose)
+  const fid = useId()
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-      <div className="bg-surface w-full max-w-lg rounded-2xl border border-line/10 shadow-2xl flex flex-col max-h-[90vh]">
+      <div ref={dlgRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={`${fid}-judul`}
+        className="bg-surface w-full max-w-lg rounded-2xl border border-line/10 shadow-2xl flex flex-col max-h-[90vh] outline-none">
         <div className="flex items-center justify-between px-5 py-4 border-b border-line/8">
           <div>
-            <h2 className="font-semibold text-ink-strong flex items-center gap-2"><Layers className="w-4 h-4 text-blue-400" /> Set Harga Massal</h2>
-            <p className="text-[11px] text-ink-faint mt-0.5">Isi field yang ingin diubah, kosongkan yang lain. Pilih varian target di bawah.</p>
+            <h2 id={`${fid}-judul`} className="font-semibold text-ink-strong flex items-center gap-2"><Layers className="w-4 h-4 text-blue-400" aria-hidden="true" /> Set Harga Massal</h2>
+            <p className="text-2xs text-ink-faint mt-0.5">Isi field yang ingin diubah, kosongkan yang lain. Pilih varian target di bawah.</p>
           </div>
-          <button type="button" onClick={onClose} className="text-ink-muted hover:text-ink"><X className="w-5 h-5" /></button>
+          <button type="button" onClick={onClose} aria-label="Tutup" className="text-ink-muted hover:text-ink"><X className="w-5 h-5" /></button>
         </div>
 
         <div className="px-5 py-4 space-y-4 overflow-y-auto">
@@ -846,18 +928,18 @@ function BulkPriceModal({ variations, activeIdx, onApply, onClose }) {
             <div className="flex items-center justify-between">
               <p className="text-xs font-semibold text-ink-muted">Harga yang akan diset</p>
               <button type="button" onClick={copyFromActive}
-                className="text-[11px] text-blue-400 hover:text-blue-300 font-medium">
+                className="text-2xs text-blue-400 hover:text-blue-300 font-medium">
                 Salin dari varian aktif
               </button>
             </div>
             {BULK_FIELDS.map(f => (
               <div key={f.key} className="flex items-center gap-3">
-                <label className="text-xs text-ink-muted w-32 flex-shrink-0">{f.label}</label>
+                <label htmlFor={`${fid}-${f.key}`} className="text-xs text-ink-muted w-32 flex-shrink-0">{f.label}</label>
                 <div className="relative flex items-center flex-1">
-                  <span className="absolute left-3 text-xs text-ink-faint select-none">Rp</span>
-                  <input type="number" min="0" value={vals[f.key]} onChange={e => setVal(f.key, e.target.value)}
+                  <span className="absolute left-3 text-xs text-ink-faint select-none" aria-hidden="true">Rp</span>
+                  <input id={`${fid}-${f.key}`} type="number" min="0" inputMode="decimal" value={vals[f.key]} onChange={e => setVal(f.key, e.target.value)}
                     placeholder="biarkan kosong = tidak diubah"
-                    className="w-full bg-fill/5 border border-line/10 rounded-xl pl-10 pr-3 py-2 text-sm text-ink-strong focus:outline-none focus:ring-2 focus:ring-blue-600/50" />
+                    className={`${inputCls} num pl-10 pr-3 py-2`} />
                 </div>
               </div>
             ))}
@@ -868,7 +950,7 @@ function BulkPriceModal({ variations, activeIdx, onApply, onClose }) {
             <div className="flex items-center justify-between mb-2">
               <p className="text-xs font-semibold text-ink-muted">Terapkan ke varian ({targets.size}/{variations.length})</p>
               <button type="button" onClick={toggleAll}
-                className="text-[11px] text-blue-400 hover:text-blue-300 font-medium">
+                className="text-2xs text-blue-400 hover:text-blue-300 font-medium">
                 {allSelected ? 'Kosongkan semua' : 'Pilih semua'}
               </button>
             </div>
@@ -876,13 +958,13 @@ function BulkPriceModal({ variations, activeIdx, onApply, onClose }) {
               {variations.map((v, i) => {
                 const on = targets.has(i)
                 return (
-                  <button type="button" key={i} onClick={() => toggleTarget(i)}
-                    className={`flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium border transition-all text-left ${
+                  <button type="button" key={i} onClick={() => toggleTarget(i)} aria-pressed={on}
+                    className={`flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium border transition-colors text-left ${
                       on ? 'bg-blue-600/15 text-blue-400 border-blue-600/30' : 'border-line/10 text-ink-muted hover:border-line/20'
                     }`}>
                     <span className={`w-4 h-4 rounded flex items-center justify-center flex-shrink-0 border ${
-                      on ? 'bg-blue-600 border-blue-600' : 'border-line/25'
-                    }`}>
+                      on ? 'bg-accent border-accent' : 'border-line/25'
+                    }`} aria-hidden="true">
                       {on && <Check className="w-3 h-3 text-white" />}
                     </span>
                     <span className="truncate">{v.name?.trim() || `Varian ${i + 1}`}{i === activeIdx ? ' (aktif)' : ''}</span>
@@ -894,13 +976,13 @@ function BulkPriceModal({ variations, activeIdx, onApply, onClose }) {
         </div>
 
         <div className="flex items-center justify-between gap-2 px-5 py-3 border-t border-line/8">
-          <p className="text-[11px] text-ink-faint">
+          {/* Alasan tombol nonaktif ditulis di sini, bukan disembunyikan. */}
+          <p className="text-2xs text-ink-faint" aria-live="polite">
             {canApply ? `${nFilled} harga → ${targets.size} varian` : 'Isi minimal 1 harga & pilih 1 varian'}
           </p>
           <div className="flex gap-2">
-            <button type="button" onClick={onClose} className="px-4 py-2 text-sm text-ink-muted border border-line/10 rounded-xl hover:border-line/20 hover:text-ink transition-colors">Batal</button>
-            <button type="button" onClick={submit} disabled={!canApply}
-              className="px-4 py-2 text-sm font-semibold bg-blue-600 text-white rounded-xl hover:bg-blue-700 disabled:opacity-40 transition-colors">Terapkan</button>
+            <Button variant="secondary" onClick={onClose}>Batal</Button>
+            <Button variant="primary" onClick={submit} disabled={!canApply}>Terapkan</Button>
           </div>
         </div>
       </div>
@@ -924,9 +1006,13 @@ function SaveProductModal({ initialProduct, calc, defaultMargin, onSave, onClose
   useEffect(() => () => { if (localPreview) URL.revokeObjectURL(localPreview) }, [localPreview])
   const shownImage = localPreview || (removed ? null : initialProduct?.image) || null
 
+  const dlgRef = useRef(null)
+  useDialogA11y(dlgRef, busy ? undefined : onClose)
+  const fid = useId()
+
   function pickFile(file) {
     if (!file) return
-    if (!file.type.startsWith('image/')) { alert('File harus berupa gambar.'); return }
+    if (!file.type.startsWith('image/')) { toast.error('File harus berupa gambar (JPG, PNG, atau WebP).'); return }
     setImageFile(file); setRemoved(false)
   }
   function clearImage() {
@@ -948,20 +1034,21 @@ function SaveProductModal({ initialProduct, calc, defaultMargin, onSave, onClose
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-      <form onSubmit={submit} className="bg-surface w-full max-w-md rounded-2xl border border-line/10 shadow-2xl flex flex-col">
+      <form ref={dlgRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={`${fid}-judul`}
+        onSubmit={submit} className="bg-surface w-full max-w-md rounded-2xl border border-line/10 shadow-2xl flex flex-col outline-none">
         <div className="flex items-center justify-between px-5 py-4 border-b border-line/8">
-          <h2 className="font-semibold text-ink-strong">{initialProduct ? 'Perbarui Produk' : 'Simpan Produk'}</h2>
-          <button type="button" onClick={onClose} className="text-ink-muted hover:text-ink"><X className="w-5 h-5" /></button>
+          <h2 id={`${fid}-judul`} className="font-semibold text-ink-strong">{initialProduct ? 'Perbarui Produk' : 'Simpan Produk'}</h2>
+          <button type="button" onClick={onClose} aria-label="Tutup" className="text-ink-muted hover:text-ink"><X className="w-5 h-5" /></button>
         </div>
         <div className="px-5 py-4 space-y-3">
           {/* Foto produk */}
           <div>
-            <label className="block text-xs font-medium text-ink-muted mb-1.5">Foto Produk</label>
+            <p className="block text-xs font-medium text-ink-muted mb-1.5">Foto Produk</p>
             <div className="flex items-center gap-3">
               <div className="w-16 h-16 rounded-xl border border-line/10 bg-fill/5 overflow-hidden flex items-center justify-center flex-shrink-0">
                 {shownImage
                   ? <img src={shownImage} alt="" className="w-full h-full object-cover" />
-                  : <ImagePlus className="w-5 h-5 text-ink-faint" />}
+                  : <ImagePlus className="w-5 h-5 text-ink-faint" aria-hidden="true" />}
               </div>
               <div className="flex flex-col gap-1.5">
                 <button type="button" onClick={() => imgRef.current?.click()}
@@ -971,43 +1058,44 @@ function SaveProductModal({ initialProduct, calc, defaultMargin, onSave, onClose
                 {shownImage && (
                   <button type="button" onClick={clearImage}
                     className="flex items-center gap-1 text-xs text-ink-faint hover:text-red-400 transition-colors w-fit">
-                    <Trash2 className="w-3 h-3" /> Hapus
+                    <Trash2 className="w-3 h-3" aria-hidden="true" /> Hapus foto
                   </button>
                 )}
               </div>
-              <input ref={imgRef} type="file" accept="image/*" className="hidden"
+              <input ref={imgRef} type="file" accept="image/*" className="hidden" aria-label="Pilih foto produk"
                 onChange={e => pickFile(e.target.files[0])} />
             </div>
           </div>
           <div>
-            <label className="block text-xs font-medium text-ink-muted mb-1.5">Nama Produk <span className="text-red-400">*</span></label>
-            <input value={name} onChange={e => setName(e.target.value)} autoFocus placeholder="mis. Kaos Polos Premium"
-              className="w-full bg-fill/5 border border-line/10 rounded-xl px-3 py-2.5 text-sm text-ink-strong focus:outline-none focus:ring-2 focus:ring-blue-600/50" />
+            <label htmlFor={`${fid}-nama`} className="block text-xs font-medium text-ink-muted mb-1.5">Nama Produk <span className="text-red-400" aria-hidden="true">*</span></label>
+            <input id={`${fid}-nama`} data-autofocus="" required value={name} onChange={e => setName(e.target.value)} placeholder="mis. Kaos Polos Premium"
+              className={`${inputCls} px-3 py-2.5`} />
           </div>
           <div>
-            <label className="block text-xs font-medium text-ink-muted mb-1.5">SKU</label>
-            <input value={sku} onChange={e => setSku(e.target.value)} placeholder="mis. KP-001"
-              className="w-full bg-fill/5 border border-line/10 rounded-xl px-3 py-2.5 text-sm text-ink-strong focus:outline-none focus:ring-2 focus:ring-blue-600/50" />
+            <label htmlFor={`${fid}-sku`} className="block text-xs font-medium text-ink-muted mb-1.5">SKU</label>
+            <input id={`${fid}-sku`} value={sku} onChange={e => setSku(e.target.value)} placeholder="mis. KP-001"
+              className={`${inputCls} px-3 py-2.5`} />
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium text-ink-muted mb-1.5">Target Margin (%)</label>
-              <input type="number" value={targetMargin} onChange={e => setTargetMargin(e.target.value)} placeholder="mis. 30"
-                className="w-full bg-fill/5 border border-line/10 rounded-xl px-3 py-2.5 text-sm text-ink-strong focus:outline-none focus:ring-2 focus:ring-blue-600/50" />
+              <label htmlFor={`${fid}-margin`} className="block text-xs font-medium text-ink-muted mb-1.5">Target Margin (%)</label>
+              <input id={`${fid}-margin`} type="number" inputMode="decimal" value={targetMargin} onChange={e => setTargetMargin(e.target.value)} placeholder="mis. 30"
+                className={`${inputCls} num px-3 py-2.5`} />
             </div>
             <div>
-              <label className="block text-xs font-medium text-ink-muted mb-1.5">Target ROAS (×)</label>
-              <input type="number" value={targetRoas} onChange={e => setTargetRoas(e.target.value)} placeholder={calc?.roasBep ? `BEP ${calc.roasBep}` : 'mis. 4'}
-                className="w-full bg-fill/5 border border-line/10 rounded-xl px-3 py-2.5 text-sm text-ink-strong focus:outline-none focus:ring-2 focus:ring-blue-600/50" />
+              <label htmlFor={`${fid}-roas`} className="block text-xs font-medium text-ink-muted mb-1.5">Target ROAS (×)</label>
+              <input id={`${fid}-roas`} type="number" inputMode="decimal" value={targetRoas} onChange={e => setTargetRoas(e.target.value)} placeholder={calc?.roasBep ? `BEP ${fmtDesimal(calc.roasBep, 1)}` : 'mis. 4'}
+                className={`${inputCls} num px-3 py-2.5`} />
             </div>
           </div>
           {defaultMargin != null && (
-            <p className="text-[11px] text-ink-faint">Margin bersih saat ini: <span className="text-ink-muted font-medium">{defaultMargin.toFixed(1)}%</span>{calc?.roasBep ? ` · ROAS BEP ${calc.roasBep}×` : ''}</p>
+            <p className="text-2xs text-ink-faint">Margin bersih saat ini: <span className="text-ink-muted font-medium num">{pct(defaultMargin)}</span>{calc?.roasBep ? ` · ROAS BEP ${fmtRoas(calc.roasBep, 1)}` : ''}</p>
           )}
         </div>
         <div className="flex justify-end gap-2 px-5 py-3 border-t border-line/8">
-          <button type="button" onClick={onClose} disabled={busy} className="px-4 py-2 text-sm text-ink-muted border border-line/10 rounded-xl hover:border-line/20 hover:text-ink disabled:opacity-40 transition-colors">Batal</button>
-          <button type="submit" disabled={!name.trim() || busy} className="px-4 py-2 text-sm font-semibold bg-green-600 text-white rounded-xl hover:bg-green-700 disabled:opacity-40 transition-colors">{busy ? 'Menyimpan…' : 'Simpan'}</button>
+          <Button variant="secondary" onClick={onClose} disabled={busy}>Batal</Button>
+          {/* Primary biru seperti aksi utama lain (dulu hijau). */}
+          <Button type="submit" variant="primary" disabled={!name.trim() || busy}>{busy ? 'Menyimpan…' : 'Simpan'}</Button>
         </div>
       </form>
     </div>

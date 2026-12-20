@@ -20,6 +20,7 @@ import {
 import { PlatformIcon } from './PlatformIcon'
 import Modal from './Modal'
 import SkipReasonModal from './SkipReasonModal'
+import { toast } from './ui/feedback'
 
 const PLATFORM_LABEL = { shopee: 'Shopee', tiktok: 'TikTok' }
 
@@ -224,7 +225,7 @@ export default function CampaignByProductPanel({ products, onOpenProduct, onOpen
     } catch (e) {
       console.error(e)
       const m = e?.message || ''
-      alert(/skipped|column|schema cache/i.test(m)
+      toast.error(/skipped|column|schema cache/i.test(m)
         ? 'Kolom "skipped" belum ada. Jalankan migrasi 0069_campaign_skipped.sql di Supabase → SQL Editor dulu.'
         : `Gagal menyimpan alasan.${m ? `\n\n${m}` : ''}`)
     }

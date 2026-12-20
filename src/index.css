@@ -44,6 +44,21 @@
      pop = dropdown/flyout/modal kecil. Dipakai via shadow-card / shadow-pop. */
   --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.25);
   --shadow-pop: 0 12px 32px rgba(0, 0, 0, 0.45);
+
+  /* ===== Token semantik (audit UI 2026-12-20). Satu sumber untuk status &
+     platform — dipakai via Tailwind `text-success`, `bg-danger/10`,
+     `text-shopee`, dst. (lihat tailwind.config.js). Nilai dark = nada -400
+     (terbaca di carbon), light = nada -600/-700 (≥4,5:1 di putih). ===== */
+  --c-success: 74 222 128;     /* #4ade80 green-400  */
+  --c-danger: 248 113 113;     /* #f87171 red-400    */
+  --c-warning: 251 191 36;     /* #fbbf24 amber-400  — ikon/garis/latar tipis */
+  --c-warning-fg: 252 211 77;  /* #fcd34d amber-300  — TEKS di atas latar warning tipis */
+  /* Warna platform. Shopee = oranye merek (#ee4d2d) di semua tempat (dulu
+     biru di ImportPage/Kalkulator). TikTok = cyan merek (#25f4ee → dipakai
+     varian yang terbaca) — pilihan yang paling banyak dipakai (PlatformTag,
+     Performa Toko); abu di beberapa tempat diseragamkan ke cyan. */
+  --c-shopee: 251 113 80;      /* #fb7150 — oranye Shopee, dicerahkan utk carbon */
+  --c-tiktok: 34 211 238;      /* #22d3ee cyan-400 */
 }
 
 /* ===== Mode terang ===== */
@@ -54,8 +69,11 @@ html.light {
   --c-sidebar: 255 255 255; /* #ffffff (Praise light --sidebar-bg) */
   --c-line: 15 23 42;
   --c-fill: 15 23 42;
-  --c-accent: 79 70 229;    /* #4f46e5 accent (indigo)  */
-  --c-accent-hover: 67 56 202; /* #4338ca accent hover  */
+  /* Primary tunggal (audit UI 2026-12-20): dulu indigo #4f46e5, padahal ±150
+     tombol utama memakai bg-blue-600 — mode terang punya dua primary. Kini sama
+     dengan dark & tombol: blue-600 (5,17:1 teks putih). */
+  --c-accent: 37 99 235;    /* #2563eb accent (blue-600) */
+  --c-accent-hover: 29 78 216; /* #1d4ed8 accent hover    */
   --c-ink: #111827;
   --c-ink-strong: #111827;
   --c-ink-muted: #6b7280;
@@ -64,6 +82,13 @@ html.light {
   --c-ink-faint: #6a707c;
   --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.05);
   --shadow-pop: 0 12px 32px rgba(31, 60, 130, 0.16);
+
+  --c-success: 21 128 61;      /* #15803d green-700 — 5,02:1 */
+  --c-danger: 220 38 38;       /* #dc2626 red-600   — 4,83:1 */
+  --c-warning: 217 119 6;      /* #d97706 amber-600 — ikon/garis */
+  --c-warning-fg: 146 64 14;   /* #92400e amber-800 — teks 6,8:1 di amber-50 (dulu amber-200 1,15:1) */
+  --c-shopee: 208 56 28;       /* #d0381c — oranye Shopee yang lolos 4,5:1 di putih */
+  --c-tiktok: 14 116 144;      /* #0e7490 cyan-700 — 5,36:1 di putih */
 }
 
 /* ===== Nada warna (redesign Pikat, Tahap 1) — latar tipis + teks berwarna
@@ -85,6 +110,24 @@ html.light {
    sidebar yang aktif (grup & anak), meniru indigo-50/indigo-700 Pikat. */
 .tone-accent { background: rgb(var(--c-accent) / 0.15); color: #60a5fa; }
 html.light .tone-accent { background: rgb(var(--c-accent) / 0.08); color: rgb(var(--c-accent-hover)); }
+/* Nada "warning" (latar tipis + teks) — pengganti bg-amber-500/10 text-amber-200
+   yang di mode terang hanya 1,15:1. */
+.tone-warning { background: rgb(var(--c-warning) / 0.12); color: rgb(var(--c-warning-fg)); border-color: rgb(var(--c-warning) / 0.3); }
+html.light .tone-warning { background: #fffbeb; border-color: #fcd34d; }
+
+/* ===== Warna kuadran (audit UI 2026-12-20). Satu sumber untuk header tabel
+   kuadran, badge, dan chip — latar tipis + TEKS berwarna (dulu teks putih di
+   latar -500: cyan 2,43:1, oranye 2,80:1). Semua ≥4,5:1 di kedua tema.
+   Q3 kini amber (bukan oranye): beda hue dari Q4 merah ≥30° (dulu 13,8°) dan
+   tidak lagi sama dengan oranye Shopee. ===== */
+.q-tone-1 { background: rgba(34, 197, 94, 0.14);  color: #4ade80; }
+.q-tone-2 { background: rgba(6, 182, 212, 0.14);  color: #22d3ee; }
+.q-tone-3 { background: rgba(245, 158, 11, 0.15); color: #fbbf24; }
+.q-tone-4 { background: rgba(239, 68, 68, 0.15);  color: #f87171; }
+html.light .q-tone-1 { background: #f0fdf4; color: #15803d; }
+html.light .q-tone-2 { background: #ecfeff; color: #0e7490; }
+html.light .q-tone-3 { background: #fffbeb; color: #b45309; }
+html.light .q-tone-4 { background: #fef2f2; color: #b91c1c; }
 html.light .tone-blue   { background: #eff6ff; color: #2563eb; }
 html.light .tone-indigo { background: #eef2ff; color: #4f46e5; }
 html.light .tone-cyan   { background: #ecfeff; color: #0891b2; }
@@ -112,12 +155,49 @@ html.light .text-purple-300, html.light .text-purple-400 { color: #9333ea; }
 html.light .text-indigo-400 { color: #4f46e5; }
 html.light .text-teal-300 { color: #0d9488; }
 html.light .text-cyan-400 { color: #0891b2; }
+/* Nada -100/-200 (dirancang untuk teks di atas latar gelap) jatuh ke ±1,2:1
+   di latar terang — mis. peringatan pemetaan kolom text-amber-200. */
+html.light .text-amber-200, html.light .text-amber-200\/90, html.light .text-yellow-200 { color: #92400e; }
+html.light .text-red-200 { color: #b91c1c; }
+html.light .text-blue-100, html.light .text-blue-200, html.light .text-blue-200\/80 { color: #1d4ed8; }
+html.light .text-violet-200 { color: #6d28d9; }
+/* -500 yang di bawah 3:1 di putih (amber 2,15:1, emerald 2,54:1, green 2,28:1). */
+html.light .text-amber-500 { color: #b45309; }
+html.light .text-emerald-500 { color: #059669; }
+html.light .text-green-500 { color: #16a34a; }
 
 /* Warna delta naik/turun (▲ hijau / ▼ merah) — sama di semua komponen. */
 .text-up   { color: #22c55e; }
 .text-down { color: #ef4444; }
-html.light .text-up   { color: #16a34a; }
+html.light .text-up   { color: #15803d; }
 html.light .text-down { color: #dc2626; }
+
+/* Angka yang dibandingkan/berubah (metrik live, kolom tabel): digit lebar-sama
+   supaya kolom lurus dan angka tidak "bergoyang" saat diketik. Rata kanan
+   memakai `.num` + `text-right` di sel tabel; `.num` sendiri tidak memaksa
+   perataan agar aman dipakai di kartu KPI. */
+.num { font-variant-numeric: tabular-nums; font-feature-settings: 'tnum' 1; }
+td.num, th.num { text-align: right; }
+
+/* Tautan lompat-ke-konten (aksesibilitas): tersembunyi sampai difokus. */
+.skip-link {
+  position: absolute; left: 0.75rem; top: -3rem; z-index: 200;
+  padding: 0.5rem 0.875rem; border-radius: 0.5rem;
+  background: rgb(var(--c-accent)); color: #fff; font-size: 0.875rem; font-weight: 600;
+  transition: top 150ms cubic-bezier(.23, 1, .32, 1);
+}
+.skip-link:focus { top: 0.75rem; }
+
+/* Sumbu grafik Recharts: atribut SVG `fill="#888"`/`#aaa` tidak bisa membaca
+   token tema (#aaa = 2,32:1 di putih). CSS mengalahkan atribut presentasi, jadi
+   semua label sumbu ikut --c-ink-faint per tema tanpa menyentuh tiap grafik. */
+.recharts-cartesian-axis-tick-value,
+.recharts-polar-angle-axis-tick-value { fill: var(--c-ink-faint); }
+
+/* Ping (titik notifikasi) tidak boleh berdenyut untuk pengguna reduced-motion. */
+@media (prefers-reduced-motion: reduce) {
+  .animate-ping, .animate-bounce { animation: none !important; }
+}
 
 body {
   margin: 0;
@@ -204,12 +284,19 @@ button:not(:disabled) {
 }
 button:not(:disabled):active { transform: scale(0.97); }
 
-.hover-lift { transition: transform 200ms ease, box-shadow 200ms ease; }
-.hover-lift:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
+.hover-lift { transition: transform 200ms cubic-bezier(.23, 1, .32, 1), box-shadow 200ms ease; }
+/* Hanya untuk perangkat yang benar-benar bisa hover: di layar sentuh :hover
+   "nyangkut" setelah tap sehingga kartu tetap terangkat. */
+@media (hover: hover) and (pointer: fine) {
+  .hover-lift:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
+  }
+  html.light .hover-lift:hover { box-shadow: 0 8px 28px rgba(0, 0, 0, 0.09); }
 }
-html.light .hover-lift:hover { box-shadow: 0 8px 28px rgba(0, 0, 0, 0.09); }
+@media (prefers-reduced-motion: reduce) {
+  .hover-lift:hover { transform: none; }
+}
 
 :focus-visible {
   outline: 2px solid rgb(var(--c-accent));

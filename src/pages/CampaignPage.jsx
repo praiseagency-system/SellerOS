@@ -38,7 +38,7 @@ export default function CampaignPage({ onOpenProduct }) {
   useEffect(() => { reload() }, [reload])
 
   return (
-    <div className="p-6">
+    <div className="px-4 sm:px-6 py-5 sm:py-6">
       <SegmentedControl className="mb-6" ariaLabel="Bagian halaman Campaign" value={tab} onChange={setTab}
         options={TABS.map(t => ({ value: t.id, label: t.label, icon: t.icon }))} />
       {tab === 'list'

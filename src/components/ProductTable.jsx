@@ -1,22 +1,33 @@
 import { useState, useMemo, Fragment } from 'react'
-import { ArrowUpDown, ArrowUp, ArrowDown, RotateCcw, ChevronRight, ChevronDown } from 'lucide-react'
+import { ArrowUpDown, ArrowUp, ArrowDown, RotateCcw, ChevronRight, ChevronDown, Search, X } from 'lucide-react'
 import ProductBreakdown from './ProductBreakdown'
 import { QUADRANT_CONFIG, fmtNum, fmtIDR } from '../utils/quadrantUtils'
+import { fmtDesimal, KOSONG } from '../utils/format'
 import PlatformTag from './PlatformTag'
 import { TableScroll, usePaged, Pager } from './ui/DataTable'
 
+// `num`: kolom angka → rata kanan + digit lebar-sama (.num).
 const COLUMNS = [
   { key: 'nama_produk', label: 'Produk', sortable: true },
   { key: 'quadrant', label: 'Kuadran', sortable: true },
-  { key: 'pengunjung', label: 'TRAFFIC', sortable: true },
-  { key: 'ctr', label: 'CTR', sortable: true },
-  { key: 'conversion_rate', label: 'Konversi', sortable: true },
-  { key: 'atc_rate', label: 'ATC Rate', sortable: true },
-  { key: 'pesanan', label: 'Pesanan', sortable: true },
-  { key: 'total_penjualan', label: 'Total Penjualan', sortable: true },
+  { key: 'pengunjung', label: 'TRAFFIC', sortable: true, num: true },
+  { key: 'ctr', label: 'CTR', sortable: true, num: true },
+  { key: 'conversion_rate', label: 'Konversi', sortable: true, num: true },
+  { key: 'atc_rate', label: 'ATC Rate', sortable: true, num: true },
+  { key: 'pesanan', label: 'Pesanan', sortable: true, num: true },
+  { key: 'total_penjualan', label: 'Total Penjualan', sortable: true, num: true },
 ]
 
-export default function ProductTable({ products, activeQuadrant, onReset, trafficLabel = 'Pengunjung' }) {
+const pct = (v) => (v == null ? KOSONG : `${fmtDesimal(v, 2)}%`)
+const ARIA_SORT = { asc: 'ascending', desc: 'descending' }
+
+// onReset: buka Import Data untuk mengganti file periode ini (dulu tombol
+// "Ganti File" dirender tanpa handler — tak melakukan apa-apa). Tanpa
+// handler, tombol tidak ditampilkan.
+// crThreshold: ambang CR (benchmark) tampilan ini — hanya untuk tooltip.
+// Warna CR diambil dari kuadran produk (Q1/Q2 = CR ≥ ambang), yaitu benchmark
+// yang SUDAH dihitung kode per produk/platform, bukan ambang tetap 2%/1%.
+export default function ProductTable({ products, activeQuadrant, onReset, trafficLabel = 'Pengunjung', crThreshold }) {
   const [sort, setSort] = useState({ key: 'pengunjung', dir: 'desc' })
   const [search, setSearch] = useState('')
   const [openRow, setOpenRow] = useState(null)
@@ -51,47 +62,58 @@ export default function ProductTable({ products, activeQuadrant, onReset, traffi
   const pg = usePaged(filtered)
 
   function SortIcon({ col }) {
-    if (sort.key !== col) return <ArrowUpDown className="w-3 h-3 opacity-40" />
+    if (sort.key !== col) return <ArrowUpDown className="w-3 h-3 opacity-40" aria-hidden="true" />
     return sort.dir === 'asc'
-      ? <ArrowUp className="w-3 h-3" />
-      : <ArrowDown className="w-3 h-3" />
+      ? <ArrowUp className="w-3 h-3" aria-hidden="true" />
+      : <ArrowDown className="w-3 h-3" aria-hidden="true" />
   }
+  const crTip = (high) => crThreshold == null ? undefined
+    : `${high ? 'Di atas' : 'Di bawah'} ambang CR ${fmtDesimal(crThreshold, 2)}% (benchmark kuadran)`
 
   return (
     <div className="bg-surface rounded-2xl border border-line/10">
-      <div className="flex items-center justify-between px-5 py-4 border-b border-line/10">
+      <div className="flex items-center justify-between gap-3 flex-wrap px-5 py-4 border-b border-line/10">
         <div className="flex items-center gap-3">
           <h3 className="font-semibold text-ink-strong text-sm">
             Daftar Produk
             {activeQuadrant && (
-              <span
-                className="ml-2 text-xs px-2 py-0.5 rounded-full"
-                style={{
-                  background: QUADRANT_CONFIG[activeQuadrant].color + '22',
-                  color: QUADRANT_CONFIG[activeQuadrant].color,
-                }}
-              >
+              <span className={`ml-2 text-xs font-semibold px-2 py-0.5 rounded-full ${QUADRANT_CONFIG[activeQuadrant].tone}`}>
                 Q{activeQuadrant} · {QUADRANT_CONFIG[activeQuadrant].short}
               </span>
             )}
           </h3>
-          <span className="text-xs text-ink-muted">{filtered.length} produk</span>
+          <span className="text-xs text-ink-muted num" aria-live="polite">{filtered.length} produk</span>
         </div>
         <div className="flex items-center gap-2">
-          <input
-            type="text"
-            placeholder="Cari produk..."
-            value={search}
-            onChange={e => setSearch(e.target.value)}
-            className="bg-fill/5 border border-line/10 rounded-lg px-3 py-1.5 text-xs text-ink-strong placeholder:text-ink-faint focus:outline-none focus:ring-2 focus:ring-blue-500 w-44"
-          />
-          <button
-            onClick={onReset}
-            className="flex items-center gap-1.5 text-xs text-ink-muted hover:text-ink border border-line/10 rounded-lg px-3 py-1.5 transition-colors"
-          >
-            <RotateCcw className="w-3 h-3" />
-            Ganti File
-          </button>
+          <div className="relative">
+            <label htmlFor="cari-produk-kuadran" className="sr-only">Cari produk</label>
+            <Search className="w-3.5 h-3.5 text-ink-faint absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+            <input
+              id="cari-produk-kuadran"
+              type="search"
+              placeholder="Cari produk…"
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              className="bg-fill/5 border border-line/10 rounded-lg pl-8 pr-8 py-1.5 text-base sm:text-xs text-ink-strong placeholder:text-ink-faint focus:outline-none focus:ring-2 focus:ring-accent w-48 [&::-webkit-search-cancel-button]:hidden"
+            />
+            {search && (
+              <button type="button" onClick={() => setSearch('')} aria-label="Hapus pencarian"
+                className="absolute right-1 top-1/2 -translate-y-1/2 w-6 h-6 flex items-center justify-center rounded-md text-ink-faint hover:text-ink hover:bg-fill/10 transition-colors">
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+          {onReset && (
+            <button
+              type="button"
+              onClick={onReset}
+              title="Buka Import Data untuk mengganti file periode ini"
+              className="flex items-center gap-1.5 text-xs text-ink-muted hover:text-ink border border-line/10 rounded-lg px-3 py-1.5 transition-colors"
+            >
+              <RotateCcw className="w-3 h-3" aria-hidden="true" />
+              Ganti File
+            </button>
+          )}
         </div>
       </div>
 
@@ -99,23 +121,26 @@ export default function ProductTable({ products, activeQuadrant, onReset, traffi
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b border-line/10">
+              {/* Header urut = <button> di dalam <th> + aria-sort, supaya bisa
+                  dipakai keyboard & terbaca pembaca layar (dulu <th onClick>). */}
               {COLUMNS.map(col => (
                 <th
                   key={col.key}
-                  onClick={() => col.sortable && toggleSort(col.key)}
-                  className={`
-                    px-4 py-3 text-left text-xs font-medium text-ink-muted whitespace-nowrap
-                    ${col.sortable ? 'cursor-pointer hover:text-ink select-none' : ''}
-                    ${col.key === 'nama_produk' ? 'min-w-56' : ''}
-                  `}
+                  scope="col"
+                  aria-sort={sort.key === col.key ? ARIA_SORT[sort.dir] : undefined}
+                  className={`px-4 py-3 text-xs font-medium text-ink-muted whitespace-nowrap ${
+                    col.num ? 'text-right' : 'text-left'} ${col.key === 'nama_produk' ? 'min-w-56' : ''}`}
                 >
-                  <div className="flex items-center gap-1"
+                  <button
+                    type="button"
+                    onClick={() => toggleSort(col.key)}
+                    className={`inline-flex items-center gap-1 uppercase tracking-[inherit] hover:text-ink transition-colors rounded ${col.num ? 'flex-row-reverse' : ''}`}
                     title={col.key === 'pengunjung'
                       ? 'Jumlah pengguna unik yang menunjukkan intent dengan mengklik atau mengunjungi halaman produk dari Shopee dan TikTok Shop.'
                       : undefined}>
                     {col.label === 'TRAFFIC' ? trafficLabel : col.label}
-                    {col.sortable && <SortIcon col={col.key} />}
-                  </div>
+                    <SortIcon col={col.key} />
+                  </button>
                 </th>
               ))}
             </tr>
@@ -132,10 +157,12 @@ export default function ProductTable({ products, activeQuadrant, onReset, traffi
                   <td className="px-4 py-3">
                     <div className="max-w-xs flex items-start gap-1.5">
                       {canOpen && (
-                        <button onClick={() => setOpenRow(isOpen ? null : p.kode_produk)}
+                        <button type="button" onClick={() => setOpenRow(isOpen ? null : p.kode_produk)}
                           title="Lihat rincian per marketplace"
-                          className="mt-0.5 text-ink-faint hover:text-ink flex-shrink-0">
-                          <Chev className="w-3.5 h-3.5" />
+                          aria-label={`${isOpen ? 'Tutup' : 'Lihat'} rincian per marketplace: ${p.nama_produk}`}
+                          aria-expanded={isOpen}
+                          className="-mt-0.5 -ml-1 w-6 h-6 flex items-center justify-center rounded-md text-ink-faint hover:text-ink hover:bg-fill/10 flex-shrink-0 transition-colors">
+                          <Chev className="w-3.5 h-3.5" aria-hidden="true" />
                         </button>
                       )}
                       <div className="min-w-0">
@@ -148,37 +175,39 @@ export default function ProductTable({ products, activeQuadrant, onReset, traffi
                     </div>
                   </td>
                   <td className="px-4 py-3">
-                    <span
-                      className="text-xs font-semibold px-2 py-0.5 rounded-full whitespace-nowrap"
-                      style={{ background: cfg.color + '22', color: cfg.color }}
-                    >
-                      Q{p.quadrant} · {cfg.short}
-                    </span>
+                    {cfg && (
+                      <span className={`text-xs font-semibold px-2 py-0.5 rounded-full whitespace-nowrap ${cfg.tone}`} title={cfg.desc}>
+                        Q{p.quadrant} · {cfg.short}
+                      </span>
+                    )}
                   </td>
-                  <td className="px-4 py-3 text-ink-faint font-mono text-xs whitespace-nowrap">
-                    {fmtNum(p.pengunjung)}
+                  <td className="px-4 py-3 text-ink text-xs whitespace-nowrap num text-right">
+                    {p.pengunjung == null ? KOSONG : fmtNum(p.pengunjung)}
                   </td>
-                  {/* CTR — hanya ada di import TikTok, '-' untuk Shopee & data lama */}
-                  <td className="px-4 py-3 text-ink-faint font-mono text-xs whitespace-nowrap"
+                  {/* CTR — hanya ada di import TikTok, '—' untuk Shopee & data lama */}
+                  <td className="px-4 py-3 text-ink-muted text-xs whitespace-nowrap num text-right"
                     title={p.ctr_derived ? 'dihitung dari Klik Unik ÷ Tayangan (bukan kolom CTR resmi)' : undefined}>
-                    {p.ctr != null ? `${p.ctr.toFixed(2)}%${p.ctr_derived ? '*' : ''}` : '-'}
+                    {p.ctr != null ? `${pct(p.ctr)}${p.ctr_derived ? '*' : ''}` : KOSONG}
                   </td>
-                  <td className="px-4 py-3 whitespace-nowrap">
-                    <span className={`text-xs font-semibold ${
-                      p.conversion_rate >= 2 ? 'text-green-600' :
-                      p.conversion_rate >= 1 ? 'text-yellow-600' : 'text-red-500'
-                    }`}>
-                      {p.conversion_rate?.toFixed(2)}%
-                    </span>
+                  <td className="px-4 py-3 whitespace-nowrap num text-right">
+                    {(() => {
+                      const high = p.quadrant === 1 || p.quadrant === 2
+                      return (
+                        <span className={`text-xs font-semibold ${p.conversion_rate == null ? 'text-ink-faint' : high ? 'text-success' : 'text-danger'}`}
+                          title={p.conversion_rate == null ? undefined : crTip(high)}>
+                          {pct(p.conversion_rate)}
+                        </span>
+                      )
+                    })()}
                   </td>
-                  <td className="px-4 py-3 text-ink-faint text-xs whitespace-nowrap">
-                    {p.atc_rate !== null ? `${p.atc_rate?.toFixed(2)}%` : '-'}
+                  <td className="px-4 py-3 text-ink-muted text-xs whitespace-nowrap num text-right">
+                    {pct(p.atc_rate)}
                   </td>
-                  <td className="px-4 py-3 text-ink-faint font-mono text-xs whitespace-nowrap">
-                    {fmtNum(p.pesanan)}
+                  <td className="px-4 py-3 text-ink text-xs whitespace-nowrap num text-right">
+                    {p.pesanan == null ? KOSONG : fmtNum(p.pesanan)}
                   </td>
-                  <td className="px-4 py-3 text-ink-faint text-xs whitespace-nowrap">
-                    {fmtIDR(p.total_penjualan)}
+                  <td className="px-4 py-3 text-ink text-xs whitespace-nowrap num text-right">
+                    {p.total_penjualan == null ? KOSONG : fmtIDR(p.total_penjualan)}
                   </td>
                 </tr>
                 {isOpen && (

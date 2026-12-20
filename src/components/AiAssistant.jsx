@@ -246,17 +246,19 @@ export default function AiAssistant({ currentPage, currentWorkspace }) {
         {open && (
           <motion.div
             ref={panelRef}
-            initial={{ opacity: 0, scale: 0.85, y: 20 }}
+            // Mulai dari .95 (dulu .85): panel besar yang "tumbuh" dari 85%
+            // terasa melompat; .95 + ease-out cukup memberi arah asal.
+            initial={{ opacity: 0, scale: 0.95, y: 12 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.9, y: 12 }}
-            transition={{ type: 'spring', stiffness: 360, damping: 28 }}
+            exit={{ opacity: 0, scale: 0.97, y: 8, transition: { duration: 0.15, ease: [0.23, 1, 0.32, 1] } }}
+            transition={{ duration: 0.22, ease: [0.23, 1, 0.32, 1] }}
             style={{ transformOrigin: 'bottom right' }}
             className={`relative flex h-[520px] overflow-hidden rounded-3xl border border-line/10 bg-gradient-to-br from-surface to-surface2 shadow-2xl transition-[width] duration-200 ${
               sidebarOpen ? 'w-[min(92vw,384px)] sm:w-[min(92vw,620px)]' : 'w-[min(92vw,384px)]'
             }`}
           >
             <div className="pointer-events-none absolute inset-0 rounded-3xl"
-              style={{ background: 'linear-gradient(135deg, rgba(99,102,241,0.06), transparent 40%, rgba(139,92,246,0.06))' }} />
+              style={{ background: 'linear-gradient(135deg, rgb(var(--c-accent) / 0.06), transparent 40%, rgb(var(--c-accent) / 0.04))' }} />
 
             {sidebarOpen && (
               <aside className="relative z-[1] hidden w-[200px] shrink-0 flex-col border-r border-line/10 bg-surface2/60 sm:flex">
@@ -282,7 +284,9 @@ export default function AiAssistant({ currentPage, currentWorkspace }) {
                     <PanelLeft className="h-4 w-4" />
                   </button>
                   <span className="relative flex h-2 w-2 shrink-0">
-                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60" />
+                    {/* Denyut 3× saat panel dibuka lalu diam (dulu tanpa henti). */}
+                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60"
+                      style={{ animationIterationCount: 3, animationFillMode: 'forwards' }} />
                     <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
                   </span>
                   <span className="truncate text-sm font-semibold text-ink" title={headerTitle}>{headerTitle}</span>
@@ -302,7 +306,7 @@ export default function AiAssistant({ currentPage, currentWorkspace }) {
               </div>
 
               {/* Messages */}
-              <div ref={bodyRef} className="relative flex-1 space-y-3 overflow-y-auto px-4 py-2">
+              <div ref={bodyRef} role="log" aria-live="polite" aria-label="Percakapan" className="relative flex-1 space-y-3 overflow-y-auto px-4 py-2">
                 {switching && (
                   <div className="flex items-center gap-2 pl-8 text-[12px] text-ink-muted">
                     <Loader2 className="h-3.5 w-3.5 animate-spin" /> Membuka percakapan…
@@ -310,11 +314,11 @@ export default function AiAssistant({ currentPage, currentWorkspace }) {
                 )}
                 {messages.map((m, i) => (
                   <div key={i} className={`flex items-end gap-2 ${m.role === 'user' ? 'flex-row-reverse' : ''}`}>
-                    <div className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[9px] font-semibold ${m.role === 'user' ? 'bg-emerald-100 text-emerald-700' : 'text-white'}`}
+                    <div className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-2xs font-semibold ${m.role === 'user' ? 'bg-emerald-100 text-emerald-700' : 'text-white'}`}
                       style={m.role === 'assistant' ? { background: BRAND_GRADIENT } : undefined}>
                       {m.role === 'user' ? userInitials : 'AI'}
                     </div>
-                    <div className={`max-w-[80%] rounded-2xl border px-3 py-2 text-[13px] leading-relaxed ${
+                    <div className={`max-w-[80%] rounded-2xl border px-3 py-2 text-body-sm leading-relaxed ${
                       m.role === 'user' ? 'whitespace-pre-wrap rounded-br-md border-transparent text-white' : 'rounded-bl-md border-line/10 bg-surface text-ink'}`}
                       style={m.role === 'user' ? { background: BRAND_GRADIENT } : undefined}>
                       {m.role === 'user' ? m.content : <FormattedText text={m.content} />}
@@ -335,7 +339,7 @@ export default function AiAssistant({ currentPage, currentWorkspace }) {
 
                 {loading && (
                   <div className="flex items-end gap-2">
-                    <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[9px] font-semibold text-white" style={{ background: BRAND_GRADIENT }}>AI</div>
+                    <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-2xs font-semibold text-white" style={{ background: BRAND_GRADIENT }}>AI</div>
                     <div className="flex items-center gap-1 rounded-2xl rounded-bl-md border border-line/10 bg-surface px-3 py-2.5">
                       <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-ink-muted [animation-delay:-0.3s]" />
                       <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-ink-muted [animation-delay:-0.15s]" />
@@ -344,7 +348,7 @@ export default function AiAssistant({ currentPage, currentWorkspace }) {
                   </div>
                 )}
 
-                {error && <p className="pl-8 text-[12px] text-red-500">{error}</p>}
+                {error && <p role="alert" className="pl-8 text-xs text-red-500">{error}</p>}
               </div>
 
               {/* Composer */}
@@ -353,24 +357,25 @@ export default function AiAssistant({ currentPage, currentWorkspace }) {
                   <textarea ref={inputRef} value={input} onChange={e => setInput(e.target.value)}
                     onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(input) } }}
                     rows={2} placeholder="Tanya soal toko… (mis. produk mana yang boros iklan)" disabled={loading}
-                    className="block max-h-32 min-h-[56px] w-full resize-none bg-transparent px-3.5 py-2.5 text-[13px] leading-relaxed text-ink outline-none placeholder:text-ink-faint disabled:opacity-60"
+                    aria-label="Pesan untuk AI Assistant"
+                    className="block max-h-32 min-h-[56px] w-full resize-none bg-transparent px-3.5 py-2.5 text-base sm:text-body-sm leading-relaxed text-ink outline-none placeholder:text-ink-faint disabled:opacity-60"
                     style={{ scrollbarWidth: 'none' }} />
                   <div className="flex items-center justify-between px-3 pb-2">
-                    <span className={`text-[11px] font-medium ${overLimit ? 'text-red-500' : 'text-ink-faint'}`}>{charCount}/{MAX_CHARS}</span>
+                    <span className={`text-2xs font-medium num ${overLimit ? 'text-red-500' : 'text-ink-faint'}`}>{charCount}/{MAX_CHARS}</span>
                     <button onClick={() => send(input)} disabled={loading || !input.trim() || overLimit} aria-label="Kirim"
-                      className="group flex h-9 w-9 items-center justify-center rounded-xl text-white shadow-md transition-all hover:scale-105 active:scale-95 disabled:scale-100 disabled:opacity-40"
+                      className="group flex h-9 w-9 items-center justify-center rounded-xl text-white shadow-md transition-[transform,opacity,background-color] hover:scale-105 active:scale-95 disabled:scale-100 disabled:opacity-40"
                       style={{ background: BRAND_GRADIENT, boxShadow: '0 6px 16px -4px rgba(99,102,241,0.5)' }}>
                       {loading ? <Loader2 className="h-4 w-4 animate-spin" />
                         : <Send className="h-4 w-4 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />}
                     </button>
                   </div>
                 </div>
-                <div className="mt-2 flex items-center justify-between px-1 text-[10.5px] text-ink-faint">
+                <div className="mt-2 flex items-center justify-between px-1 text-2xs text-ink-faint">
                   <span className="flex items-center gap-1">
                     <Info className="h-3 w-3" />
-                    <kbd className="rounded border border-line/10 bg-surface2 px-1 py-0.5 font-mono text-[9.5px] text-ink-muted">Enter</kbd>
+                    <kbd className="rounded border border-line/10 bg-surface2 px-1 py-0.5 font-mono text-2xs text-ink-muted">Enter</kbd>
                     kirim ·
-                    <kbd className="rounded border border-line/10 bg-surface2 px-1 py-0.5 font-mono text-[9.5px] text-ink-muted">Shift+Enter</kbd>
+                    <kbd className="rounded border border-line/10 bg-surface2 px-1 py-0.5 font-mono text-2xs text-ink-muted">Shift+Enter</kbd>
                     baris baru
                   </span>
                   <span className="flex items-center gap-1"><span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />Online</span>
@@ -386,7 +391,10 @@ export default function AiAssistant({ currentPage, currentWorkspace }) {
         className="ai-fab relative flex h-16 w-16 items-center justify-center rounded-full transition-transform duration-300 hover:scale-105"
         style={{ background: BRAND_GRADIENT, boxShadow: '0 0 20px rgba(139,92,246,0.55), 0 0 40px rgba(99,102,241,0.35), 0 8px 24px -6px rgba(79,70,229,0.5)', border: '2px solid rgba(255,255,255,0.18)' }}>
         <span className="pointer-events-none absolute inset-0 rounded-full bg-gradient-to-b from-white/25 to-transparent opacity-40" />
-        {!open && <span className="pointer-events-none absolute inset-0 animate-ping rounded-full bg-indigo-400/20" />}
+        {/* Ping hanya 2× lalu diam (dulu berdenyut abadi — gangguan terus-menerus
+            di pojok setiap halaman). Pengguna reduced-motion: tanpa ping (index.css). */}
+        {!open && <span className="pointer-events-none absolute inset-0 animate-ping rounded-full bg-indigo-400/20"
+          style={{ animationIterationCount: 2, animationFillMode: 'forwards' }} />}
         <AnimatePresence mode="wait" initial={false}>
           <motion.span key={open ? 'close' : 'open'} initial={{ rotate: -90, opacity: 0 }} animate={{ rotate: 0, opacity: 1 }} exit={{ rotate: 90, opacity: 0 }}
             transition={{ duration: 0.18 }} className="relative z-10 text-white">
@@ -458,7 +466,7 @@ function ThreadList({ threads, activeId, busy, newDisabled, onNew, onOpen, onRen
         )}
         {THREAD_GROUP_ORDER.map(g => grouped[g].length === 0 ? null : (
           <div key={g}>
-            <div className="px-1.5 pt-2.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-ink-faint">{THREAD_GROUP_LABEL[g]}</div>
+            <div className="px-1.5 pt-2.5 pb-1 text-2xs font-semibold uppercase tracking-wider text-ink-faint">{THREAD_GROUP_LABEL[g]}</div>
             {grouped[g].map(t => {
               const active = t.id === activeId
               const renaming = renamingId === t.id
@@ -480,7 +488,7 @@ function ThreadList({ threads, activeId, busy, newDisabled, onNew, onOpen, onRen
                   ) : (
                     <>
                       <button onClick={() => onOpen(t.id)} disabled={busy} title={t.title} className="min-w-0 flex-1 truncate text-left disabled:opacity-60">{t.title}</button>
-                      <span className="shrink-0 text-[10px] text-ink-faint group-hover:hidden">{threadWhen(t.updatedAt, g)}</span>
+                      <span className="shrink-0 text-2xs text-ink-faint group-hover:hidden">{threadWhen(t.updatedAt, g)}</span>
                       <span className="hidden shrink-0 items-center gap-0.5 group-hover:flex">
                         <button onClick={() => { setDraft(t.title); setRenamingId(t.id) }} aria-label="Ubah nama" title="Ubah nama" className="rounded p-0.5 text-ink-muted hover:bg-fill/10 hover:text-ink"><Pencil className="h-3 w-3" /></button>
                         <button onClick={() => setConfirmId(t.id)} aria-label="Hapus" title="Hapus" className="rounded p-0.5 text-ink-muted hover:bg-red-500/10 hover:text-red-500"><Trash2 className="h-3 w-3" /></button>
@@ -493,7 +501,7 @@ function ThreadList({ threads, activeId, busy, newDisabled, onNew, onOpen, onRen
           </div>
         ))}
       </div>
-      <div className="border-t border-line/10 px-3 py-2 text-[10.5px] text-ink-faint">{threads.length} percakapan</div>
+      <div className="border-t border-line/10 px-3 py-2 text-2xs text-ink-faint">{threads.length} percakapan</div>
     </>
   )
 }
