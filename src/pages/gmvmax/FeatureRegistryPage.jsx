@@ -60,12 +60,12 @@ export default function FeatureRegistryPage() {
   const blocked = BLOCKED_TENANT_STATUS.includes(tenant.status)
 
   if (loading) return <div className="flex items-center justify-center py-32"><Loader2 className="w-6 h-6 text-accent animate-spin" /></div>
-  if (err) return <div className="p-6"><div className="bg-red-500/10 text-red-500 rounded-xl p-4 text-sm">Gagal memuat registry: {err}</div></div>
+  if (err) return <div className="px-4 sm:px-6 py-5 sm:py-6"><div className="bg-red-500/10 text-red-500 rounded-xl p-4 text-sm">Gagal memuat registry: {err}</div></div>
   if (!rows.length) return <EmptyState title="Feature Registry belum terisi"
     desc="Registry diisi oleh proses verifikasi read-only per-tenant (Phase 1). Jalankan deteksi registry untuk workspace ini, atau tunggu worker read-only mengisinya." />
 
   return (
-    <div className="p-6 space-y-5">
+    <div className="px-4 sm:px-6 py-5 sm:py-6 space-y-5">
       {/* Banner eligibility tenant */}
       <div className={`rounded-2xl border p-4 flex items-start gap-3 ${blocked ? 'bg-red-500/5 border-red-500/20' : 'bg-emerald-500/5 border-emerald-500/20'}`}>
         <span className={`w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 ${blocked ? 'bg-red-500/15 text-red-500' : 'bg-emerald-500/15 text-emerald-500'}`}>

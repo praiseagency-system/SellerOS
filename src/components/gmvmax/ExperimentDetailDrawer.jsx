@@ -8,6 +8,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { X, ExternalLink } from 'lucide-react'
+import { toast, confirmDialog, pesanError } from '../ui/feedback'
 import { loadExperimentDaily, loadExperimentIdentity } from '../../data/gmvmaxImports'
 import { loadBoostSessions } from '../../data/gmvmaxBoostSessions'
 import { loadVideoMeta } from '../../data/gmvmaxVideoMeta'
@@ -299,7 +300,7 @@ export default function ExperimentDetailDrawer({ exp: e, cfg: cfgIn, onClose, on
   async function act(fn) {
     setBusy(true)
     try { await fn(e.id); onChanged(); onClose() }
-    catch (err) { alert('Gagal: ' + err.message); setBusy(false) }
+    catch (err) { toast.error(pesanError('Gagal memproses eksperimen.', err)); setBusy(false) }
   }
   function jumpToVideo() {
     try { sessionStorage.setItem('gmvJumpVideo', e.creative_video_id) } catch { /* storage penuh/di-block — lompat tanpa prefill */ }
@@ -532,7 +533,7 @@ export default function ExperimentDetailDrawer({ exp: e, cfg: cfgIn, onClose, on
               <button disabled={busy} onClick={() => act(() => closeExperiment(e))}
                 title="Menutup catatan eksperimen saja — tidak menghentikan iklan di TikTok"
                 className="text-xs text-ink-muted border border-line/25 rounded-lg px-2.5 py-1.5 hover:bg-fill/5 disabled:opacity-50">Tutup</button>
-              <button disabled={busy} onClick={() => { if (confirm('Hapus eksperimen ini?')) act(deleteExperiment) }} className="text-xs text-red-400/80 border border-red-500/20 rounded-lg px-2.5 py-1.5 hover:bg-red-500/5 disabled:opacity-50">Hapus</button>
+              <button disabled={busy} onClick={async () => { if (await confirmDialog({ title: 'Hapus eksperimen ini?', message: 'Catatan eksperimen dan kesimpulannya dihapus dan tidak bisa dikembalikan.', confirmLabel: 'Hapus', danger: true })) act(deleteExperiment) }} className="text-xs text-red-400/80 border border-red-500/20 rounded-lg px-2.5 py-1.5 hover:bg-red-500/5 disabled:opacity-50">Hapus</button>
             </span>
           )}
         </div>

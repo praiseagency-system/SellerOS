@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { Lock, Check, X, User, ChevronDown, ChevronRight, ChevronLeft, FileText, CalendarRange, ExternalLink, Clock, ClipboardCheck } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
+import { toast, confirmDialog, pesanError } from '../components/ui/feedback'
 import { ApproverShell, LoginBox, Spinner, Notice } from '../components/ApproverChrome'
 import { getCampaignByToken, submitApproval } from '../data/campaignApproval'
 import {
@@ -112,14 +113,14 @@ function ApprovalBody({ token, email }) {
         last = await submitApproval(token, k, status, n, name.trim())
       }
       if (last) setState(s => ({ ...s, campaign: { ...s.campaign, approvals: last.approvals, approvalLog: last.approvalLog } }))
-    } catch { alert('Gagal menyimpan keputusan. Coba lagi.') }
+    } catch (e) { toast.error(pesanError('Gagal menyimpan keputusan. Coba lagi.', e)) }
   }
 
   // Keputusan borongan untuk SKU yang belum diputuskan di SELURUH campaign.
   const pendingAll = activeItems(c.items).filter(it => approvalStatusOfItem(c.approvals, it) === 'pending')
   async function approveRest() {
     if (!pendingAll.length) return
-    if (!window.confirm(`Setujui ${pendingAll.length} SKU yang belum diputuskan?`)) return
+    if (!(await confirmDialog({ title: `Setujui ${pendingAll.length} SKU yang belum diputuskan?`, message: 'Semua SKU yang belum Anda putuskan akan ditandai Disetujui. SKU yang sudah diputuskan tidak berubah.', confirmLabel: `Setujui ${pendingAll.length} SKU` }))) return
     setBusyAll(true)
     await actItems(pendingAll, 'approved', '')
     setBusyAll(false)

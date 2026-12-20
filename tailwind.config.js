@@ -22,6 +22,16 @@ export default {
         8: '0.08',
         12: '0.12',
       },
+      // Skala tipe bernama (audit UI 2026-12-20). Ukuran bawaan Tailwind tetap
+      // dipakai (xs 12 · sm 14 · base 16 · xl 20 · 2xl 24); tiga nama ini
+      // menggantikan ukuran arbitrer yang paling sering: `text-[11px]` →
+      // `text-2xs` (batas bawah — jangan lebih kecil dari 11px), `text-[13px]`
+      // → `text-body-sm`, angka hero → `text-hero` (32px).
+      fontSize: {
+        '2xs': ['0.6875rem', { lineHeight: '1rem' }],
+        'body-sm': ['0.8125rem', { lineHeight: '1.25rem' }],
+        hero: ['2rem', { lineHeight: '2.25rem', letterSpacing: '-0.02em' }],
+      },
       fontFamily: {
         sans: ['"Plus Jakarta Sans"', 'Inter', 'ui-sans-serif', 'system-ui', '-apple-system', '"Segoe UI"', 'Roboto', 'Arial', 'sans-serif'],
         mono: ['"JetBrains Mono"', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace'],
@@ -43,6 +53,16 @@ export default {
           DEFAULT: 'rgb(var(--c-accent) / <alpha-value>)',
           hover: 'rgb(var(--c-accent-hover) / <alpha-value>)',
         },
+        // Token semantik status & platform (index.css). Pakai ini, bukan
+        // green-500/red-500/blue-600 mentah, supaya ikut tema & lolos kontras.
+        success: 'rgb(var(--c-success) / <alpha-value>)',
+        danger: 'rgb(var(--c-danger) / <alpha-value>)',
+        warning: {
+          DEFAULT: 'rgb(var(--c-warning) / <alpha-value>)',
+          fg: 'rgb(var(--c-warning-fg) / <alpha-value>)',
+        },
+        shopee: 'rgb(var(--c-shopee) / <alpha-value>)',
+        tiktok: 'rgb(var(--c-tiktok) / <alpha-value>)',
         current: mixable('currentColor'),
         ink: {
           DEFAULT: mixable('var(--c-ink)'),

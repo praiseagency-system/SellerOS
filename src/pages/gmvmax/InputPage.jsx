@@ -47,7 +47,7 @@ export default function InputPage({ embedded = false }) {
   }
 
   return (
-    <div className={embedded ? 'space-y-5' : 'p-6 max-w-2xl mx-auto space-y-5'}>
+    <div className={embedded ? 'space-y-5' : 'px-4 sm:px-6 py-5 sm:py-6 max-w-2xl mx-auto space-y-5'}>
       <div className="flex justify-end">
         <button onClick={() => setShowHistory(true)}
           className="px-3 py-1.5 rounded-lg text-sm border border-line/15 text-ink-muted hover:bg-fill/5 inline-flex items-center gap-2">

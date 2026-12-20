@@ -325,7 +325,7 @@ export default function BoostPage() {
     desc="Upload dulu di Input Data untuk melihat rekomendasi video yang layak di-boost." />
 
   return (
-    <div className="p-6 space-y-6">
+    <div className="px-4 sm:px-6 py-5 sm:py-6 space-y-6">
       <div className="flex items-center gap-3 flex-wrap -mb-2">
         <div className="relative flex-1 min-w-[260px] max-w-xl">
           <Search className="w-4 h-4 text-ink-faint absolute left-3 top-1/2 -translate-y-1/2" />

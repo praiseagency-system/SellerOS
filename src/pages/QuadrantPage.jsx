@@ -16,25 +16,30 @@ import { useLang } from '../contexts/LanguageContext'
 import { CONVERSION_BENCHMARKS, fmtNum } from '../utils/quadrantUtils'
 import {
   LayoutGrid, Settings2, X,
-  TrendingUp, Download, Filter, History, ListChecks
+  TrendingUp, Upload, Filter, History, ListChecks
 } from 'lucide-react'
 import SegmentedControl from '../components/ui/SegmentedControl'
+import Button from '../components/ui/Button'
+import { fmtDesimal } from '../utils/format'
+
+// Angka ambang CR referensi: 0.75 → "0,75", 3 → "3".
+const fmtCr = (v) => v.toLocaleString('id-ID', { maximumFractionDigits: 2 })
+const inputCls = 'bg-fill/5 border border-line/10 rounded px-2 py-1 text-base sm:text-xs text-ink-strong num focus:outline-none focus:ring-1 focus:ring-accent'
 
 function EmptyState({ onGoImport }) {
   const { t } = useLang()
   return (
-    <div className="flex flex-col items-center justify-center h-full text-center p-8 select-none">
+    <div className="flex flex-col items-center justify-center h-full text-center p-8">
       <div className="w-20 h-20 rounded-3xl bg-fill/3 border border-line/8 flex items-center justify-center mb-5">
-        <TrendingUp className="w-9 h-9 text-ink-faint" />
+        <TrendingUp className="w-9 h-9 text-ink-faint" aria-hidden="true" />
       </div>
       <h3 className="text-lg font-semibold text-ink-muted mb-2">{t('quadrant.empty.title')}</h3>
       <p className="text-sm text-ink-faint max-w-xs leading-relaxed">
         {t('quadrant.empty.desc')}
       </p>
-      <button onClick={onGoImport}
-        className="mt-6 flex items-center gap-2 text-sm px-4 py-2 rounded-xl bg-blue-600 text-white hover:bg-blue-700 transition-colors">
-        <Download className="w-4 h-4" />{t('nav.import.label')}
-      </button>
+      <Button variant="primary" icon={Upload} onClick={onGoImport} className="mt-6">
+        {t('nav.import.label')}
+      </Button>
     </div>
   )
 }
@@ -85,44 +90,40 @@ export default function QuadrantPage({ onNavigate }) {
   return (
     // Frame disamakan dgn section GMV Max (2026-07-12): kontainer p-6 max-w-7xl,
     // panel jadi kartu rounded — bukan workbench edge-to-edge lagi.
-    <div className="p-6 space-y-4">
+    <div className="px-4 sm:px-6 py-5 sm:py-6 space-y-4">
 
-      {/* Toolbar */}
+      {/* Toolbar — hanya bila ada data. Saat kosong, EmptyState di bawah sudah
+          menjelaskan + memberi tombol; dulu pesan kosong tampil dua kali. */}
+      {hasData && (
       <div className="flex items-center gap-2 flex-wrap">
-        {hasData ? (
-          <>
             <SegmentedControl ariaLabel="Tampilan Kuadran" value={currentTab} onChange={setActiveTab}
               options={TABS.map(({ id, label, icon }) => ({ value: id, label, icon }))} />
 
             <div className="flex items-center gap-1.5 ml-auto">
-              <button onClick={goImport}
-                className="flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-lg bg-blue-600 text-white hover:bg-blue-700 transition-colors font-medium">
-                <Download className="w-3 h-3" /><span>{t('nav.import.label')}</span>
-              </button>
-              <button onClick={() => setShowBenchmark(s => !s)}
-                className={`flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-lg border transition-colors ${
-                  showBenchmark ? 'bg-fill/10 border-line/20 text-ink-strong' : 'border-line/10 text-ink-muted hover:text-ink'
-                }`}>
-                <Settings2 className="w-3 h-3" /><span>{t('quadrant.benchmark')}</span>
-              </button>
+              <Button size="sm" variant="primary" icon={Upload} onClick={goImport}>
+                {t('nav.import.label')}
+              </Button>
+              <Button size="sm" variant="secondary" icon={Settings2}
+                onClick={() => setShowBenchmark(s => !s)}
+                aria-expanded={showBenchmark}
+                className={showBenchmark ? '!bg-fill/10 !border-line/20 !text-ink-strong' : ''}>
+                {t('quadrant.benchmark')}
+              </Button>
             </div>
-          </>
-        ) : (
-          <span className="text-xs text-ink-faint">{t('quadrant.noData')}</span>
-        )}
       </div>
+      )}
 
       {/* Sesi aktif memakai mapping lama (< v3): metrik bisa memakai fallback.
           Data lama TIDAK diubah — user diarahkan import ulang. */}
       {hasData && isLegacyMapping && (
-        <div className="px-4 py-3 rounded-xl bg-amber-500/10 border border-amber-500/25 flex items-start gap-3 flex-wrap">
-          <p className="text-xs text-amber-200 flex-1 min-w-[260px]">
-            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-amber-500/20 text-amber-200 mr-1.5">Mapping Lama</span>
+        <div className="px-4 py-3 rounded-xl tone-warning border flex items-start gap-3 flex-wrap" role="status">
+          <p className="text-xs text-warning-fg flex-1 min-w-[260px]">
+            <span className="text-2xs font-semibold px-1.5 py-0.5 rounded-md bg-warning/20 text-warning-fg mr-1.5">Mapping Lama</span>
             Data periode ini menggunakan mapping lama. Beberapa metrik seperti Traffic Produk, Pengguna Tambah Keranjang,
             Pembeli, dan Rasio Konversi mungkin menggunakan fallback. Import ulang periode ini untuk mendapatkan perhitungan terbaru.
           </p>
-          <button onClick={goImport}
-            className="px-3 py-1.5 rounded-lg text-[11px] font-semibold border border-amber-500/30 text-amber-200 hover:bg-amber-500/15 transition-colors flex-shrink-0">
+          <button type="button" onClick={goImport}
+            className="px-3 py-1.5 rounded-lg text-xs font-semibold border border-warning/40 text-warning-fg hover:bg-warning/15 transition-colors flex-shrink-0">
             Import Ulang Periode Ini
           </button>
         </div>
@@ -136,27 +137,22 @@ export default function QuadrantPage({ onNavigate }) {
               <p className="text-xs font-semibold text-ink-muted uppercase tracking-wide">Traffic</p>
               <div className="flex items-end gap-3 flex-wrap">
                 <div>
-                  <label className="block text-xs text-ink-faint mb-1">Periode</label>
-                  <div className="flex gap-1">
-                    {[7, 14, 30].map(d => (
-                      <button key={d} onClick={() => updateSetting('periodDays', d)}
-                        className={`px-2.5 py-1 rounded text-xs font-medium transition-colors ${
-                          settings.periodDays === d ? 'bg-blue-600 text-white' : 'bg-fill/5 text-ink-muted hover:bg-fill/10'
-                        }`}>{d}h</button>
-                    ))}
-                  </div>
+                  <p className="block text-xs text-ink-faint mb-1" id="bm-periode">Periode</p>
+                  <SegmentedControl size="sm" ariaLabel="Periode ambang traffic" value={settings.periodDays}
+                    onChange={d => updateSetting('periodDays', d)}
+                    options={[7, 14, 30].map(d => ({ value: d, label: `${d} hari` }))} />
                 </div>
                 <div>
-                  <label className="block text-xs text-ink-faint mb-1">Target Harian</label>
-                  <input type="number" value={settings.targetHarian}
+                  <label htmlFor="bm-target-harian" className="block text-xs text-ink-faint mb-1">Target Harian</label>
+                  <input id="bm-target-harian" type="number" value={settings.targetHarian}
                     onChange={e => updateSetting('targetHarian', Math.max(1, Number(e.target.value)))}
-                    className="bg-fill/5 border border-line/10 rounded px-2 py-1 text-xs w-20 text-ink-strong focus:outline-none focus:ring-1 focus:ring-blue-600"
+                    className={`${inputCls} w-20`}
                     min={1} step={5} />
                 </div>
                 <div>
-                  <p className="text-xs text-ink-faint">Threshold</p>
-                  <p className="font-bold text-ink-strong">{fmtNum(trafficThreshold)}
-                    <span className="text-xs font-normal text-ink-muted ml-1">{trafficName}/{settings.periodDays}h</span>
+                  <p className="text-xs text-ink-faint">Ambang</p>
+                  <p className="font-bold text-ink-strong num">{fmtNum(trafficThreshold)}
+                    <span className="text-xs font-normal text-ink-muted ml-1">{trafficName} / {settings.periodDays} hari</span>
                   </p>
                 </div>
               </div>
@@ -166,11 +162,11 @@ export default function QuadrantPage({ onNavigate }) {
               <p className="text-xs font-semibold text-ink-muted uppercase tracking-wide">Konversi</p>
               <div className="flex items-start gap-4">
                 <div>
-                  <label className="block text-xs text-ink-faint mb-1">Batas CR</label>
+                  <label htmlFor="bm-batas-cr" className="block text-xs text-ink-faint mb-1">Batas CR</label>
                   <div className="flex items-center gap-1.5">
-                    <input type="number" value={settings.conversionThreshold}
+                    <input id="bm-batas-cr" type="number" value={settings.conversionThreshold}
                       onChange={e => updateSetting('conversionThreshold', Number(e.target.value))}
-                      className="bg-fill/5 border border-line/10 rounded px-2 py-1 text-xs w-20 text-ink-strong focus:outline-none focus:ring-1 focus:ring-blue-600"
+                      className={`${inputCls} w-20`}
                       min={0} step={0.25} />
                     <span className="text-xs text-ink-muted">%</span>
                   </div>
@@ -181,9 +177,9 @@ export default function QuadrantPage({ onNavigate }) {
                   <table className="text-xs">
                     <tbody>
                       {CONVERSION_BENCHMARKS.map(b => (
-                        <tr key={b.label} className={settings.conversionThreshold === b.cr ? 'text-blue-500 font-semibold' : 'text-ink-faint'}>
+                        <tr key={b.label} className={settings.conversionThreshold === b.cr ? 'text-accent font-semibold' : 'text-ink-faint'}>
                           <td className="pr-4">{b.label}</td>
-                          <td>≥ {b.cr}%</td>
+                          <td className="num text-right">≥ {fmtCr(b.cr)}%</td>
                         </tr>
                       ))}
                     </tbody>
@@ -197,37 +193,37 @@ export default function QuadrantPage({ onNavigate }) {
               <p className="text-xs font-semibold text-ink-muted uppercase tracking-wide">
                 Ambang mode {effMarketplace === 'all' ? 'Semua' : (platformLabels[effMarketplace]?.name || effMarketplace)}
               </p>
-              <p className="text-[11px] text-ink-faint max-w-xs leading-relaxed">
+              <p className="text-2xs text-ink-faint max-w-xs leading-relaxed">
                 Kosongkan untuk kembali ke {effMarketplace === 'all' ? 'median otomatis' : 'target harian'}.
                 Ambang disimpan terpisah per marketplace.
               </p>
               <div className="flex items-end gap-2 flex-wrap">
                 <div>
-                  <label className="block text-xs text-ink-faint mb-1">Traffic ≥</label>
+                  <label htmlFor="mb-traffic" className="block text-xs text-ink-faint mb-1">Traffic ≥</label>
                   <input type="number" min={0} defaultValue={manualBenchmarks?.[effMarketplace]?.trafficThreshold ?? ''}
                     id="mb-traffic"
-                    className="bg-fill/5 border border-line/10 rounded px-2 py-1 text-xs w-24 text-ink-strong focus:outline-none focus:ring-1 focus:ring-blue-600" />
+                    className={`${inputCls} w-24`} />
                 </div>
                 <div>
-                  <label className="block text-xs text-ink-faint mb-1">CR ≥ (%)</label>
+                  <label htmlFor="mb-cr" className="block text-xs text-ink-faint mb-1">CR ≥ (%)</label>
                   <input type="number" min={0} step={0.25} defaultValue={manualBenchmarks?.[effMarketplace]?.conversionThreshold ?? ''}
                     id="mb-cr"
-                    className="bg-fill/5 border border-line/10 rounded px-2 py-1 text-xs w-24 text-ink-strong focus:outline-none focus:ring-1 focus:ring-blue-600" />
+                    className={`${inputCls} w-24`} />
                 </div>
-                <button
+                <Button size="sm" variant="primary"
                   onClick={() => {
                     const tv = document.getElementById('mb-traffic')?.value
                     const cv = document.getElementById('mb-cr')?.value
                     const ok = tv !== '' && cv !== '' && tv != null && cv != null
                     setManualBenchmark(effMarketplace, ok ? { trafficThreshold: Number(tv), conversionThreshold: Number(cv) } : null)
-                  }}
-                  className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 text-white hover:bg-blue-700 transition-colors">
+                  }}>
                   Terapkan
-                </button>
+                </Button>
               </div>
             </div>
 
-            <button onClick={() => setShowBenchmark(false)} className="ml-auto self-start text-ink-faint hover:text-ink-muted">
+            <button type="button" onClick={() => setShowBenchmark(false)} aria-label="Tutup panel benchmark"
+              className="ml-auto self-start w-8 h-8 -m-1.5 flex items-center justify-center rounded-lg text-ink-faint hover:text-ink hover:bg-fill/5 transition-colors">
               <X className="w-4 h-4" />
             </button>
           </div>
@@ -238,39 +234,33 @@ export default function QuadrantPage({ onNavigate }) {
           lewat pencocokan nama (rupiah & pesanan dijumlah, rasio tidak). */}
       {availablePlatforms.length > 0 && (
         <div className="flex items-center gap-2 flex-wrap">
-          <span className="text-xs text-ink-faint">Marketplace:</span>
-          <div className="flex gap-1.5">
-            {[
-              ...(availablePlatforms.length > 1 ? [{ id: 'all', label: 'Semua' }] : []),
-              ...availablePlatforms.map(id => ({ id, label: platformLabels[id]?.name || id })),
-            ].map(m => (
-              <button key={m.id} type="button" onClick={() => setMarketplace(m.id)}
-                className={`px-3 py-1.5 rounded-xl text-[13px] font-semibold transition-colors ${
-                  effMarketplace === m.id ? 'bg-blue-600 text-white' : 'bg-fill/5 text-ink-muted hover:text-ink hover:bg-fill/10'
-                }`}>{m.label}</button>
-            ))}
-          </div>
+          <span className="text-xs text-ink-faint" aria-hidden="true">Marketplace:</span>
+          <SegmentedControl size="sm" ariaLabel="Marketplace" value={effMarketplace} onChange={setMarketplace}
+            options={[
+              ...(availablePlatforms.length > 1 ? [{ value: 'all', label: 'Semua' }] : []),
+              ...availablePlatforms.map(id => ({ value: id, label: platformLabels[id]?.name || id })),
+            ]} />
           {derivedMeta && effMarketplace === 'all' && (
             <>
-              <span className="text-[11px] text-ink-faint">
+              <span className="text-2xs text-ink-faint">
                 {derivedMeta.matched} produk cocok di 2 marketplace · {derivedMeta.single} hanya di satu
               </span>
-              <button onClick={() => setShowMapping(true)}
-                className="text-[11px] font-semibold text-blue-400 hover:underline">
+              <button type="button" onClick={() => setShowMapping(true)}
+                className="text-2xs font-semibold text-blue-400 hover:underline">
                 Atur mapping{derivedMeta.suggestions?.length ? ` (${derivedMeta.suggestions.length} usulan)` : ''}
               </button>
             </>
           )}
           {derivedMeta?.benchmark && (
-            <span className="ml-auto text-[11px] text-ink-faint" title="Ambang penentu High/Low pada mode ini">
+            <span className="ml-auto text-2xs text-ink-faint num" title="Ambang penentu High/Low pada mode ini">
               Ambang: {derivedMeta.benchmark.source === 'manual' ? 'manual'
                 : derivedMeta.benchmark.source === 'auto_median' ? `median ${derivedMeta.benchmark.pool ?? 0} produk` : 'target harian'}
               {' · '}traffic {fmtNum(derivedMeta.benchmark.trafficThreshold)}
-              {' · '}CR {derivedMeta.benchmark.conversionThreshold != null ? `${derivedMeta.benchmark.conversionThreshold.toFixed(2)}%` : '—'}
+              {' · '}CR {derivedMeta.benchmark.conversionThreshold != null ? `${fmtDesimal(derivedMeta.benchmark.conversionThreshold, 2)}%` : '—'}
             </span>
           )}
           {derivedMeta?.coverage && !derivedMeta.coverage.isAligned && (
-            <span className="text-[11px] text-amber-300" title={`Periode tak sama di: ${derivedMeta.coverage.partial.join(', ')}`}>
+            <span className="text-2xs text-amber-300" title={`Periode tak sama di: ${derivedMeta.coverage.partial.join(', ')}`}>
               periode antar-marketplace tak sama
             </span>
           )}
@@ -284,7 +274,6 @@ export default function QuadrantPage({ onNavigate }) {
             products={productsWithQuadrant}
             activeQuadrant={activeQuadrant}
             onQuadrantClick={q => setActiveQuadrant(prev => prev === q ? null : q)}
-            compact dark
           />
         </div>
       )}
@@ -299,26 +288,15 @@ export default function QuadrantPage({ onNavigate }) {
               <div className="space-y-3">
                 {/* View toggle + mode perbandingan. Filter marketplace & periode
                     berada di luar sini, jadi tak ikut ter-reset. */}
+                {/* Satu gaya pemilih untuk semua "pilih satu" di halaman ini
+                    (dulu tiga gaya: bar tab, pil biru penuh, pil abu). */}
                 <div className="flex items-center gap-2 flex-wrap">
-                  <div className="flex gap-1">
-                    {[['visual', 'Visual'], ['tabel', 'Tabel']].map(([id, label]) => (
-                      <button key={id} onClick={() => setQuadrantView(id)}
-                        className={`px-3 py-1.5 rounded-xl text-[12px] font-semibold transition-colors ${
-                          currentView === id ? 'bg-blue-600 text-white' : 'bg-fill/5 text-ink-muted hover:text-ink hover:bg-fill/10'}`}>
-                        {label}
-                      </button>
-                    ))}
-                  </div>
+                  <SegmentedControl size="sm" ariaLabel="Tampilan peta" value={currentView} onChange={setQuadrantView}
+                    options={[{ value: 'visual', label: 'Visual' }, { value: 'tabel', label: 'Tabel' }]} />
                   {isCompareMode && (
-                    <div className="flex gap-1 ml-2">
-                      {[[false, 'Periode ini'], [true, 'Bandingkan periode sebelumnya']].map(([v, label]) => (
-                        <button key={String(v)} onClick={() => setCompareOn(v)}
-                          className={`px-3 py-1.5 rounded-xl text-[12px] font-semibold transition-colors ${
-                            compareOn === v ? 'bg-fill/15 text-ink' : 'text-ink-muted hover:text-ink hover:bg-fill/8'}`}>
-                          {label}
-                        </button>
-                      ))}
-                    </div>
+                    <SegmentedControl size="sm" ariaLabel="Mode perbandingan" value={compareOn ? 'banding' : 'ini'}
+                      onChange={v => setCompareOn(v === 'banding')}
+                      options={[{ value: 'ini', label: 'Periode ini' }, { value: 'banding', label: 'Bandingkan periode sebelumnya' }]} />
                   )}
                 </div>
 
@@ -334,18 +312,17 @@ export default function QuadrantPage({ onNavigate }) {
                   </>
                 ) : (
                   <ProductTable products={filteredProducts} activeQuadrant={activeQuadrant}
-                    trafficLabel={trafficName} dark />
+                    trafficLabel={trafficName} onReset={goImport}
+                    crThreshold={(derivedMeta?.benchmark || effectiveSettings)?.conversionThreshold} dark />
                 )}
               </div>
             )}
             {currentTab === 'funnel' && (
-              effMarketplace === 'all' && availablePlatforms.length > 1
-                ? <FunnelView products={filteredProducts} benchmark={derivedMeta?.benchmark || effectiveSettings} />
-                : <FunnelView products={filteredProducts} benchmark={derivedMeta?.benchmark || effectiveSettings} />
+              <FunnelView products={filteredProducts} benchmark={derivedMeta?.benchmark || effectiveSettings} />
             )}
             {currentTab === 'tren' && (
               <>
-                <TrendView views={trendViews} manualBenchmark={manualBenchmarks?.[effMarketplace] || null} />
+                <TrendView views={trendViews} manualBenchmark={manualBenchmarks?.[effMarketplace] || null} onGoImport={goImport} />
                 {isCompareMode && compareOn && (
                   <div className="mt-3"><MovementView products={productsWithQuadrant} dark /></div>
                 )}

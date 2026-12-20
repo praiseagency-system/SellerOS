@@ -1,6 +1,8 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Filter, Info, AlertTriangle, X } from 'lucide-react'
 import { fmtNum, fmtIDR } from '../utils/quadrantUtils'
+import { fmtDesimal, fmtPersenTanda, fmtPp, MINUS } from '../utils/format'
+import useDialogA11y from './ui/useDialogA11y'
 import {
   funnelStages, funnelSections, funnelMedians, weakestStage, opportunityOf, dataConfidence, STAGE,
 } from '../utils/quadrantScoring'
@@ -17,8 +19,8 @@ const SOURCE_BADGE = {
   fallback: { label: 'fallback', cls: 'bg-amber-500/12 text-amber-300' },
 }
 
-const pctTxt = v => v == null ? '—' : `${v >= 0 ? '+' : ''}${v.toFixed(1)}%`
-const ppTxt = v => v == null ? '—' : `${v >= 0 ? '+' : ''}${v.toFixed(1)} pp`
+const pctTxt = v => fmtPersenTanda(v, 1)
+const ppTxt = v => fmtPp(v, 1)
 
 const SORTS = [
   { id: 'potential', label: 'Potensi GMV terbesar' },
@@ -37,27 +39,27 @@ function StageBar({ stage, max, compact }) {
   return (
     <div className={compact ? 'py-1.5' : 'py-2'}>
       <div className="flex items-baseline gap-2 mb-1">
-        <span className="text-[12px] text-ink-muted">{stage.label}</span>
+        <span className="text-xs text-ink-muted">{stage.label}</span>
         {badge && (
-          <span className={`text-[9px] font-semibold px-1.5 py-0.5 rounded ${badge.cls}`} title={stage.warning}>
+          <span className={`text-2xs font-semibold px-1.5 py-0.5 rounded ${badge.cls}`} title={stage.warning}>
             {badge.label}
           </span>
         )}
         {stage.rate != null && (
-          <span className="text-[11px] text-ink-faint">{stage.rateLabel} {stage.rate.toFixed(2)}%</span>
+          <span className="text-2xs text-ink-faint num">{stage.rateLabel} {fmtDesimal(stage.rate, 2)}%</span>
         )}
         {stage.deltaPct != null && (
-          <span className={`text-[11px] ${stage.deltaPct >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+          <span className={`text-2xs num ${stage.deltaPct >= 0 ? 'text-up' : 'text-down'}`}>
             {pctTxt(stage.deltaPct)} vs periode lalu
           </span>
         )}
         {stage.deltaPp != null && (
-          <span className={`text-[11px] ${stage.deltaPp >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+          <span className={`text-2xs num ${stage.deltaPp >= 0 ? 'text-up' : 'text-down'}`}>
             {ppTxt(stage.deltaPp)}
           </span>
         )}
         {stage.benchmarkPp != null && (
-          <span className={`text-[11px] ${stage.benchmarkPp >= 0 ? 'text-green-400' : 'text-amber-300'}`}>
+          <span className={`text-2xs num ${stage.benchmarkPp >= 0 ? 'text-up' : 'text-amber-300'}`}>
             {ppTxt(stage.benchmarkPp)} vs benchmark
           </span>
         )}
@@ -66,13 +68,13 @@ function StageBar({ stage, max, compact }) {
         <div className="flex-1 min-w-0 flex items-center gap-2">
           <div className="h-8 rounded-lg bg-blue-600/25 flex items-center px-2.5 min-w-[8px] flex-shrink-0"
             style={{ width: `${widthPct}%` }} title={valueTxt}>
-            {inside && <span className="text-[13px] font-semibold text-blue-100 tabular-nums truncate">{valueTxt}</span>}
+            {inside && <span className="text-body-sm font-semibold text-blue-100 num truncate">{valueTxt}</span>}
           </div>
-          {!inside && <span className="text-[13px] font-semibold text-ink-strong tabular-nums flex-shrink-0">{valueTxt}</span>}
+          {!inside && <span className="text-body-sm font-semibold text-ink-strong num flex-shrink-0">{valueTxt}</span>}
         </div>
         {stage.dropCount != null && (
-          <span className="text-[11px] text-red-400 tabular-nums flex-shrink-0 w-40 text-right">
-            −{fmtNum(stage.dropCount)} ({stage.dropPct.toFixed(1)}%)
+          <span className="text-2xs text-red-400 num flex-shrink-0 w-40 text-right">
+            {MINUS}{fmtNum(stage.dropCount)} ({fmtDesimal(stage.dropPct, 1)}%)
           </span>
         )}
       </div>
@@ -90,7 +92,7 @@ export function FunnelSections({ sections, compact }) {
     <div className="space-y-3">
       {sections.exposure?.length > 0 && (
         <div>
-          <p className="text-[10px] font-semibold text-ink-faint uppercase tracking-wide mb-1">Exposure</p>
+          <p className="text-2xs font-semibold text-ink-faint uppercase tracking-wide mb-1">Exposure</p>
           <div className="divide-y divide-line/8">
             {sections.exposure.map(s => (
               <StageBar key={s.key} compact={compact}
@@ -101,19 +103,19 @@ export function FunnelSections({ sections, compact }) {
       )}
       {sections.product?.length > 0 && (
         <div>
-          <p className="text-[10px] font-semibold text-ink-faint uppercase tracking-wide mb-1">Product conversion</p>
+          <p className="text-2xs font-semibold text-ink-faint uppercase tracking-wide mb-1">Product conversion</p>
           <div className="divide-y divide-line/8">
             {sections.product.map(s => <StageBar key={s.key} compact={compact} stage={s} max={maxProduct} />)}
           </div>
         </div>
       )}
       <div>
-        <p className="text-[10px] font-semibold text-ink-faint uppercase tracking-wide mb-1">Business output</p>
-        <div className="flex flex-wrap gap-x-5 gap-y-1 text-[12px]">
-          <span className="text-ink-muted">Pesanan <b className="text-ink-strong tabular-nums">{sections.output?.orders ? fmtNum(sections.output.orders.value) : '—'}</b></span>
-          <span className="text-ink-muted">GMV <b className="text-ink-strong tabular-nums">{sections.output?.gmv ? fmtIDR(sections.output.gmv.value) : '—'}</b></span>
+        <p className="text-2xs font-semibold text-ink-faint uppercase tracking-wide mb-1">Business output</p>
+        <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs">
+          <span className="text-ink-muted">Pesanan <b className="text-ink-strong num">{sections.output?.orders ? fmtNum(sections.output.orders.value) : '—'}</b></span>
+          <span className="text-ink-muted">GMV <b className="text-ink-strong num">{sections.output?.gmv ? fmtIDR(sections.output.gmv.value) : '—'}</b></span>
           <span className="text-ink-muted" title="Satu pembeli bisa membuat lebih dari satu pesanan — selisih Pembeli ke Pesanan bukan kebocoran.">
-            Pesanan per Pembeli <b className="text-ink-strong tabular-nums">{sections.output?.ordersPerBuyer ? sections.output.ordersPerBuyer.value.toFixed(2) : '—'}</b>
+            Pesanan per Pembeli <b className="text-ink-strong num">{sections.output?.ordersPerBuyer ? fmtDesimal(sections.output.ordersPerBuyer.value, 2) : '—'}</b>
           </span>
         </div>
       </div>
@@ -122,33 +124,38 @@ export function FunnelSections({ sections, compact }) {
 }
 
 function SkippedDrawer({ items, onClose }) {
+  // Escape menutup + focus trap + fokus kembali ke pemicu.
+  const ref = useRef(null)
+  useDialogA11y(ref, onClose)
   return (
-    <div className="fixed inset-0 z-50 flex justify-end" role="dialog">
-      <div className="absolute inset-0 bg-black/50" onClick={onClose} />
-      <div className="relative w-full max-w-md h-full bg-surface border-l border-line/15 shadow-xl overflow-y-auto">
+    <div className="fixed inset-0 z-50 flex justify-end">
+      <div className="absolute inset-0 bg-black/50" onClick={onClose} aria-hidden="true" />
+      <div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="skipped-drawer-title"
+        className="relative w-full max-w-md h-full bg-surface border-l border-line/15 shadow-xl overflow-y-auto outline-none">
         <div className="flex items-center justify-between px-4 py-3 border-b border-line/10 sticky top-0 bg-surface">
-          <p className="text-sm font-semibold text-ink-strong">{items.length} produk tidak dianalisis</p>
-          <button onClick={onClose} className="p-1 rounded-lg text-ink-faint hover:text-ink"><X className="w-4 h-4" /></button>
+          <h2 id="skipped-drawer-title" className="text-sm font-semibold text-ink-strong">{items.length} produk tidak dianalisis</h2>
+          <button type="button" onClick={onClose} aria-label="Tutup"
+            className="w-8 h-8 flex items-center justify-center rounded-lg text-ink-faint hover:text-ink hover:bg-fill/5 transition-colors"><X className="w-4 h-4" /></button>
         </div>
         <div className="p-4 space-y-3">
-          <p className="text-[11px] text-ink-faint">
+          <p className="text-2xs text-ink-faint">
             Produk berikut dilewati karena data funnel-nya tak cukup untuk dihitung. Perbaiki di sumber import lalu import ulang periode ini.
           </p>
           {items.map(it => (
             <div key={it.product.kode_produk} className="rounded-xl border border-line/10 bg-fill/5 p-3">
-              <p className="text-[13px] text-ink">{it.product.shortName || it.product.nama_produk}</p>
-              <p className="text-[10px] text-ink-faint mb-2">
+              <p className="text-body-sm text-ink">{it.product.shortName || it.product.nama_produk}</p>
+              <p className="text-2xs text-ink-faint mb-2">
                 {(it.product.platforms || []).map(p => p.platform).join(' + ') || '—'} · {it.product.displayCode || it.product.kode_produk}
               </p>
               <ul className="space-y-1">
                 {it.missing.map(m => (
-                  <li key={m.field} className="text-[11px] text-amber-300 flex items-start gap-1.5">
-                    <span className="mt-1 w-1 h-1 rounded-full bg-amber-400 flex-shrink-0" />
+                  <li key={m.field} className="text-2xs text-amber-300 flex items-start gap-1.5">
+                    <span className="mt-1 w-1 h-1 rounded-full bg-amber-400 flex-shrink-0" aria-hidden="true" />
                     <span><b className="font-semibold">{m.field}</b>: {m.reason}</span>
                   </li>
                 ))}
               </ul>
-              <p className="text-[10px] text-ink-faint mt-2">Saran: {it.advice}</p>
+              <p className="text-2xs text-ink-faint mt-2">Saran: {it.advice}</p>
             </div>
           ))}
         </div>
@@ -227,14 +234,14 @@ export default function FunnelView({ products, benchmark, previousByKey, onOpenP
   if (!rows.length) {
     return (
       <div className="bg-surface rounded-2xl border border-line/10 shadow-sm p-10 text-center">
-        <Filter className="w-7 h-7 text-ink-faint mx-auto mb-2" />
+        <Filter className="w-7 h-7 text-ink-faint mx-auto mb-2" aria-hidden="true" />
         <p className="text-sm text-ink-muted">Data periode ini belum cukup untuk membentuk corong.</p>
         <p className="text-xs text-ink-faint mt-1 max-w-md mx-auto">
           Corong butuh minimal dua tahap terisi (klik dan pembeli) serta traffic lebih dari nol.
           {skipped.length > 0 && ' Klik di bawah untuk melihat produk yang dilewati.'}
         </p>
         {skipped.length > 0 && (
-          <button onClick={() => setShowSkipped(true)} className="mt-3 text-xs font-semibold text-blue-400 hover:underline">
+          <button type="button" onClick={() => setShowSkipped(true)} className="mt-3 text-xs font-semibold text-blue-400 hover:underline">
             {skipped.length} produk tidak dianalisis
           </button>
         )}
@@ -262,12 +269,12 @@ export default function FunnelView({ products, benchmark, previousByKey, onOpenP
         <div className="flex items-start justify-between gap-3 mb-3 flex-wrap">
           <div>
             <p className="text-sm font-semibold text-ink-strong">Corong keseluruhan</p>
-            <p className="text-[11px] text-ink-faint">{rows.length} produk dianalisis · nilai dijumlah dari cacah tiap produk</p>
+            <p className="text-2xs text-ink-faint">{rows.length} produk dianalisis · nilai dijumlah dari cacah tiap produk</p>
           </div>
           {skipped.length > 0 && (
-            <button onClick={() => setShowSkipped(true)}
-              className="text-[11px] font-semibold text-amber-300 hover:underline flex items-center gap-1.5">
-              <AlertTriangle className="w-3.5 h-3.5" />{skipped.length} produk tidak dianalisis
+            <button type="button" onClick={() => setShowSkipped(true)}
+              className="text-2xs font-semibold text-amber-300 hover:underline flex items-center gap-1.5">
+              <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />{skipped.length} produk tidak dianalisis
             </button>
           )}
         </div>
@@ -279,12 +286,12 @@ export default function FunnelView({ products, benchmark, previousByKey, onOpenP
         <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-line/8 flex-wrap">
           <div>
             <p className="text-sm font-semibold text-ink-strong">Corong per produk</p>
-            <p className="text-[11px] text-ink-faint">
+            <p className="text-2xs text-ink-faint">
               Diurutkan berdasarkan potensi rupiah, bukan persentase kebocoran — produk kecil tak naik ke atas hanya karena CR-nya 0%.
             </p>
           </div>
-          <select value={sort} onChange={e => setSort(e.target.value)}
-            className="bg-fill/5 border border-line/10 rounded-lg px-2 py-1.5 text-[11px] text-ink focus:outline-none focus:ring-1 focus:ring-blue-600">
+          <select value={sort} onChange={e => setSort(e.target.value)} aria-label="Urutkan corong per produk"
+            className="bg-fill/5 border border-line/10 rounded-lg px-2 py-1.5 text-base sm:text-xs text-ink focus:outline-none focus:ring-1 focus:ring-accent">
             {SORTS.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}
           </select>
         </div>
@@ -294,22 +301,23 @@ export default function FunnelView({ products, benchmark, previousByKey, onOpenP
             const open = openId === key
             return (
               <div key={key} className="px-4 py-3">
-                <button onClick={() => setOpenId(open ? null : key)} className="w-full flex items-center gap-3 text-left">
+                <button type="button" onClick={() => setOpenId(open ? null : key)} aria-expanded={open}
+                  className="w-full flex items-center gap-3 text-left">
                   <div className="min-w-0 flex-1">
-                    <p className="text-[13px] text-ink truncate" title={p.nama_produk}>{p.shortName || p.nama_produk}</p>
-                    <p className="text-[11px] text-ink-faint truncate">
+                    <p className="text-body-sm text-ink truncate" title={p.nama_produk}>{p.shortName || p.nama_produk}</p>
+                    <p className="text-2xs text-ink-faint truncate">
                       {weak && weak.behindPp > 0
                         ? <>tahap terlemah: <span className="text-amber-300">{weak.label}</span> · {ppTxt(-weak.behindPp)} vs median</>
                         : 'semua tahap setara atau di atas median'}
                     </p>
                   </div>
                   <div className="text-right flex-shrink-0">
-                    <p className="text-[9px] text-ink-faint leading-none mb-0.5">Potensi GMV</p>
-                    <span className="text-[13px] font-semibold text-ink-strong tabular-nums">
+                    <p className="text-2xs text-ink-faint leading-none mb-0.5">Potensi GMV</p>
+                    <span className="text-body-sm font-semibold text-ink-strong num">
                       {opp.potentialGmv == null ? '—' : fmtIDR(Math.round(opp.potentialGmv))}
                     </span>
                   </div>
-                  <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-md flex-shrink-0 ${
+                  <span className={`text-2xs font-semibold px-1.5 py-0.5 rounded-md flex-shrink-0 ${
                     conf.level === 'high' ? 'bg-green-500/12 text-green-300'
                       : conf.level === 'medium' ? 'bg-amber-500/12 text-amber-300' : 'tone-muted'
                   }`} title={conf.reasons.join(' · ') || 'data lengkap'}>
@@ -320,14 +328,14 @@ export default function FunnelView({ products, benchmark, previousByKey, onOpenP
                   <div className="mt-3 rounded-xl border border-line/10 bg-fill/5 px-3 py-2">
                     <FunnelSections sections={funnelSections(p, {})} compact />
                     <div className="py-2 mt-1 border-t border-line/8 flex items-center gap-3 flex-wrap">
-                      <span className="text-[11px] text-ink-faint">
-                        Gap konversi {opp.conversionGap == null ? '—' : `${opp.conversionGap.toFixed(2)} pp`} ·
+                      <span className="text-2xs text-ink-faint num">
+                        Gap konversi {opp.conversionGap == null ? '—' : `${fmtDesimal(opp.conversionGap, 2)} pp`} ·
                         potensi {opp.potentialOrders == null ? '—' : `${Math.round(opp.potentialOrders)} pesanan`} ·
                         AOV {opp.aov == null ? '—' : fmtIDR(Math.round(opp.aov))}
                       </span>
-                      {opp.reason && <span className="text-[11px] text-amber-300">{opp.reason}</span>}
+                      {opp.reason && <span className="text-2xs text-amber-300">{opp.reason}</span>}
                       {onOpenProduct && (
-                        <button onClick={() => onOpenProduct(p)} className="ml-auto text-[11px] font-semibold text-blue-400 hover:underline">
+                        <button type="button" onClick={() => onOpenProduct(p)} className="ml-auto text-2xs font-semibold text-blue-400 hover:underline">
                           Buka detail produk
                         </button>
                       )}
@@ -338,8 +346,8 @@ export default function FunnelView({ products, benchmark, previousByKey, onOpenP
             )
           })}
         </div>
-        <p className="px-4 py-2.5 text-[11px] text-ink-muted border-t border-line/8 flex items-start gap-1.5">
-          <Info className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
+        <p className="px-4 py-2.5 text-2xs text-ink-muted border-t border-line/8 flex items-start gap-1.5">
+          <Info className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" aria-hidden="true" />
           Selisih antar-rate ditulis dalam percentage point (pp). Nilai bertanda "estimasi" tidak berasal langsung dari file import.
         </p>
       </div>

@@ -5,8 +5,9 @@ import {
   Package, Tags, Clock, MapPin, CreditCard, Truck,
   ShoppingCart, Users, Receipt, XCircle, Trophy, Award,
 } from 'lucide-react'
-import UiKpiCard from '../components/ui/KpiCard'
-import { CHART_TOOLTIP, CHART_GRID } from '../utils/chartTheme'
+import UiKpiCard, { Delta } from '../components/ui/KpiCard'
+import { CHART_TOOLTIP, CHART_GRID, CHART_AXIS } from '../utils/chartTheme'
+import { fmtRp, fmtRpRingkas, fmtAngka, fmtPersen, fmtPersenTanda, fmtDesimal } from '../utils/format'
 import HeaderSlot from '../components/ui/HeaderSlot'
 import Button from '../components/ui/Button'
 import { SkeletonKpi } from '../components/ui/Skeleton'
@@ -28,18 +29,26 @@ const monthLabel = (ym) => { const [y, m] = ym.split('-'); return `${MONTHS_ID[+
 // Rangkum error Supabase jadi teks yang bisa dibaca (message + code + hint).
 const supaErr = (e) => [e?.message, e?.code && `(${e.code})`, e?.hint].filter(Boolean).join(' ') || 'error tak dikenal'
 
-const MP_COLOR = { Shopee: '#f97316', TikTok: '#22d3ee', Tokopedia: '#22c55e' }
-const fmtRp = n => 'Rp' + Math.round(n || 0).toLocaleString('id-ID')
-const fmtRpShort = n => {
-  const a = Math.abs(n || 0)
-  if (a >= 1e9) return 'Rp' + (n / 1e9).toFixed(1) + 'M'
-  if (a >= 1e6) return 'Rp' + (n / 1e6).toFixed(1) + 'jt'
-  if (a >= 1e3) return 'Rp' + (n / 1e3).toFixed(0) + 'rb'
-  return 'Rp' + Math.round(n || 0)
-}
-const fmtNum = n => (n || 0).toLocaleString('id-ID')
-const pct = n => (n == null ? '—' : `${n >= 0 ? '+' : ''}${n.toFixed(1)}%`)
-const growthCls = n => (n == null ? 'text-ink-faint' : n >= 0 ? 'text-green-400' : 'text-red-400')
+// Warna platform untuk SVG grafik (atribut fill tak bisa membaca token CSS) —
+// cermin token --c-shopee/--c-tiktok di index.css: Shopee oranye merek, TikTok
+// cyan-600 (lolos 3:1 sebagai grafik di dark & light). Titik/teks HTML memakai
+// kelas token `bg-shopee`/`text-tiktok` (MP_DOT).
+const MP_COLOR = { Shopee: '#ee4d2d', TikTok: '#0891b2', Tokopedia: '#22c55e' }
+const MP_DOT = { Shopee: 'bg-shopee', TikTok: 'bg-tiktok', Tokopedia: 'bg-success' }
+// Satu pemformat (utils/format.js) untuk KPI, sumbu, tabel: "Rp 12,3 Jt" —
+// dulu sumbu "Rp12.3jt" vs KPI "Rp 12,3 Jt". Nilai kosong tampil "—", bukan 0.
+const fmtRpShort = fmtRpRingkas
+const fmtNum = fmtAngka
+const pct = n => (n == null ? '—' : fmtPersenTanda(n, 1))
+const growthCls = n => (n == null ? 'text-ink-faint' : n >= 0 ? 'text-up' : 'text-down')
+// Irisan "sisa" donut (Tanpa voucher): abu semi-transparan yang terlihat di
+// dark & light (dulu rgba putih 8% → hilang di mode terang).
+const REST_FILL = '#8884'
+// Label sumbu grafik bernama (Pareto: dua sumbu).
+const axisLabel = (value, side = 'left') => ({
+  value, angle: side === 'left' ? -90 : 90, position: side === 'left' ? 'insideLeft' : 'insideRight',
+  style: { fill: CHART_AXIS, fontSize: 11, textAnchor: 'middle' },
+})
 
 // Import data toko pindah ke menu Import Data terpusat (2026-12-03): tombol
 // Import di sini membuka menu itu dengan tipe "Pesanan Toko" terpilih.
@@ -93,6 +102,17 @@ export default function StorePerformancePage({ onNavigate }) {
     return lines.length ? computeStore(lines) : null
   }, [periodLines, mp])
   const insights = useMemo(() => (stats ? quickInsights(stats) : []), [stats])
+  // Pembanding delta KPI: hanya mode Per Bulan & bila bulan sebelumnya ADA di
+  // data (memakai computeStore yang sama atas baris bulan itu). Lifetime tak
+  // punya pembanding → delta tidak dirender.
+  const prevMonth = period.mode === 'month' && period.month
+    ? monthOptions[monthOptions.indexOf(period.month) - 1] ?? null
+    : null
+  const prevStats = useMemo(() => {
+    if (!prevMonth) return null
+    const lines = store.lines.filter(l => monthKey(l.t) === prevMonth && (mp === 'all' || marketplaceOf(l) === mp))
+    return lines.length ? computeStore(lines) : null
+  }, [store, prevMonth, mp])
 
   // Estimasi biaya logistik (LSF) dari order TikTok pada periode terpilih.
   const tiktokLSF = useMemo(() => blendedLogistics({ ...store, lines: periodLines }), [store, periodLines])
@@ -102,7 +122,9 @@ export default function StorePerformancePage({ onNavigate }) {
     { id: 'marketplace', label: 'Marketplace', icon: Store },
     { id: 'mingguan', label: 'Mingguan', icon: CalendarRange },
     { id: 'produk', label: 'Produk', icon: Package },
-    ...(stats?.flags.hasCategory ? [{ id: 'kategori', label: 'Kategori', icon: Tags }] : []),
+    // Tab Kategori selalu ada; bila file tak punya kolom kategori, isinya
+    // menjelaskan alasannya (dulu tab hilang diam-diam).
+    { id: 'kategori', label: 'Kategori', icon: Tags },
     { id: 'waktu', label: 'Waktu', icon: Clock },
     { id: 'lokasi', label: 'Lokasi', icon: MapPin },
     { id: 'transaksi', label: 'Transaksi', icon: CreditCard },
@@ -118,7 +140,7 @@ export default function StorePerformancePage({ onNavigate }) {
           <span className="font-semibold text-ink-muted">{store.files.length} file</span>
           {' · '}{fmtNum(store.lines.length)} baris
           {monthOptions.length > 1 && <span> · data {monthLabel(monthOptions[0])}–{monthLabel(monthOptions.at(-1))}</span>}
-          {store.dupRemoved > 0 && <span className="text-amber-400"> · {fmtNum(store.dupRemoved)} duplikat digabung</span>}
+          {store.dupRemoved > 0 && <span className="text-warning-fg"> · {fmtNum(store.dupRemoved)} duplikat digabung</span>}
         </span>
       ) : (
         <span>{loading ? 'Memuat data toko…' : 'Belum ada data terimport'}</span>
@@ -138,20 +160,20 @@ export default function StorePerformancePage({ onNavigate }) {
         </div>
       ) : loadError && !store.lines.length ? (
         <div className="mt-6 bg-surface rounded-2xl border border-red-500/25 shadow-sm flex flex-col items-center justify-center text-center p-12 min-h-[260px]" role="alert">
-          <div className="w-12 h-12 rounded-2xl bg-red-500/10 flex items-center justify-center mb-3">
-            <AlertTriangle className="w-6 h-6 text-red-500" />
+          <div className="w-12 h-12 rounded-2xl bg-danger/10 flex items-center justify-center mb-3">
+            <AlertTriangle className="w-6 h-6 text-danger" aria-hidden="true" />
           </div>
           <p className="text-sm font-medium text-ink">Data toko gagal dimuat</p>
           <p className="text-xs text-ink-faint mt-1 max-w-[340px]">
             Datanya tidak hilang — server sedang lambat atau memutus permintaan. Coba lagi sebentar lagi.
           </p>
-          <p className="text-[11px] text-ink-faint mt-2 max-w-[340px] [overflow-wrap:anywhere]">{loadError}</p>
+          <p className="text-2xs text-ink-faint mt-2 max-w-[340px] [overflow-wrap:anywhere]">Detail teknis: {loadError}</p>
           <Button variant="primary" onClick={retryLoad} className="mt-4">Coba lagi</Button>
         </div>
       ) : !stats ? (
         <div className="mt-6 bg-surface rounded-2xl border border-line/10 shadow-sm flex flex-col items-center justify-center text-center p-12 min-h-[260px]">
-          <div className="w-12 h-12 rounded-2xl bg-blue-600/10 flex items-center justify-center mb-3">
-            <TrendingUp className="w-6 h-6 text-blue-500" />
+          <div className="w-12 h-12 rounded-2xl bg-accent/10 flex items-center justify-center mb-3">
+            <TrendingUp className="w-6 h-6 text-accent" aria-hidden="true" />
           </div>
           <p className="text-sm font-medium text-ink">Upload sekali, dashboard langsung jadi</p>
           <p className="text-xs text-ink-faint mt-1 max-w-[280px]">Deteksi marketplace, normalisasi, pembagian mingguan, dan analitik — semua otomatis tanpa setup.</p>
@@ -175,7 +197,7 @@ export default function StorePerformancePage({ onNavigate }) {
             <span className="ml-auto text-xs text-ink-faint">{stats.months.join(', ')}</span>
           </div>
 
-          {tab === 'ringkasan' && <Ringkasan stats={stats} insights={insights} />}
+          {tab === 'ringkasan' && <Ringkasan stats={stats} insights={insights} prev={prevStats} prevLabel={prevMonth ? monthLabel(prevMonth) : null} />}
           {tab === 'marketplace' && <Marketplace stats={stats} />}
           {tab === 'mingguan' && <Mingguan stats={stats} />}
           {tab === 'produk' && <Produk stats={stats} />}
@@ -192,31 +214,57 @@ export default function StorePerformancePage({ onNavigate }) {
 
 // Kartu KPI Performa Toko. Compact sejak 2026-07-12; redesign Pikat Tahap 4
 // (2026-12-02, user: "ya, ganti semua") → KpiCard gaya Pikat bertile ikon.
-function KpiCard({ label, value, sub, icon, tone }) {
-  return <UiKpiCard label={label} value={value} sub={sub || null} icon={icon} tone={tone} />
+// Nada ikon netral (audit UI 2026-12-20): dulu 8 kartu = 8 hue yang tidak
+// bermakna. Hanya KPI hero yang memakai aksen.
+function KpiCard({ label, value, sub, icon, tone = 'muted', ...rest }) {
+  return <UiKpiCard label={label} value={value} sub={sub || null} icon={icon} tone={tone} {...rest} />
 }
 
-function Ringkasan({ stats, insights }) {
+// Keadaan kosong per tab — tab tetap terlihat dan menjelaskan kenapa kosong.
+function EmptyTab({ icon: Icon = Package, title, children }) {
+  return (
+    <div className="bg-surface rounded-2xl border border-line/10 shadow-card flex flex-col items-center justify-center text-center p-10 min-h-[220px]">
+      <div className="w-11 h-11 rounded-2xl bg-fill/5 flex items-center justify-center mb-3">
+        <Icon className="w-5 h-5 text-ink-faint" aria-hidden="true" />
+      </div>
+      <p className="text-sm font-medium text-ink">{title}</p>
+      <p className="text-xs text-ink-faint mt-1 max-w-[360px] leading-relaxed">{children}</p>
+    </div>
+  )
+}
+
+// Delta selisih poin persen untuk tingkat pembatalan (bukan % perubahan).
+const fmtPpDelta = v => `${fmtDesimal(v, 1)} pp`
+
+function Ringkasan({ stats, insights, prev, prevLabel }) {
   const o = stats.overview
+  const p = prev?.overview
+  // Delta hanya bila ada pembanding (mode Per Bulan + bulan sebelumnya ada).
+  const d = (key, opts = {}) => (p ? { cur: o[key], prev: p[key], ...opts } : { delta: null })
   return (
     <div className="space-y-3">
+      {prevLabel && p && <p className="text-xs text-ink-faint">Perubahan ▲▼ dibanding {prevLabel}.</p>}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
-        <KpiCard icon={TrendingUp} tone="green" label="Total GMV" value={fmtRpShort(o.gmv)} sub={fmtRp(o.gmv)} />
-        <KpiCard icon={ShoppingCart} tone="cyan" label="Total Pesanan" value={fmtNum(o.orders)} />
-        <KpiCard icon={Users} tone="blue" label="Total Pembeli" value={fmtNum(o.buyers)} />
-        <KpiCard icon={Package} tone="orange" label="Unit Terjual" value={fmtNum(o.units)} />
-        <KpiCard icon={Receipt} tone="amber" label="AOV (Nilai/Pesanan)" value={fmtRp(o.aov)} />
-        <KpiCard icon={Tags} tone="violet" label="ASP (Harga/Unit)" value={fmtRp(o.asp)} />
-        <KpiCard icon={XCircle} tone="red" label="Tingkat Pembatalan" value={`${o.cancelRate.toFixed(1)}%`} />
-        <KpiCard icon={Store} tone="indigo" label="Marketplace" value={fmtNum(stats.marketplaces.length)} sub={stats.marketplaces.map(m => m.name).join(', ')} />
+        {/* Hero: satu titik fokus halaman (dulu 8 kartu identik). */}
+        <KpiCard hero icon={TrendingUp} tone="blue" label="Total GMV" value={fmtRpShort(o.gmv)} valueTitle={fmtRp(o.gmv)} sub={fmtRp(o.gmv)} {...d('gmv')} />
+        <KpiCard icon={ShoppingCart} label="Total Pesanan" value={fmtNum(o.orders)} {...d('orders', { fmtDelta: fmtNum })} />
+        <KpiCard icon={Users} label="Total Pembeli" value={fmtNum(o.buyers)} {...d('buyers', { fmtDelta: fmtNum })} />
+        <KpiCard icon={Package} label="Unit Terjual" value={fmtNum(o.units)} {...d('units', { fmtDelta: fmtNum })} />
+        <KpiCard icon={Receipt} label="AOV (Nilai/Pesanan)" value={fmtRp(o.aov)} {...d('aov', { fmtDelta: fmtRp })} />
+        <KpiCard icon={Tags} label="ASP (Harga/Unit)" value={fmtRp(o.asp)} {...d('asp', { fmtDelta: fmtRp })} />
+        <KpiCard icon={XCircle} label="Tingkat Pembatalan" value={fmtPersen(o.cancelRate)}
+          {...(p ? { delta: <Delta cur={o.cancelRate} prev={p.cancelRate} fmt={fmtPpDelta} goodDown percent={false} /> } : { delta: null })} />
+        <KpiCard icon={Store} label="Marketplace" value={fmtNum(stats.marketplaces.length)} sub={stats.marketplaces.map(m => m.name).join(', ')} delta={null} />
       </div>
 
-      <div className="bg-surface rounded-2xl border border-line/10 shadow-sm p-4">
-        <h3 className="text-sm font-semibold text-ink-strong flex items-center gap-2 mb-2.5"><Sparkles className="w-4 h-4 text-blue-400" /> AI Insights</h3>
+      <div className="bg-surface rounded-2xl border border-line/10 shadow-card p-4">
+        {/* "Insight otomatis": kalimat dari aturan (storeAnalytics.quickInsights),
+            bukan model AI — label "AI Insights" menjanjikan hal lain. */}
+        <h2 className="text-sm font-semibold text-ink-strong flex items-center gap-2 mb-2.5"><Sparkles className="w-4 h-4 text-accent" aria-hidden="true" /> Insight otomatis</h2>
         <ul className="space-y-1.5">
           {insights.map((t, i) => (
-            <li key={i} className="flex gap-2 text-[13px] text-ink-muted leading-snug">
-              <span className="text-blue-400 mt-0.5">•</span>{t}
+            <li key={i} className="flex gap-2 text-body-sm text-ink-muted leading-snug">
+              <span className="text-accent mt-0.5" aria-hidden="true">•</span>{t}
             </li>
           ))}
         </ul>
@@ -231,11 +279,13 @@ function Marketplace({ stats }) {
     // tetap tampilkan, tapi tanpa donut perbandingan jika cuma 1
   }
   const donut = data.map(m => ({ name: m.name, value: Math.round(m.gmv) }))
+  const total = data.reduce((sum, m) => sum + (m.gmv || 0), 0)
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         <div className="bg-surface rounded-2xl border border-line/10 shadow-sm p-4">
-          <h3 className="text-sm font-semibold text-ink-strong mb-3">Kontribusi GMV</h3>
+          <h2 className="text-sm font-semibold text-ink-strong">Kontribusi GMV</h2>
+          <p className="text-xs text-ink-faint mt-0.5 mb-3">Total <span className="num font-semibold text-ink">{fmtRp(total)}</span></p>
           <ResponsiveContainer width="100%" height={220}>
             <PieChart>
               <Pie data={donut} dataKey="value" nameKey="name" innerRadius={55} outerRadius={85} paddingAngle={2}>
@@ -247,11 +297,11 @@ function Marketplace({ stats }) {
           </ResponsiveContainer>
         </div>
         <div className="bg-surface rounded-2xl border border-line/10 shadow-sm p-4">
-          <h3 className="text-sm font-semibold text-ink-strong mb-3">GMV per Marketplace</h3>
+          <h2 className="text-sm font-semibold text-ink-strong mb-3">GMV per Marketplace</h2>
           <ResponsiveContainer width="100%" height={220}>
             <BarChart data={data} layout="vertical" margin={{ left: 10 }}>
-              <XAxis type="number" tickFormatter={fmtRpShort} tick={{ fontSize: 11, fill: '#888' }} />
-              <YAxis type="category" dataKey="name" width={80} tick={{ fontSize: 12, fill: '#aaa' }} />
+              <XAxis type="number" tickFormatter={fmtRpShort} tick={{ fontSize: 11, fill: CHART_AXIS }} />
+              <YAxis type="category" dataKey="name" width={80} tick={{ fontSize: 12, fill: CHART_AXIS }} />
               <Tooltip formatter={v => fmtRp(v)} contentStyle={CHART_TOOLTIP} />
               <Bar dataKey="gmv" radius={[0, 6, 6, 0]}>
                 {data.map(d => <Cell key={d.name} fill={MP_COLOR[d.name] || '#6b7280'} />)}
@@ -278,13 +328,13 @@ function Marketplace({ stats }) {
             {data.map(m => (
               <tr key={m.name} className="border-b border-line/5">
                 <td className="py-2.5 pr-3 font-medium text-ink flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full" style={{ background: MP_COLOR[m.name] || '#6b7280' }} />{m.name}
+                  <span className={`w-2 h-2 rounded-full ${MP_DOT[m.name] || 'bg-fill/40'}`} aria-hidden="true" />{m.name}
                 </td>
-                <td className="py-2.5 px-3 text-right tabular-nums text-ink-strong">{fmtRp(m.gmv)}</td>
-                <td className="py-2.5 px-3 text-right tabular-nums">{fmtNum(m.orders)}</td>
-                <td className="py-2.5 px-3 text-right tabular-nums">{fmtNum(m.units)}</td>
-                <td className="py-2.5 px-3 text-right tabular-nums">{fmtRp(m.aov)}</td>
-                <td className="py-2.5 pl-3 text-right tabular-nums text-blue-400 font-semibold">{m.share.toFixed(1)}%</td>
+                <td className="py-2.5 px-3 text-right num text-ink-strong">{fmtRp(m.gmv)}</td>
+                <td className="py-2.5 px-3 text-right num">{fmtNum(m.orders)}</td>
+                <td className="py-2.5 px-3 text-right num">{fmtNum(m.units)}</td>
+                <td className="py-2.5 px-3 text-right num">{fmtRp(m.aov)}</td>
+                <td className="py-2.5 pl-3 text-right num text-blue-400 font-semibold">{fmtPersen(m.share)}</td>
               </tr>
             ))}
           </tbody>
@@ -300,12 +350,12 @@ function Mingguan({ stats }) {
   return (
     <div className="space-y-3">
       <div className="bg-surface rounded-2xl border border-line/10 shadow-sm p-4">
-        <h3 className="text-sm font-semibold text-ink-strong mb-3">Tren GMV Mingguan</h3>
+        <h2 className="text-sm font-semibold text-ink-strong mb-3">Tren GMV Mingguan</h2>
         <ResponsiveContainer width="100%" height={240}>
           <LineChart data={data} margin={{ left: 5, right: 10 }}>
             <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} />
-            <XAxis dataKey="name" tick={{ fontSize: 12, fill: '#aaa' }} />
-            <YAxis tickFormatter={fmtRpShort} tick={{ fontSize: 11, fill: '#888' }} />
+            <XAxis dataKey="name" tick={{ fontSize: 12, fill: CHART_AXIS }} />
+            <YAxis tickFormatter={fmtRpShort} tick={{ fontSize: 11, fill: CHART_AXIS }} />
             <Tooltip formatter={v => fmtRp(v)} contentStyle={CHART_TOOLTIP} />
             <Line type="monotone" dataKey="gmv" stroke="#3b82f6" strokeWidth={2.5} dot={{ r: 4 }} />
           </LineChart>
@@ -316,23 +366,23 @@ function Mingguan({ stats }) {
         {data.map(w => (
           <div key={w.week} className="bg-surface rounded-2xl border border-line/10 shadow-sm p-4">
             <p className="text-sm font-semibold text-ink-strong mb-2">{w.name}</p>
-            <p className="text-lg font-bold text-ink-strong tabular-nums">{fmtRpShort(w.gmv)}</p>
-            <p className="text-[11px] text-ink-faint">{fmtRp(w.gmv)}</p>
+            <p className="text-lg font-bold text-ink-strong num">{fmtRpShort(w.gmv)}</p>
+            <p className="text-2xs text-ink-faint">{fmtRp(w.gmv)}</p>
             <div className="grid grid-cols-3 gap-2 mt-3 text-center">
               <div>
-                <p className="text-[10px] text-ink-faint">GMV</p>
-                <p className={`text-xs font-semibold tabular-nums ${growthCls(w.growthGmv)}`}>{pct(w.growthGmv)}</p>
+                <p className="text-2xs text-ink-faint">GMV</p>
+                <p className={`text-xs font-semibold num ${growthCls(w.growthGmv)}`}>{pct(w.growthGmv)}</p>
               </div>
               <div>
-                <p className="text-[10px] text-ink-faint">Pesanan</p>
-                <p className={`text-xs font-semibold tabular-nums ${growthCls(w.growthOrders)}`}>{pct(w.growthOrders)}</p>
+                <p className="text-2xs text-ink-faint">Pesanan</p>
+                <p className={`text-xs font-semibold num ${growthCls(w.growthOrders)}`}>{pct(w.growthOrders)}</p>
               </div>
               <div>
-                <p className="text-[10px] text-ink-faint">AOV</p>
-                <p className={`text-xs font-semibold tabular-nums ${growthCls(w.growthAov)}`}>{pct(w.growthAov)}</p>
+                <p className="text-2xs text-ink-faint">AOV</p>
+                <p className={`text-xs font-semibold num ${growthCls(w.growthAov)}`}>{pct(w.growthAov)}</p>
               </div>
             </div>
-            <div className="flex justify-between text-[11px] text-ink-faint mt-3 pt-2 border-t border-line/8">
+            <div className="flex justify-between text-2xs text-ink-faint mt-3 pt-2 border-t border-line/8">
               <span>{fmtNum(w.orders)} pesanan</span><span>{fmtNum(w.units)} unit</span>
             </div>
           </div>
@@ -347,26 +397,31 @@ const ABC_CLS = { A: 'text-green-400 bg-green-500/10', B: 'text-yellow-400 bg-ye
 function Produk({ stats }) {
   const top = stats.products.slice(0, 15)
   const bottom = [...stats.products].filter(p => p.gmv > 0).reverse().slice(0, 8)
-  const pareto = stats.products.slice(0, 12).map(p => ({ name: p.name.length > 14 ? p.name.slice(0, 13) + '…' : p.name, gmv: Math.round(p.gmv), cum: +p.cum.toFixed(1) }))
+  const pareto = stats.products.slice(0, 12).map(p => ({ name: p.name.length > 14 ? p.name.slice(0, 13) + '…' : p.name, full: p.name, gmv: Math.round(p.gmv), cum: Math.round(p.cum * 10) / 10 }))
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <KpiCard icon={Package} tone="blue" label="Total Produk" value={fmtNum(stats.products.length)} />
-        <KpiCard icon={Trophy} tone="amber" label="Top 20% Produk" value={fmtNum(stats.top20Count)} sub={`menyumbang ${stats.top20Share.toFixed(0)}% revenue`} />
-        <KpiCard icon={Award} tone="green" label="Produk Kelas A" value={fmtNum(stats.products.filter(p => p.abc === 'A').length)} sub="≤80% revenue kumulatif" />
+        <KpiCard icon={Package} label="Total Produk" value={fmtNum(stats.products.length)} />
+        <KpiCard icon={Trophy} label="Top 20% Produk" value={fmtNum(stats.top20Count)} sub={`menyumbang ${fmtPersen(stats.top20Share, 0)} revenue`} />
+        <KpiCard icon={Award} label="Produk Kelas A" value={fmtNum(stats.products.filter(p => p.abc === 'A').length)} sub="≤80% revenue kumulatif" />
       </div>
 
       <div className="bg-surface rounded-2xl border border-line/10 shadow-sm p-4">
-        <h3 className="text-sm font-semibold text-ink-strong mb-3">Pareto / ABC (Top 12)</h3>
+        <h2 className="text-sm font-semibold text-ink-strong mb-3">Pareto / ABC (Top 12)</h2>
         <ResponsiveContainer width="100%" height={260}>
           <ComposedChart data={pareto} margin={{ left: 5, right: 5 }}>
             <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} />
-            <XAxis dataKey="name" tick={{ fontSize: 10, fill: '#888' }} interval={0} angle={-30} textAnchor="end" height={60} />
-            <YAxis yAxisId="l" tickFormatter={fmtRpShort} tick={{ fontSize: 11, fill: '#888' }} />
-            <YAxis yAxisId="r" orientation="right" domain={[0, 100]} tickFormatter={v => v + '%'} tick={{ fontSize: 11, fill: '#888' }} />
-            <Tooltip formatter={(v, n) => n === 'cum' ? v + '%' : fmtRp(v)} contentStyle={CHART_TOOLTIP} />
-            <Bar yAxisId="l" dataKey="gmv" fill="#3b82f6" radius={[4, 4, 0, 0]} />
-            <Line yAxisId="r" dataKey="cum" stroke="#f97316" strokeWidth={2} dot={{ r: 3 }} />
+            <XAxis dataKey="name" tick={{ fontSize: 11, fill: CHART_AXIS }} interval={0} angle={-30} textAnchor="end" height={64} />
+            <YAxis yAxisId="l" tickFormatter={fmtRpShort} tick={{ fontSize: 11, fill: CHART_AXIS }} width={78} label={axisLabel('GMV')} />
+            <YAxis yAxisId="r" orientation="right" domain={[0, 100]} tickFormatter={v => `${v}%`} tick={{ fontSize: 11, fill: CHART_AXIS }} label={axisLabel('Kumulatif', 'right')} />
+            {/* Nama seri & nilai terformat (dulu "gmv"/"cum" mentah). */}
+            <Tooltip
+              formatter={(v, _n, item) => item?.dataKey === 'cum' ? [fmtPersen(v), 'Kumulatif'] : [fmtRp(v), 'GMV']}
+              labelFormatter={(_l, items) => items?.[0]?.payload?.full ?? _l}
+              contentStyle={CHART_TOOLTIP} />
+            <Bar yAxisId="l" dataKey="gmv" name="GMV" fill="#3b82f6" radius={[4, 4, 0, 0]} />
+            {/* Garis kumulatif ungu — oranye dipakai sebagai warna Shopee. */}
+            <Line yAxisId="r" dataKey="cum" name="Kumulatif" stroke="#8b5cf6" strokeWidth={2} dot={{ r: 3 }} />
           </ComposedChart>
         </ResponsiveContainer>
       </div>
@@ -381,7 +436,7 @@ function RankTable({ title, rows, showAbc }) {
   const pg = usePaged(rows)
   return (
     <div className="bg-surface rounded-2xl border border-line/10 shadow-sm p-4">
-      <h3 className="text-sm font-semibold text-ink-strong mb-3">{title}</h3>
+      <h2 className="text-sm font-semibold text-ink-strong mb-3">{title}</h2>
       <TableScroll stickyFirst>
       <table className="w-full text-sm">
         <thead>
@@ -397,12 +452,12 @@ function RankTable({ title, rows, showAbc }) {
         <tbody>
           {pg.paged.map((p, i) => (
             <tr key={i} className="border-b border-line/5">
-              <td className="py-2.5 pr-3 text-ink truncate max-w-[220px]">{p.name}</td>
-              <td className="py-2.5 px-3 text-right tabular-nums">{fmtNum(p.orders)}</td>
-              <td className="py-2.5 px-3 text-right tabular-nums">{fmtNum(p.units)}</td>
-              <td className="py-2.5 px-3 text-right tabular-nums text-ink-strong">{fmtRp(p.gmv)}</td>
-              <td className="py-2.5 pl-3 text-right tabular-nums text-blue-400 font-semibold">{p.share.toFixed(1)}%</td>
-              {showAbc && <td className="py-2.5 pl-3 text-right"><span className={`text-[11px] font-bold px-1.5 py-0.5 rounded ${ABC_CLS[p.abc]}`}>{p.abc}</span></td>}
+              <td className="py-2.5 pr-3 text-ink truncate max-w-[220px]" title={p.name}>{p.name}</td>
+              <td className="py-2.5 px-3 text-right num">{fmtNum(p.orders)}</td>
+              <td className="py-2.5 px-3 text-right num">{fmtNum(p.units)}</td>
+              <td className="py-2.5 px-3 text-right num text-ink-strong">{fmtRp(p.gmv)}</td>
+              <td className="py-2.5 pl-3 text-right num text-blue-400 font-semibold">{fmtPersen(p.share)}</td>
+              {showAbc && <td className="py-2.5 pl-3 text-right"><span className={`text-2xs font-bold px-1.5 py-0.5 rounded ${ABC_CLS[p.abc]}`}>{p.abc}</span></td>}
             </tr>
           ))}
         </tbody>
@@ -415,16 +470,25 @@ function RankTable({ title, rows, showAbc }) {
 
 function Kategori({ stats }) {
   const cats = stats.categories
+  if (!stats.flags.hasCategory || !cats.length) {
+    return (
+      <EmptyTab icon={Tags} title="Belum ada data kategori">
+        File pesanan yang diimport tidak punya kolom kategori produk (umumnya ekspor Shopee).
+        Import ekspor yang menyertakan kategori — mis. pesanan TikTok — untuk melihat kontribusi per kategori.
+      </EmptyTab>
+    )
+  }
   const donut = cats.slice(0, 8).map(c => ({ name: c.name, value: Math.round(c.gmv) }))
-  const PAL = ['#3b82f6', '#f97316', '#22c55e', '#eab308', '#8b5cf6', '#ec4899', '#14b8a6', '#6b7280']
+  const total = cats.reduce((sum, c) => sum + (c.gmv || 0), 0)
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <KpiCard icon={Tags} tone="violet" label="Total Kategori" value={fmtNum(cats.length)} />
-        <KpiCard icon={Trophy} tone="amber" label="Kategori Teratas" value={cats[0]?.name || '—'} sub={cats[0] ? `${cats[0].share.toFixed(0)}% GMV` : ''} />
+        <KpiCard icon={Tags} label="Total Kategori" value={fmtNum(cats.length)} />
+        <KpiCard icon={Trophy} label="Kategori Teratas" value={cats[0]?.name || '—'} sub={cats[0] ? `${fmtPersen(cats[0].share, 0)} GMV` : ''} />
       </div>
       <div className="bg-surface rounded-2xl border border-line/10 shadow-sm p-4">
-        <h3 className="text-sm font-semibold text-ink-strong mb-3">Kontribusi GMV per Kategori (Top 8)</h3>
+        <h2 className="text-sm font-semibold text-ink-strong">Kontribusi GMV per Kategori (Top 8)</h2>
+        <p className="text-xs text-ink-faint mt-0.5 mb-3">Total kategori <span className="num font-semibold text-ink">{fmtRp(total)}</span></p>
         <ResponsiveContainer width="100%" height={240}>
           <PieChart>
             <Pie data={donut} dataKey="value" nameKey="name" innerRadius={55} outerRadius={88} paddingAngle={2}>
@@ -436,7 +500,7 @@ function Kategori({ stats }) {
         </ResponsiveContainer>
       </div>
       <RankTable title="Semua Kategori" rows={cats} />
-      <p className="text-[11px] text-ink-faint">* Kontribusi dihitung terhadap total GMV. Pesanan tanpa kategori (mis. sebagian Shopee) tidak masuk hitungan kategori.</p>
+      <p className="text-2xs text-ink-faint">* Kontribusi dihitung terhadap total GMV. Pesanan tanpa kategori (mis. sebagian Shopee) tidak masuk hitungan kategori.</p>
     </div>
   )
 }
@@ -448,8 +512,8 @@ function Waktu({ stats }) {
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <KpiCard icon={CalendarRange} tone="indigo" label="Hari Terlaris" value={time.bestDay?.day || '—'} sub={time.bestDay ? `${fmtRp(time.bestDay.gmv)} · ${fmtNum(time.bestDay.orders)} pesanan` : ''} />
-        <KpiCard icon={Clock} tone="cyan" label="Jam Puncak" value={time.bestHour ? `${String(time.bestHour.hour).padStart(2, '0')}:00` : '—'} sub={time.bestHour ? `${fmtRp(time.bestHour.gmv)} · ${fmtNum(time.bestHour.orders)} pesanan` : ''} />
+        <KpiCard icon={CalendarRange} label="Hari Terlaris" value={time.bestDay?.day || '—'} sub={time.bestDay ? `${fmtRp(time.bestDay.gmv)} · ${fmtNum(time.bestDay.orders)} pesanan` : ''} />
+        <KpiCard icon={Clock} label="Jam Puncak" value={time.bestHour ? `${String(time.bestHour.hour).padStart(2, '0')}:00` : '—'} sub={time.bestHour ? `${fmtRp(time.bestHour.gmv)} · ${fmtNum(time.bestHour.orders)} pesanan` : ''} />
       </div>
 
       {/* Top 5 Hari + Top 5 Jam — 2 kolom */}
@@ -464,21 +528,21 @@ function Waktu({ stats }) {
           const totalDayOrders = time.byDay.reduce((s, d) => s + d.orders, 0)
           return (
             <div className="bg-surface rounded-2xl border border-line/10 shadow-sm p-4">
-              <h3 className="text-sm font-semibold text-ink-strong mb-4">Top 5 Hari Terlaris</h3>
+              <h2 className="text-sm font-semibold text-ink-strong mb-4">Top 5 Hari Terlaris</h2>
               <div className="space-y-3">
                 {top5Days.map((d, i) => {
                   const pct = totalDayOrders ? (d.orders / totalDayOrders) * 100 : 0
                   return (
                     <div key={d.day} className="flex items-center gap-3">
-                      <span className="text-[11px] font-bold text-ink-faint w-4 text-right">{i + 1}</span>
+                      <span className="text-2xs font-bold text-ink-faint w-4 text-right">{i + 1}</span>
                       <span className="text-sm font-semibold text-ink-strong w-12">{d.day}</span>
                       <div className="flex-1 bg-fill/8 rounded-full h-5 overflow-hidden">
                         <div className="h-full rounded-full bg-indigo-500 flex items-center justify-end pr-2"
                           style={{ width: `${(d.orders / maxDayOrders) * 100}%` }}>
-                          <span className="text-[10px] font-bold text-white">{pct.toFixed(0)}%</span>
+                          <span className="text-2xs font-bold text-white num">{fmtPersen(pct, 0)}</span>
                         </div>
                       </div>
-                      <span className="text-xs text-ink-faint tabular-nums w-18 text-right whitespace-nowrap">{fmtNum(d.orders)} pesanan</span>
+                      <span className="text-xs text-ink-faint num w-18 text-right whitespace-nowrap">{fmtNum(d.orders)} pesanan</span>
                     </div>
                   )
                 })}
@@ -488,8 +552,8 @@ function Waktu({ stats }) {
                   const pct = totalDayOrders ? (d.orders / totalDayOrders) * 100 : 0
                   return (
                     <div key={d.day} className="text-center">
-                      <p className="text-[11px] font-bold text-ink-strong">{d.day}</p>
-                      <p className="text-[10px] text-indigo-400 font-semibold">{pct.toFixed(0)}%</p>
+                      <p className="text-2xs font-bold text-ink-strong">{d.day}</p>
+                      <p className="text-2xs text-indigo-400 font-semibold num">{fmtPersen(pct, 0)}</p>
                     </div>
                   )
                 })}
@@ -500,27 +564,27 @@ function Waktu({ stats }) {
 
         {/* Top 5 Jam Terbaik — kanan */}
         <div className="bg-surface rounded-2xl border border-line/10 shadow-sm p-4">
-          <h3 className="text-sm font-semibold text-ink-strong mb-4">Top 5 Jam Terbaik</h3>
+          <h2 className="text-sm font-semibold text-ink-strong mb-4">Top 5 Jam Terbaik</h2>
           <div className="space-y-3">
             {top5Hours.map((h, i) => (
               <div key={h.hour} className="flex items-center gap-3">
-                <span className="text-[11px] font-bold text-ink-faint w-4 text-right">{i + 1}</span>
+                <span className="text-2xs font-bold text-ink-faint w-4 text-right">{i + 1}</span>
                 <span className="text-sm font-semibold text-ink-strong w-12">{h.label}</span>
                 <div className="flex-1 bg-fill/8 rounded-full h-5 overflow-hidden">
                   <div className="h-full rounded-full bg-blue-500 flex items-center justify-end pr-2"
                     style={{ width: `${(h.orders / maxHourOrders) * 100}%` }}>
-                    <span className="text-[10px] font-bold text-white">{h.pct.toFixed(0)}%</span>
+                    <span className="text-2xs font-bold text-white num">{fmtPersen(h.pct, 0)}</span>
                   </div>
                 </div>
-                <span className="text-xs text-ink-faint tabular-nums w-18 text-right whitespace-nowrap">{fmtNum(h.orders)} pesanan</span>
+                <span className="text-xs text-ink-faint num w-18 text-right whitespace-nowrap">{fmtNum(h.orders)} pesanan</span>
               </div>
             ))}
           </div>
           <div className="grid grid-cols-5 gap-1 mt-4 pt-4 border-t border-line/8">
             {top5Hours.map(h => (
               <div key={h.hour} className="text-center">
-                <p className="text-[11px] font-bold text-ink-strong">{h.label}</p>
-                <p className="text-[10px] text-blue-400 font-semibold">{h.pct.toFixed(0)}%</p>
+                <p className="text-2xs font-bold text-ink-strong">{h.label}</p>
+                <p className="text-2xs text-blue-400 font-semibold num">{fmtPersen(h.pct, 0)}</p>
               </div>
             ))}
           </div>
@@ -528,38 +592,40 @@ function Waktu({ stats }) {
       </div>
 
       <div className="bg-surface rounded-2xl border border-line/10 shadow-sm p-4">
-        <h3 className="text-sm font-semibold text-ink-strong mb-3">GMV per Jam</h3>
+        <h2 className="text-sm font-semibold text-ink-strong mb-3">GMV per Jam</h2>
         <ResponsiveContainer width="100%" height={200}>
           <BarChart data={time.byHour} margin={{ left: 5, right: 5 }}>
             <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} />
-            <XAxis dataKey="hour" tick={{ fontSize: 10, fill: '#888' }} interval={1} />
-            <YAxis tickFormatter={fmtRpShort} tick={{ fontSize: 11, fill: '#888' }} />
+            <XAxis dataKey="hour" tick={{ fontSize: 11, fill: CHART_AXIS }} interval={1} />
+            <YAxis tickFormatter={fmtRpShort} tick={{ fontSize: 11, fill: CHART_AXIS }} />
             <Tooltip formatter={v => fmtRp(v)} labelFormatter={h => `Jam ${h}:00`} contentStyle={CHART_TOOLTIP} />
             <Bar dataKey="gmv" fill="#3b82f6" radius={[3, 3, 0, 0]} />
           </BarChart>
         </ResponsiveContainer>
       </div>
 
-      <div className="bg-surface rounded-2xl border border-line/10 shadow-sm p-4 overflow-x-auto">
-        <h3 className="text-sm font-semibold text-ink-strong mb-3">Heatmap Hari × Jam (intensitas GMV)</h3>
+      <div className="bg-surface rounded-2xl border border-line/10 shadow-sm p-4">
+        <h2 className="text-sm font-semibold text-ink-strong mb-3">Heatmap Hari × Jam (intensitas GMV)</h2>
+        <TableScroll>
         <div className="min-w-[640px]">
           <div className="flex gap-0.5 mb-0.5 pl-9">
             {Array.from({ length: 24 }, (_, h) => (
-              <div key={h} className="flex-1 text-center text-[8px] text-ink-faint">{h % 3 === 0 ? h : ''}</div>
+              <div key={h} className="flex-1 text-center text-2xs text-ink-faint">{h % 3 === 0 ? h : ''}</div>
             ))}
           </div>
           {days.map((dn, di) => (
             <div key={di} className="flex gap-0.5 mb-0.5 items-center">
-              <div className="w-8 text-[10px] text-ink-faint text-right pr-1">{dn}</div>
+              <div className="w-8 text-2xs text-ink-faint text-right pr-1">{dn}</div>
               {Array.from({ length: 24 }, (_, h) => {
                 const v = time.heat[`${di}-${h}`] || 0
                 const o = time.heatMax ? v / time.heatMax : 0
                 return <div key={h} className="flex-1 aspect-square rounded-sm" title={`${dn} ${h}:00 — ${fmtRp(v)}`}
-                  style={{ background: o === 0 ? 'rgba(255,255,255,0.03)' : `rgba(59,130,246,${0.12 + o * 0.88})` }} />
+                  style={{ background: o === 0 ? 'rgb(var(--c-fill) / 0.05)' : `rgba(59,130,246,${0.12 + o * 0.88})` }} />
               })}
             </div>
           ))}
         </div>
+        </TableScroll>
       </div>
     </div>
   )
@@ -571,19 +637,26 @@ function Lokasi({ stats, mp, lsf }) {
   // LSF khusus TikTok — angka selalu dari order TikTok saja. Tampil hanya saat
   // filter Semua atau TikTok; sembunyikan untuk Shopee & Tokopedia.
   const showLSF = lsf?.hasData && (mp === 'all' || mp === 'TikTok')
+  if (!prov.length && !cities.length && !showLSF) {
+    return (
+      <EmptyTab icon={MapPin} title="Belum ada data lokasi">
+        File pesanan yang diimport tidak menyertakan provinsi/kota pembeli. Ekspor ulang pesanan dengan kolom alamat untuk melihat sebaran wilayah.
+      </EmptyTab>
+    )
+  }
   return (
     <div className="space-y-3">
       {showLSF && <LogisticsCard lsf={lsf} />}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <KpiCard icon={MapPin} tone="pink" label="Provinsi Teratas" value={stats.provinces[0]?.name || '—'} sub={stats.provinces[0] ? `${stats.provinces[0].share.toFixed(0)}% GMV` : ''} />
-        <KpiCard icon={MapPin} tone="orange" label="Kota Teratas" value={stats.cities[0]?.name || '—'} sub={stats.cities[0] ? `${stats.cities[0].share.toFixed(0)}% GMV` : ''} />
+        <KpiCard icon={MapPin} label="Provinsi Teratas" value={stats.provinces[0]?.name || '—'} sub={stats.provinces[0] ? `${fmtPersen(stats.provinces[0].share, 0)} GMV` : ''} />
+        <KpiCard icon={MapPin} label="Kota Teratas" value={stats.cities[0]?.name || '—'} sub={stats.cities[0] ? `${fmtPersen(stats.cities[0].share, 0)} GMV` : ''} />
       </div>
       <div className="bg-surface rounded-2xl border border-line/10 shadow-sm p-4">
-        <h3 className="text-sm font-semibold text-ink-strong mb-3">Top Provinsi (GMV)</h3>
+        <h2 className="text-sm font-semibold text-ink-strong mb-3">Top Provinsi (GMV)</h2>
         <ResponsiveContainer width="100%" height={Math.max(160, prov.length * 26)}>
           <BarChart data={prov} layout="vertical" margin={{ left: 10 }}>
-            <XAxis type="number" tickFormatter={fmtRpShort} tick={{ fontSize: 11, fill: '#888' }} />
-            <YAxis type="category" dataKey="name" width={160} tick={{ fontSize: 10, fill: '#aaa' }} />
+            <XAxis type="number" tickFormatter={fmtRpShort} tick={{ fontSize: 11, fill: CHART_AXIS }} />
+            <YAxis type="category" dataKey="name" width={160} tick={{ fontSize: 11, fill: CHART_AXIS }} />
             <Tooltip formatter={v => fmtRp(v)} contentStyle={CHART_TOOLTIP} />
             <Bar dataKey="gmv" fill="#3b82f6" radius={[0, 5, 5, 0]} />
           </BarChart>
@@ -602,24 +675,27 @@ function LogisticsCard({ lsf }) {
   return (
     <div className="bg-surface rounded-2xl border border-line/10 shadow-sm p-4">
       <div className="flex items-center gap-2 mb-1">
-        <Truck className="w-4 h-4 text-blue-400" />
-        <h3 className="text-sm font-semibold text-ink-strong">Estimasi Biaya Logistik</h3>
-        <span className="text-[10px] font-semibold text-cyan-400 bg-cyan-500/10 border border-cyan-500/20 rounded-full px-1.5 py-0.5">TikTok LSF</span>
+        <Truck className="w-4 h-4 text-blue-400" aria-hidden="true" />
+        <h2 className="text-sm font-semibold text-ink-strong">Estimasi Biaya Logistik</h2>
+        <span className="text-2xs font-semibold text-tiktok bg-tiktok/10 border border-tiktok/20 rounded-full px-1.5 py-0.5">TikTok LSF</span>
         <span
+          tabIndex={0}
+          role="img"
+          aria-label="Estimasi Biaya Layanan Logistik (LSF) TikTok berbasis tarif Standard ≤1kg dari Jawa. Khusus TikTok Shop — tidak berlaku di Shopee. Order berbobot >1kg atau layanan lain bisa berbeda."
           title="Estimasi Biaya Layanan Logistik (LSF) TikTok berbasis tarif Standard ≤1kg dari Jawa. Khusus TikTok Shop — tidak berlaku di Shopee. Order berbobot >1kg atau layanan lain bisa berbeda."
-          className="text-[11px] leading-none text-ink-faint border border-line/20 rounded-full w-4 h-4 flex items-center justify-center cursor-help">?</span>
+          className="text-2xs leading-none text-ink-faint border border-line/20 rounded-full w-4 h-4 flex items-center justify-center cursor-help">?</span>
       </div>
       <p className="text-xs text-ink-muted mb-4">
-        Zona dominan <span className="font-semibold text-ink">{dominant.zone}</span> · {dominant.share.toFixed(1)}% pesanan · tarif dasar {fmtRp(dominant.rate)}
+        Zona dominan <span className="font-semibold text-ink">{dominant.zone}</span> · {fmtPersen(dominant.share)} pesanan · tarif dasar {fmtRp(dominant.rate)}
       </p>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-start">
         <div>
-          <p className="text-xs font-semibold tracking-wider text-ink-muted mb-1">BIAYA LOGISTIK BLENDED</p>
-          <p className="text-4xl font-bold text-blue-400">
+          <p className="text-xs font-semibold tracking-wider uppercase text-ink-muted mb-1">Biaya logistik blended</p>
+          <p className="text-4xl font-bold text-blue-400 num">
             {fmtRp(blended)}<span className="text-base font-medium text-ink-faint">/pesanan</span>
           </p>
           <p className="text-xs text-ink-muted mt-2 leading-relaxed">
-            Pengiriman ke luar zona dominan menambah <span className="font-semibold text-amber-400">+{uplift.toFixed(1)}%</span> di atas tarif dasar {fmtRp(dominant.rate)}.
+            Pengiriman ke luar zona dominan menambah <span className="font-semibold text-amber-400">{fmtPersenTanda(uplift)}</span> di atas tarif dasar {fmtRp(dominant.rate)}.
           </p>
         </div>
         <div className="">
@@ -636,8 +712,8 @@ function LogisticsCard({ lsf }) {
               {zones.map(z => (
                 <tr key={z.zone} className="border-b border-line/5">
                   <td className="py-1.5 pr-3 text-ink truncate max-w-[150px]">{z.zone}</td>
-                  <td className="py-1.5 px-3 text-right tabular-nums text-blue-400 font-semibold">{z.share.toFixed(1)}%</td>
-                  <td className="py-1.5 pl-3 text-right tabular-nums text-ink-strong">{fmtRp(z.rate)}</td>
+                  <td className="py-1.5 px-3 text-right num text-blue-400 font-semibold">{fmtPersen(z.share)}</td>
+                  <td className="py-1.5 pl-3 text-right num text-ink-strong">{fmtRp(z.rate)}</td>
                 </tr>
               ))}
             </tbody>
@@ -653,7 +729,7 @@ function GeoTable({ title, rows }) {
   const pg = usePaged(rows)
   return (
     <div className="bg-surface rounded-2xl border border-line/10 shadow-sm p-4">
-      <h3 className="text-sm font-semibold text-ink-strong mb-3">{title}</h3>
+      <h2 className="text-sm font-semibold text-ink-strong mb-3">{title}</h2>
       <TableScroll stickyFirst>
       <table className="w-full text-sm">
         <thead>
@@ -667,10 +743,10 @@ function GeoTable({ title, rows }) {
         <tbody>
           {pg.paged.map((p, i) => (
             <tr key={i} className="border-b border-line/5">
-              <td className="py-2 pr-3 text-ink truncate max-w-[160px]">{p.name}</td>
-              <td className="py-2 px-3 text-right tabular-nums">{fmtNum(p.orders)}</td>
-              <td className="py-2 px-3 text-right tabular-nums text-ink-strong">{fmtRpShort(p.gmv)}</td>
-              <td className="py-2 pl-3 text-right tabular-nums text-blue-400 font-semibold">{p.share.toFixed(1)}%</td>
+              <td className="py-2 pr-3 text-ink truncate max-w-[160px]" title={p.name}>{p.name}</td>
+              <td className="py-2 px-3 text-right num">{fmtNum(p.orders)}</td>
+              <td className="py-2 px-3 text-right num text-ink-strong">{fmtRpShort(p.gmv)}</td>
+              <td className="py-2 pl-3 text-right num text-blue-400 font-semibold">{fmtPersen(p.share)}</td>
             </tr>
           ))}
         </tbody>
@@ -702,9 +778,14 @@ function Transaksi({ stats, vouchers = [] }) {
     <div className="space-y-3">
 
       {/* Metode Pembayaran */}
+      {payments.length === 0 ? (
+        <EmptyTab icon={CreditCard} title="Belum ada data metode pembayaran">
+          File pesanan tidak menyertakan kolom metode pembayaran.
+        </EmptyTab>
+      ) : (
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         <div className="bg-surface rounded-2xl border border-line/10 shadow-sm p-4">
-          <h3 className="text-sm font-semibold text-ink-strong mb-3">Metode Pembayaran</h3>
+          <h2 className="text-sm font-semibold text-ink-strong mb-3">Metode Pembayaran</h2>
           <ResponsiveContainer width="100%" height={220}>
             <PieChart>
               <Pie data={payments.map(p => ({ name: p.name, value: p.orders }))}
@@ -719,23 +800,24 @@ function Transaksi({ stats, vouchers = [] }) {
         </div>
 
         <div className="bg-surface rounded-2xl border border-line/10 shadow-sm p-4">
-          <h3 className="text-sm font-semibold text-ink-strong mb-4">Ranking Metode Pembayaran</h3>
+          <h2 className="text-sm font-semibold text-ink-strong mb-4">Ranking Metode Pembayaran</h2>
           <div className="space-y-3">
             {payments.map((p, i) => (
               <div key={p.name} className="flex items-center gap-2.5">
                 <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: PAL[i % PAL.length] }} />
                 <span className="text-sm text-ink flex-1 truncate">{p.name}</span>
-                <span className="text-sm font-semibold text-ink-strong tabular-nums">{fmtNum(p.orders)}</span>
-                <span className="text-xs text-ink-faint w-10 text-right tabular-nums">{p.share.toFixed(0)}%</span>
+                <span className="text-sm font-semibold text-ink-strong num">{fmtNum(p.orders)}</span>
+                <span className="text-xs text-ink-faint w-10 text-right num">{fmtPersen(p.share, 0)}</span>
               </div>
             ))}
           </div>
         </div>
       </div>
+      )}
 
       {/* Performa Rentang Tanggal */}
       <div className="bg-surface rounded-2xl border border-line/10 shadow-sm p-4">
-        <h3 className="text-sm font-semibold text-ink-strong mb-4">Performa Rentang Tanggal</h3>
+        <h2 className="text-sm font-semibold text-ink-strong mb-4">Performa Rentang Tanggal</h2>
         <div className="space-y-3 mb-4">
           {dekade.map(d => (
             <div key={d.range} className="flex items-center gap-3">
@@ -743,10 +825,10 @@ function Transaksi({ stats, vouchers = [] }) {
               <div className="flex-1 bg-fill/8 rounded-full h-6 overflow-hidden">
                 <div className="h-full rounded-full bg-indigo-500 flex items-center justify-end pr-2.5"
                   style={{ width: `${totalOrders ? (d.orders / totalOrders) * 100 : 0}%`, minWidth: d.orders ? '2.5rem' : 0 }}>
-                  {d.orders > 0 && <span className="text-[10px] font-bold text-white">{d.share.toFixed(0)}%</span>}
+                  {d.orders > 0 && <span className="text-2xs font-bold text-white num">{fmtPersen(d.share, 0)}</span>}
                 </div>
               </div>
-              <span className="text-xs text-ink-faint tabular-nums w-24 text-right">{fmtNum(d.orders)} pesanan</span>
+              <span className="text-xs text-ink-faint num w-24 text-right">{fmtNum(d.orders)} pesanan</span>
             </div>
           ))}
         </div>
@@ -754,9 +836,9 @@ function Transaksi({ stats, vouchers = [] }) {
           {dekade.map(d => (
             <div key={d.range} className="bg-fill/5 rounded-xl p-3 text-center">
               <p className="text-xs text-ink-faint mb-0.5">Tgl {d.range}</p>
-              <p className="text-lg font-bold text-ink-strong tabular-nums">{fmtNum(d.orders)}</p>
-              <p className="text-[11px] text-indigo-400 font-semibold">{d.share.toFixed(0)}%</p>
-              <p className="text-[11px] text-ink-faint mt-0.5">{fmtRpShort(d.gmv)}</p>
+              <p className="text-lg font-bold text-ink-strong num">{fmtNum(d.orders)}</p>
+              <p className="text-2xs text-indigo-400 font-semibold num">{fmtPersen(d.share, 0)}</p>
+              <p className="text-2xs text-ink-faint mt-0.5 num">{fmtRpShort(d.gmv)}</p>
             </div>
           ))}
         </div>
@@ -767,8 +849,8 @@ function Transaksi({ stats, vouchers = [] }) {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {/* Voucher Seller */}
           <div className="bg-surface rounded-2xl border border-line/10 shadow-sm p-4">
-            <h3 className="text-sm font-semibold text-ink-strong mb-1">Penggunaan Voucher Seller</h3>
-            <p className="text-[11px] text-ink-faint mb-3">Nominal ditanggung penjual</p>
+            <h2 className="text-sm font-semibold text-ink-strong mb-1">Penggunaan Voucher Seller</h2>
+            <p className="text-2xs text-ink-faint mb-3">Nominal ditanggung penjual</p>
             <ResponsiveContainer width="100%" height={180}>
               <PieChart>
                 <Pie data={[
@@ -776,7 +858,7 @@ function Transaksi({ stats, vouchers = [] }) {
                   { name: 'Tanpa Voucher', value: promo.withoutVoucherSeller },
                 ]} dataKey="value" nameKey="name" innerRadius={45} outerRadius={72} paddingAngle={2}>
                   <Cell fill="#3b82f6" />
-                  <Cell fill="rgba(255,255,255,0.08)" />
+                  <Cell fill={REST_FILL} />
                 </Pie>
                 <Tooltip formatter={(v, n) => [`${fmtNum(v)} pesanan`, n]}
                   contentStyle={CHART_TOOLTIP} />
@@ -788,19 +870,19 @@ function Transaksi({ stats, vouchers = [] }) {
                   <span className="w-2 h-2 rounded-full bg-blue-500" />Pakai Voucher Seller
                 </span>
                 <div className="text-right">
-                  <p className="text-sm font-semibold text-ink-strong tabular-nums">{fmtNum(promo.withVoucherSeller)} pesanan</p>
-                  <p className="text-[11px] text-blue-400">{totalOrders ? ((promo.withVoucherSeller / totalOrders) * 100).toFixed(0) : 0}% dari total</p>
+                  <p className="text-sm font-semibold text-ink-strong num">{fmtNum(promo.withVoucherSeller)} pesanan</p>
+                  <p className="text-2xs text-blue-400 num">{fmtPersen(totalOrders ? (promo.withVoucherSeller / totalOrders) * 100 : 0, 0)} dari total</p>
                 </div>
               </div>
               <div className="flex items-center justify-between">
                 <span className="flex items-center gap-1.5 text-sm text-ink-muted">
                   <span className="w-2 h-2 rounded-full bg-fill/25" />Tanpa Voucher
                 </span>
-                <p className="text-sm text-ink-muted tabular-nums">{fmtNum(promo.withoutVoucherSeller)} pesanan</p>
+                <p className="text-sm text-ink-muted num">{fmtNum(promo.withoutVoucherSeller)} pesanan</p>
               </div>
               <div className="pt-2 border-t border-line/8 flex justify-between items-center">
                 <span className="text-xs text-ink-faint">Total nominal voucher seller</span>
-                <span className="text-sm font-bold text-blue-400 tabular-nums">{fmtRp(promo.totalVoucherSeller)}</span>
+                <span className="text-sm font-bold text-blue-400 num">{fmtRp(promo.totalVoucherSeller)}</span>
               </div>
             </div>
 
@@ -809,7 +891,7 @@ function Transaksi({ stats, vouchers = [] }) {
               <div className="mt-4 pt-3 border-t border-line/8">
                 <div className="flex items-center justify-between mb-2">
                   <p className="text-xs font-semibold text-ink-muted">Voucher yang Dipakai</p>
-                  <span className="text-[10px] text-ink-faint">cocok via nominal</span>
+                  <span className="text-2xs text-ink-faint">cocok via nominal</span>
                 </div>
                 <div className="space-y-2">
                   {voucherUsage.slice(0, 6).map(row => {
@@ -819,10 +901,10 @@ function Transaksi({ stats, vouchers = [] }) {
                         <div className="flex items-center justify-between gap-2 text-xs mb-1">
                           <span className={`truncate ${row.unregistered ? 'text-ink-faint' : 'text-ink'}`}
                             title={row.unregistered ? 'Nominal ini belum cocok dengan voucher yang dibuat' : undefined}>
-                            {row.label}{row.unregistered && <span className="ml-1 text-[10px]">· belum terdaftar</span>}
+                            {row.label}{row.unregistered && <span className="ml-1 text-2xs">· belum terdaftar</span>}
                           </span>
-                          <span className="flex-shrink-0 tabular-nums text-ink-muted">
-                            {fmtNum(row.orders)} ({share.toFixed(0)}%)
+                          <span className="flex-shrink-0 num text-ink-muted">
+                            {fmtNum(row.orders)} ({fmtPersen(share, 0)})
                           </span>
                         </div>
                         <div className="h-1.5 rounded-full bg-fill/10 overflow-hidden">
@@ -834,7 +916,7 @@ function Transaksi({ stats, vouchers = [] }) {
                   })}
                 </div>
                 {voucherUsage.some(r => r.unregistered) && (
-                  <p className="text-[10px] text-ink-faint mt-2 leading-relaxed">
+                  <p className="text-2xs text-ink-faint mt-2 leading-relaxed">
                     Nominal "belum terdaftar" = ada di data pesanan tapi belum cocok dengan voucher mana pun yang kamu buat di menu Produk → Voucher.
                   </p>
                 )}
@@ -844,16 +926,16 @@ function Transaksi({ stats, vouchers = [] }) {
 
           {/* Voucher Shopee */}
           <div className="bg-surface rounded-2xl border border-line/10 shadow-sm p-4">
-            <h3 className="text-sm font-semibold text-ink-strong mb-1">Voucher Ditanggung Shopee</h3>
-            <p className="text-[11px] text-ink-faint mb-3">Platform yang menanggung diskon</p>
+            <h2 className="text-sm font-semibold text-ink-strong mb-1">Voucher Ditanggung Shopee</h2>
+            <p className="text-2xs text-ink-faint mb-3">Platform yang menanggung diskon</p>
             <ResponsiveContainer width="100%" height={180}>
               <PieChart>
                 <Pie data={[
                   { name: 'Pakai Voucher Shopee', value: promo.withVoucherShopee },
                   { name: 'Tanpa', value: promo.withoutVoucherShopee },
                 ]} dataKey="value" nameKey="name" innerRadius={45} outerRadius={72} paddingAngle={2}>
-                  <Cell fill="#f97316" />
-                  <Cell fill="rgba(255,255,255,0.08)" />
+                  <Cell fill={MP_COLOR.Shopee} />
+                  <Cell fill={REST_FILL} />
                 </Pie>
                 <Tooltip formatter={(v, n) => [`${fmtNum(v)} pesanan`, n]}
                   contentStyle={CHART_TOOLTIP} />
@@ -862,22 +944,22 @@ function Transaksi({ stats, vouchers = [] }) {
             <div className="space-y-2 mt-1">
               <div className="flex items-center justify-between">
                 <span className="flex items-center gap-1.5 text-sm text-ink">
-                  <span className="w-2 h-2 rounded-full bg-orange-500" />Pakai Voucher Shopee
+                  <span className="w-2 h-2 rounded-full bg-shopee" aria-hidden="true" />Pakai Voucher Shopee
                 </span>
                 <div className="text-right">
-                  <p className="text-sm font-semibold text-ink-strong tabular-nums">{fmtNum(promo.withVoucherShopee)} pesanan</p>
-                  <p className="text-[11px] text-orange-400">{totalOrders ? ((promo.withVoucherShopee / totalOrders) * 100).toFixed(0) : 0}% dari total</p>
+                  <p className="text-sm font-semibold text-ink-strong num">{fmtNum(promo.withVoucherShopee)} pesanan</p>
+                  <p className="text-2xs text-shopee num">{fmtPersen(totalOrders ? (promo.withVoucherShopee / totalOrders) * 100 : 0, 0)} dari total</p>
                 </div>
               </div>
               <div className="flex items-center justify-between">
                 <span className="flex items-center gap-1.5 text-sm text-ink-muted">
                   <span className="w-2 h-2 rounded-full bg-fill/25" />Tanpa Voucher Shopee
                 </span>
-                <p className="text-sm text-ink-muted tabular-nums">{fmtNum(promo.withoutVoucherShopee)} pesanan</p>
+                <p className="text-sm text-ink-muted num">{fmtNum(promo.withoutVoucherShopee)} pesanan</p>
               </div>
               <div className="pt-2 border-t border-line/8 flex justify-between items-center">
                 <span className="text-xs text-ink-faint">Total nominal voucher Shopee</span>
-                <span className="text-sm font-bold text-orange-400 tabular-nums">{fmtRp(promo.totalVoucherShopee)}</span>
+                <span className="text-sm font-bold text-shopee num">{fmtRp(promo.totalVoucherShopee)}</span>
               </div>
             </div>
           </div>

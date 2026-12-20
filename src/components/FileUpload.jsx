@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { Upload, FileSpreadsheet, CheckCircle2, AlertCircle, ArrowRight, GitCompare, BarChart2, X } from 'lucide-react'
 import { PlatformIcon } from './PlatformIcon'
 
@@ -6,9 +6,8 @@ const PLATFORMS = [
   {
     id: 'shopee',
     label: 'Shopee',
-    color: 'bg-blue-600',
-    border: 'border-blue-600',
-    ring: 'ring-blue-500',
+    // Token platform (index.css): Shopee oranye — dulu biru di sini.
+    active: 'bg-shopee/10 text-shopee border-shopee/50',
     files: [
       { key: 'perf',  label: 'Data Performa Produk', required: true,  accept: '.xlsx,.xls,.csv', hint: 'Seller Center → Performa Toko → Produk → Performa Produk → Download' },
       { key: 'iklan', label: 'Data Iklan Shopee',    required: false, accept: '.csv',             hint: 'Iklan Shopee → Laporan → Data Keseluruhan Iklan → Download CSV' },
@@ -17,9 +16,7 @@ const PLATFORMS = [
   {
     id: 'tiktok',
     label: 'TikTok Shop',
-    color: 'bg-gray-900',
-    border: 'border-gray-900',
-    ring: 'ring-gray-400',
+    active: 'bg-tiktok/10 text-tiktok border-tiktok/50',
     files: [
       { key: 'perf', label: 'Products Card List', required: true, accept: '.xlsx,.xls,.csv', hint: 'Seller Center → Analitik Produk → Kartu Produk → Export' },
     ],
@@ -28,40 +25,45 @@ const PLATFORMS = [
 
 function UploadZone({ label, hint, required, accept, file, onFile }) {
   const ref = useRef(null)
+  const id = useId()
   const [dragging, setDragging] = useState(false)
   return (
     <div className="space-y-1.5">
       <div className="flex items-center gap-2">
         <span className="text-xs font-semibold text-ink">{label}</span>
         {required
-          ? <span className="text-xs bg-blue-600/15 text-blue-500 px-1.5 py-0.5 rounded-full">Wajib</span>
+          ? <span className="text-xs bg-accent/15 text-blue-400 px-1.5 py-0.5 rounded-full">Wajib</span>
           : <span className="text-xs bg-fill/5 text-ink-muted px-1.5 py-0.5 rounded-full">Opsional</span>}
       </div>
-      <div
+      {/* <label> + input sr-only: bisa difokus Tab & dibuka Enter/Spasi. */}
+      <label
+        htmlFor={id}
         onDragOver={e => { e.preventDefault(); setDragging(true) }}
         onDragLeave={() => setDragging(false)}
         onDrop={e => { e.preventDefault(); setDragging(false); onFile(e.dataTransfer.files[0]) }}
-        onClick={() => ref.current?.click()}
-        className={`border-2 border-dashed rounded-xl p-3 text-center cursor-pointer transition-all
-          ${file ? 'border-green-500/40 bg-green-500/5' : dragging ? 'border-blue-500/60 bg-blue-600/5' : 'border-line/10 hover:border-blue-600/40 hover:bg-fill/5'}`}
+        className={`block border-2 border-dashed rounded-xl p-3 text-center cursor-pointer transition-colors focus-within:ring-2 focus-within:ring-accent/60
+          ${file ? 'border-success/40 bg-success/5' : dragging ? 'border-accent/60 bg-accent/5' : 'border-line/10 hover:border-accent/40 hover:bg-fill/5'}`}
       >
-        <input ref={ref} type="file" accept={accept} className="hidden"
-          onChange={e => onFile(e.target.files[0])} />
+        <input id={id} ref={ref} type="file" accept={accept} className="sr-only" aria-describedby={`${id}-hint`}
+          onChange={e => onFile(e.target.files[0] || null)} />
         {file ? (
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-green-500 flex-shrink-0" />
-            <span className="text-xs font-medium text-green-700 truncate flex-1">{file.name}</span>
-            <button onClick={e => { e.stopPropagation(); onFile(null) }}
-              className="text-ink-muted hover:text-ink-faint text-xs flex-shrink-0">×</button>
-          </div>
+          <span className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-success flex-shrink-0" aria-hidden="true" />
+            <span className="text-xs font-medium text-ink truncate flex-1" title={file.name}>{file.name}</span>
+            <button type="button" onClick={e => { e.preventDefault(); e.stopPropagation(); onFile(null); if (ref.current) ref.current.value = '' }}
+              aria-label={`Hapus file ${file.name}`}
+              className="w-6 h-6 flex items-center justify-center rounded text-ink-muted hover:text-ink flex-shrink-0">
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </span>
         ) : (
-          <div className="flex items-center justify-center gap-2 py-1">
-            <Upload className="w-3.5 h-3.5 text-ink" />
+          <span className="flex items-center justify-center gap-2 py-1">
+            <Upload className="w-3.5 h-3.5 text-ink" aria-hidden="true" />
             <span className="text-xs text-ink-muted">Klik atau drop</span>
-          </div>
+          </span>
         )}
-      </div>
-      <p className="text-xs text-ink-muted leading-snug">{hint}</p>
+      </label>
+      <p id={`${id}-hint`} className="text-xs text-ink-muted leading-snug">{hint}</p>
     </div>
   )
 }
@@ -70,8 +72,8 @@ function PeriodeBlock({ label, accent, fileKeys, files, setFiles, platformFiles 
   return (
     <div className={`space-y-3 p-4 rounded-xl border ${accent}`}>
       <div className="flex items-center gap-2">
-        <div className={`w-2 h-2 rounded-full ${accent.includes('orange') ? 'bg-blue-600' : 'bg-gray-400'}`} />
-        <span className={`text-xs font-bold uppercase tracking-wide ${accent.includes('orange') ? 'text-blue-500' : 'text-ink-muted'}`}>
+        <div className={`w-2 h-2 rounded-full ${accent.includes('accent') ? 'bg-accent' : 'bg-fill/40'}`} aria-hidden="true" />
+        <span className={`text-xs font-bold uppercase tracking-wide ${accent.includes('accent') ? 'text-blue-400' : 'text-ink-muted'}`}>
           {label}
         </span>
       </div>
@@ -127,12 +129,12 @@ export default function FileUpload({ onUpload, isLoading, error, pendingPrevSess
 
         {/* Banner: comparing from history */}
         {pendingPrevSession && (
-          <div className="bg-purple-50 border border-purple-200 rounded-2xl px-4 py-3 flex items-center gap-3 mb-4">
+          <div className="tone-violet rounded-2xl px-4 py-3 flex items-center gap-3 mb-4">
             <div className="flex-1 min-w-0">
-              <p className="text-xs font-semibold text-purple-700">Membandingkan dengan sesi tersimpan</p>
-              <p className="text-xs text-purple-500 truncate mt-0.5">Periode Lalu: <strong>{pendingPrevSession.label}</strong></p>
+              <p className="text-xs font-semibold">Membandingkan dengan sesi tersimpan</p>
+              <p className="text-xs text-ink-muted truncate mt-0.5">Periode Lalu: <strong>{pendingPrevSession.label}</strong></p>
             </div>
-            <button onClick={onClearPending} className="text-purple-400 hover:text-purple-600 flex-shrink-0">
+            <button type="button" onClick={onClearPending} aria-label="Batalkan perbandingan" className="flex-shrink-0 hover:opacity-80">
               <X className="w-4 h-4" />
             </button>
           </div>
@@ -142,13 +144,13 @@ export default function FileUpload({ onUpload, isLoading, error, pendingPrevSess
 
           {/* Platform selector */}
           <div>
-            <p className="text-xs font-semibold text-ink-muted uppercase tracking-wide mb-2 select-none">Platform</p>
+            <p className="text-xs font-semibold text-ink-muted uppercase tracking-wide mb-2">Platform</p>
             <div className="flex gap-2">
               {PLATFORMS.map(p => (
-                <button key={p.id} onClick={() => switchPlatform(p.id)}
-                  className={`flex items-center gap-2 flex-1 justify-center py-2.5 rounded-xl text-sm font-semibold border-2 transition-all ${
+                <button key={p.id} type="button" aria-pressed={platform === p.id} onClick={() => switchPlatform(p.id)}
+                  className={`flex items-center gap-2 flex-1 justify-center py-2.5 rounded-xl text-sm font-semibold border-2 transition-colors ${
                     platform === p.id
-                      ? `${p.color} text-white ${p.border}`
+                      ? p.active
                       : 'border-line/10 text-ink-muted hover:border-line/20 bg-fill/5'
                   }`}>
                   <PlatformIcon id={p.id} />{p.label}
@@ -161,14 +163,14 @@ export default function FileUpload({ onUpload, isLoading, error, pendingPrevSess
 
           {/* Mode toggle */}
           <div>
-            <p className="text-xs font-semibold text-ink-muted uppercase tracking-wide mb-2 select-none">Mode</p>
+            <p className="text-xs font-semibold text-ink-muted uppercase tracking-wide mb-2">Mode</p>
             <div className="flex gap-2">
               {[
                 { id: 'single',  label: 'Satu Periode',           icon: BarChart2 },
                 { id: 'compare', label: 'Bandingkan Dua Periode',  icon: GitCompare },
               ].map(({ id, label, icon: Icon }) => (
-                <button key={id} onClick={() => { setMode(id); setFiles({}) }}
-                  className={`flex items-center gap-2 flex-1 justify-center py-2 rounded-xl text-sm font-medium border transition-all ${
+                <button key={id} type="button" aria-pressed={mode === id} onClick={() => { setMode(id); setFiles({}) }}
+                  className={`flex items-center gap-2 flex-1 justify-center py-2 rounded-xl text-sm font-medium border transition-colors ${
                     mode === id
                       ? 'bg-fill/10 text-ink-strong border-line/20'
                       : 'border-line/10 text-ink-muted hover:border-line/20 hover:text-ink'
@@ -193,30 +195,35 @@ export default function FileUpload({ onUpload, isLoading, error, pendingPrevSess
               <PeriodeBlock label="Periode Lalu" accent="bg-fill/3 border-line/8"
                 fileKeys={{ perf: 'prevPerf', iklan: 'prevIklan' }}
                 files={files} setFiles={setFiles} platformFiles={plat.files} />
-              <PeriodeBlock label="Periode Ini" accent="bg-blue-600/5 border-blue-600/15"
+              <PeriodeBlock label="Periode Ini" accent="bg-accent/5 border-accent/15"
                 fileKeys={{ perf: 'perf', iklan: 'iklan' }}
                 files={files} setFiles={setFiles} platformFiles={plat.files} />
             </div>
           )}
 
           {error && (
-            <div className="flex items-start gap-2 bg-red-50 border border-red-200 rounded-xl p-3">
-              <AlertCircle className="w-4 h-4 text-red-500 flex-shrink-0 mt-0.5" />
-              <p className="text-xs text-red-700">{error}</p>
+            <div role="alert" className="flex items-start gap-2 bg-danger/10 border border-danger/20 rounded-xl p-3">
+              <AlertCircle className="w-4 h-4 text-danger flex-shrink-0 mt-0.5" aria-hidden="true" />
+              <p className="text-xs text-ink">{error}</p>
             </div>
           )}
 
-          <button onClick={handleSubmit} disabled={!ready || isLoading}
-            className={`w-full flex items-center justify-center gap-2 py-3 rounded-xl font-semibold text-sm transition-all ${
+          <button type="button" onClick={handleSubmit} disabled={!ready || isLoading}
+            className={`w-full flex items-center justify-center gap-2 py-3 rounded-xl font-semibold text-sm transition-colors ${
               ready && !isLoading
-                ? `${plat.color} text-white shadow-sm hover:opacity-90`
-                : 'bg-gray-100 text-ink-muted cursor-not-allowed'
+                ? 'bg-accent text-white shadow-sm hover:bg-accent-hover'
+                : 'bg-fill/5 text-ink-faint cursor-not-allowed'
             }`}>
             {isLoading
-              ? <><div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />Memproses...</>
+              ? <><div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" aria-hidden="true" />Memproses…</>
               : <>{mode === 'compare' ? 'Bandingkan Periode' : 'Mulai Analisis'}<ArrowRight className="w-4 h-4" /></>
             }
           </button>
+          {!ready && !isLoading && (
+            <p className="text-xs text-ink-faint text-center -mt-2">
+              {mode === 'compare' ? 'Pilih file data wajib untuk kedua periode dulu.' : 'Pilih file data wajib dulu.'}
+            </p>
+          )}
         </div>
       </div>
     </div>

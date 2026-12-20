@@ -352,7 +352,7 @@ function DocPages({ report, texts, edit, onTextsChange }) {
               const cfg = QUADRANT_CONFIG[q]
               return (
                 <div key={q} className="rounded-lg border px-3 py-2" style={{ borderColor: `${cfg.color}40`, background: cfg.fill, breakInside: 'avoid' }} title={cfg.desc}>
-                  <p className="text-[10px] font-bold tracking-wide truncate" style={{ color: cfg.color }}>{cfg.short} · {cfg.label}</p>
+                  <p className="text-[10px] font-bold tracking-wide truncate" style={{ color: cfg.color }}>Q{q} · {cfg.short} · {cfg.axis}</p>
                   <p className="text-[13px] font-semibold tabular-nums">{g.count} produk <span className="text-[11px] font-normal text-gray-500">· {fmtRpRingkas(g.gmv)}</span></p>
                   <p className="text-[10.5px] text-gray-600 truncate">{g.top.length ? g.top.map(x => x.name).join(' · ') : '—'}</p>
                 </div>

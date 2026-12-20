@@ -20,10 +20,12 @@ import GmvPeriodControl from '../components/gmvmax/GmvPeriodControl'
 import { fmtRpRingkas, fmtRp, fmtAngka } from '../utils/format'
 import { loadStore } from '../data/storeDataset'
 import { computeStore } from '../utils/storeAnalytics'
+import { QUADRANT_CONFIG } from '../utils/quadrantUtils'
 
-// KpiCard di dalam SectionCard: permukaan satu tingkat lebih gelap, tanpa
-// bayangan — meniru sel "Financial Overview" Pikat.
-const INNER = '!bg-surface2 !shadow-none'
+// KpiCard di dalam SectionCard: BARIS ANGKA tanpa kartu (audit UI 2026-12-20 —
+// dulu kartu di dalam kartu: dua lapis border/latar untuk satu angka). Ikon
+// bernada netral; warna dipakai untuk makna (delta), bukan dekorasi.
+const INNER = '!bg-transparent !border-0 !shadow-none !p-0'
 
 function OpenButton({ onClick }) {
   return (
@@ -72,7 +74,7 @@ export default function OverviewPage({ onNavigate }) {
   }, [productsWithQuadrant])
 
   if (loading) {
-    return <div className="flex items-center justify-center py-32"><Loader2 className="w-6 h-6 text-accent animate-spin" /></div>
+    return <div className="flex items-center justify-center py-32" role="status" aria-label="Memuat ringkasan"><Loader2 className="w-6 h-6 text-accent animate-spin" aria-hidden="true" /></div>
   }
   const pt = prev?.typeTotals
 
@@ -90,17 +92,17 @@ export default function OverviewPage({ onNavigate }) {
           </>}
         >
           {hasGmv ? (
-            <div className="grid grid-cols-2 gap-3">
-              <KpiCard className={INNER} icon={TrendingUp} tone="indigo" label="Total GMV"
+            <div className="grid grid-cols-2 gap-x-4 gap-y-5">
+              <KpiCard className={INNER} icon={TrendingUp} tone="muted" label="Total GMV"
                 value={fmtRpRingkas(tt.all.revenue)} valueTitle={fmtRp(tt.all.revenue)}
                 cur={tt.all.revenue} prev={pt?.all.revenue} fmtDelta={fmtRpRingkas} />
-              <KpiCard className={INNER} icon={Wallet} tone="pink" label="Ad Spend"
+              <KpiCard className={INNER} icon={Wallet} tone="muted" label="Ad Spend"
                 value={fmtRpRingkas(tt.all.cost)} valueTitle={fmtRp(tt.all.cost)}
                 cur={tt.all.cost} prev={pt?.all.cost} fmtDelta={fmtRpRingkas} goodDown />
-              <KpiCard className={INNER} icon={Gauge} tone="violet" label="ROAS"
+              <KpiCard className={INNER} icon={Gauge} tone="muted" label="ROAS"
                 value={fmtRoasX(tt.all.roas)}
                 sub={tt.all.cost > 0 ? `dari spend ${fmtRpRingkas(tt.all.cost)}` : null} />
-              <KpiCard className={INNER} icon={ShoppingCart} tone="orange" label="Orders"
+              <KpiCard className={INNER} icon={ShoppingCart} tone="muted" label="Orders"
                 value={fmtAngka(tt.all.orders)} sub={`${fmtAngka(campaigns.length)} campaign aktif`}
                 cur={tt.all.orders} prev={pt?.all.orders} fmtDelta={fmtAngka} />
             </div>
@@ -120,14 +122,14 @@ export default function OverviewPage({ onNavigate }) {
               {[0, 1, 2, 3].map(i => <SkeletonKpi key={i} />)}
             </div>
           ) : storeStats ? (
-            <div className="grid grid-cols-2 gap-3">
-              <KpiCard className={INNER} icon={TrendingUp} tone="green" label="GMV Toko"
+            <div className="grid grid-cols-2 gap-x-4 gap-y-5">
+              <KpiCard className={INNER} icon={TrendingUp} tone="muted" label="GMV Toko"
                 value={fmtRpRingkas(storeStats.overview.gmv)} valueTitle={fmtRp(storeStats.overview.gmv)} />
-              <KpiCard className={INNER} icon={Package} tone="cyan" label="Pesanan"
+              <KpiCard className={INNER} icon={Package} tone="muted" label="Pesanan"
                 value={fmtAngka(storeStats.overview.orders)} />
-              <KpiCard className={INNER} icon={Receipt} tone="amber" label="AOV"
+              <KpiCard className={INNER} icon={Receipt} tone="muted" label="AOV"
                 value={fmtRp(storeStats.overview.aov)} sub="nilai rata-rata per pesanan" />
-              <KpiCard className={INNER} icon={Users} tone="blue" label="Pembeli"
+              <KpiCard className={INNER} icon={Users} tone="muted" label="Pembeli"
                 value={fmtAngka(storeStats.overview.buyers)} />
             </div>
           ) : storeErr ? (
@@ -148,10 +150,12 @@ export default function OverviewPage({ onNavigate }) {
         {hasQuad ? (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
             <div className="lg:col-span-2 grid grid-cols-2 gap-3">
-              <QuadCell n={quad[1]} label="High traffic · High conv" tone="green" />
-              <QuadCell n={quad[3]} label="High traffic · Low conv" tone="amber" />
-              <QuadCell n={quad[2]} label="Low traffic · High conv" tone="blue" />
-              <QuadCell n={quad[4]} label="Low traffic · Low conv" tone="red" />
+              {/* Urutan = posisi di peta (atas: traffic tinggi). Nama kuadran
+                  dari QUADRANT_CONFIG — sama dengan halaman Kuadran. */}
+              <QuadCell q={3} n={quad[3]} />
+              <QuadCell q={1} n={quad[1]} />
+              <QuadCell q={4} n={quad[4]} />
+              <QuadCell q={2} n={quad[2]} />
             </div>
             <div className="rounded-xl border border-amber-500/25 bg-amber-500/[0.06] p-4 flex items-start gap-3">
               <IconTile icon={AlertTriangle} tone="amber" />
@@ -159,7 +163,7 @@ export default function OverviewPage({ onNavigate }) {
                 <p className="text-xs font-semibold text-ink-strong mb-1">Perlu perhatian</p>
                 <p className="text-sm text-ink-muted leading-relaxed">
                   {quad[3] > 0
-                    ? <><b className="text-amber-400">{quad[3]} produk</b> traffic tinggi tapi konversi rendah — cek harga / halaman produk.</>
+                    ? <><b className="text-amber-400">{fmtAngka(quad[3])} produk</b> di kuadran “{QUADRANT_CONFIG[3].short}” — traffic tinggi tapi konversi rendah — cek harga / halaman produk.</>
                     : 'Tak ada produk traffic-tinggi konversi-rendah. Kuadran sehat.'}
                 </p>
               </div>
@@ -182,14 +186,14 @@ export default function OverviewPage({ onNavigate }) {
             { id: 'products', icon: Package, tone: 'cyan', title: 'Produk', desc: 'Kelola & pantau kesehatan produk' },
             { id: 'campaign', icon: Megaphone, tone: 'orange', title: 'Campaign Pricing', desc: 'Rencanakan harga event campaign' },
           ].map(m => (
-            <button key={m.id} onClick={() => onNavigate?.(m.id)}
+            <button key={m.id} type="button" onClick={() => onNavigate?.(m.id)}
               className="group bg-surface rounded-xl border border-line/10 shadow-card p-4 flex items-center gap-3 text-left hover-lift hover:border-accent/40">
               <IconTile icon={m.icon} tone={m.tone} />
               <span className="flex-1 min-w-0">
                 <span className="block text-sm font-semibold text-ink-strong truncate">{m.title}</span>
                 <span className="block text-xs text-ink-faint truncate">{m.desc}</span>
               </span>
-              <ArrowRight className="w-4 h-4 text-ink-faint group-hover:text-accent group-hover:translate-x-0.5 transition-all flex-shrink-0" />
+              <ArrowRight className="w-4 h-4 text-ink-faint group-hover:text-accent group-hover:translate-x-0.5 transition-[color,transform] flex-shrink-0" aria-hidden="true" />
             </button>
           ))}
         </div>
@@ -198,21 +202,19 @@ export default function OverviewPage({ onNavigate }) {
   )
 }
 
-const QUAD_TONE = {
-  green: { box: 'border-emerald-500/25 bg-emerald-500/[0.06]', dot: 'bg-emerald-500' },
-  amber: { box: 'border-amber-500/25 bg-amber-500/[0.06]', dot: 'bg-amber-500' },
-  blue: { box: 'border-blue-500/25 bg-blue-500/[0.06]', dot: 'bg-blue-500' },
-  red: { box: 'border-red-500/25 bg-red-500/[0.06]', dot: 'bg-red-500' },
-}
-
-function QuadCell({ n, label, tone }) {
-  const t = QUAD_TONE[tone]
+// Sel kuadran: warna & nama dari QUADRANT_CONFIG (satu sumber; dulu Q2 biru
+// di sini tapi cyan di halaman Kuadran). Sumbu traffic/konversi tetap terbaca
+// lewat baris kecil kedua.
+function QuadCell({ q, n }) {
+  const cfg = QUADRANT_CONFIG[q]
   return (
-    <div className={`rounded-xl border p-3 ${t.box}`}>
-      <p className="text-xs text-ink-muted flex items-center gap-1.5">
-        <span className={`w-1.5 h-1.5 rounded-full ${t.dot}`} aria-hidden="true" />{label}
+    <div className="rounded-xl border border-line/10 bg-fill/[0.03] p-3">
+      <p className="text-xs flex items-center gap-1.5">
+        <span className={`text-2xs font-bold px-1.5 py-px rounded ${cfg.tone}`}>Q{q}</span>
+        <span className="font-semibold text-ink truncate">{cfg.short}</span>
       </p>
-      <p className="text-2xl font-bold text-ink-strong tabular-nums leading-tight mt-1">
+      <p className="text-2xs text-ink-faint mt-0.5 truncate">{cfg.label}</p>
+      <p className="text-2xl font-bold text-ink-strong num leading-tight mt-1">
         {fmtAngka(n)} <span className="text-xs font-medium text-ink-faint">produk</span>
       </p>
     </div>

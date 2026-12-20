@@ -3,7 +3,7 @@ import { toneClass } from './tones'
 // Label kecil berwarna. `outline` = garis tepi warna-senada tanpa isian
 // (gaya tag program di tabel Pikat). `dot` = titik status di depan teks.
 export default function Badge({ tone = 'muted', outline = false, dot = false, size = 'sm', className = '', children, title }) {
-  const pad = size === 'xs' ? 'px-1.5 py-px text-[10px]' : 'px-2 py-0.5 text-[11px]'
+  const pad = size === 'xs' ? 'px-1.5 py-px text-2xs' : 'px-2 py-0.5 text-2xs'
   const look = outline
     ? `${toneClass(tone)} !bg-transparent border border-current/30`
     : toneClass(tone)

@@ -25,7 +25,8 @@ const C = {
 // font web Plus Jakarta Sans jatuh ke serif bila tak terpasang.
 const FONT = 'Arial'
 const W = 13.33
-const QUAD = { 1: 'HT · HC — terbaik', 2: 'LT · HC — butuh traffic', 3: 'HT · LC — perbaiki listing', 4: 'LT · LC — evaluasi' }
+// Nama kuadran terbaca (sama dengan QUADRANT_CONFIG.short) + singkatan sumbu.
+const QUAD = { 1: 'Q1 Bintang · HT · HC', 2: 'Q2 Butuh Traffic · LT · HC', 3: 'Q3 Perbaiki Listing · HT · LC', 4: 'Q4 Evaluasi · LT · LC' }
 
 const deltaRun = (cur, prev, unit, goodDown) => {
   const d = deltaOf(cur, prev, unit, goodDown)
@@ -42,13 +43,14 @@ function header(s, no, title, right) {
 }
 function footer(s, brand) {
   s.addText(`Disusun dengan SellerOS · angka dibekukan saat report dibuat · Rahasia — untuk ${brand}`,
-    { x: 0.6, y: 7.0, w: 12.1, h: 0.3, fontSize: 9, color: C.faint, fontFace: FONT })
+    // Kaki: C.muted (±6:1 di bg), bukan C.faint (3,17:1 — gagal AA).
+    { x: 0.6, y: 7.0, w: 12.1, h: 0.3, fontSize: 9, color: C.muted, fontFace: FONT })
 }
 function kpiCard(s, x, y, w, k) {
   s.addShape('roundRect', { x, y, w, h: 1.45, rectRadius: 0.08, fill: { color: C.card }, line: { color: C.stroke, width: 0.75 } })
   s.addShape('rect', { x: x + 0.15, y: y + 0.14, w: 0.28, h: 0.035, fill: { color: C.blue }, line: { type: 'none' } })
   // Label boleh dua baris (mis. "NILAI PESANAN RATA-RATA (AOV)") tanpa menimpa angka.
-  s.addText(k.label.toUpperCase(), { x: x + 0.15, y: y + 0.2, w: w - 0.3, h: 0.4, fontSize: 8, bold: true, color: C.muted, valign: 'top', fontFace: FONT })
+  s.addText(k.label.toUpperCase(), { x: x + 0.15, y: y + 0.2, w: w - 0.3, h: 0.4, fontSize: 9, bold: true, color: C.muted, valign: 'top', fontFace: FONT })
   const has = isNum(k.cur)
   s.addText(fmtVal(k.cur, k.unit), { x: x + 0.15, y: y + 0.6, w: w - 0.3, h: 0.42, fontSize: has ? 18 : 12, bold: has, color: has ? C.white : C.muted, fontFace: FONT })
   const d = deltaRun(k.cur, k.prev, k.unit, k.goodDown)
@@ -159,7 +161,7 @@ export function buildReportDeck(Pptx, report, texts) {
     })
     table(s, ['Uraian', period, prevLabel, 'Selisih'], rows, { x: 7.05, y: 1.75, w: 5.68, colW: [2.3, 1.25, 1.25, 0.88], fontSize: 10, rowH: 0.42 })
     const note = `${s0.pnl?.note || ''}${isNum(s0.pnl?.marginCoverage) ? ` Cakupan margin: ${pct01(s0.pnl.marginCoverage, 0)} omzet.` : ''}`
-    s.addText(note, { x: 7.05, y: 4.0, w: 5.68, h: 0.9, fontSize: 9.5, italic: true, color: C.faint, valign: 'top', fontFace: FONT })
+    s.addText(note, { x: 7.05, y: 4.0, w: 5.68, h: 0.9, fontSize: 9.5, italic: true, color: C.muted, valign: 'top', fontFace: FONT })
   }
 
   // ── Tren & sumber ──

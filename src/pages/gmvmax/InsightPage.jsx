@@ -104,7 +104,7 @@ export default function InsightPage({ onOpenUpload, onNavigate }) {
   const startExperiment = (draft) => { setExpDraft(draft); setTab('bukti') }
 
   return (
-    <div className="p-6 space-y-5">
+    <div className="px-4 sm:px-6 py-5 sm:py-6 space-y-5">
       <p className="text-sm text-ink-faint -mt-2">Analisis pola data GMV MAX — bukan model AI eksternal.</p>
       <SegmentedControl ariaLabel="Bagian AI Insight" value={tab} onChange={setTab}
         options={MAIN_TABS.map(t => ({ value: t.id, label: t.label }))} />

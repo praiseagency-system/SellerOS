@@ -264,7 +264,7 @@ export function quickInsights(stats) {
   const bestWk = [...weekly].sort((a, b) => b.gmv - a.gmv)[0]
   if (bestWk && weekly.length > 1) {
     const g = bestWk.growthGmv
-    out.push(`Minggu ${bestWk.week} mencatat GMV tertinggi${g != null ? ` (${g >= 0 ? '+' : ''}${g.toFixed(0)}% vs minggu sebelumnya)` : ''}.`)
+    out.push(`Minggu ${bestWk.week} mencatat GMV tertinggi${g != null ? ` (${g >= 0 ? '+' : '\u2212'}${Math.abs(g).toFixed(0)}% vs minggu sebelumnya)` : ''}.`)
   }
   if (products?.length) {
     out.push(`"${products[0].name}" menyumbang ${products[0].share.toFixed(0)}% dari total penjualan.`)
@@ -276,6 +276,6 @@ export function quickInsights(stats) {
   if (provinces?.length) out.push(`${provinces[0].name} menghasilkan order/revenue tertinggi (${provinces[0].share.toFixed(0)}% GMV).`)
   if (categories?.length) out.push(`Kategori "${categories[0].name}" memimpin dengan ${categories[0].share.toFixed(0)}% GMV.`)
   if (overview.cancelRate > 15) out.push(`Tingkat pembatalan ${overview.cancelRate.toFixed(0)}% — perlu perhatian.`)
-  out.push(`Rata-rata nilai pesanan (AOV) Rp${Math.round(overview.aov).toLocaleString('id-ID')} dari ${overview.orders.toLocaleString('id-ID')} pesanan.`)
+  out.push(`Rata-rata nilai pesanan (AOV) Rp ${Math.round(overview.aov).toLocaleString('id-ID')} dari ${overview.orders.toLocaleString('id-ID')} pesanan.`)
   return out.slice(0, 9)
 }
