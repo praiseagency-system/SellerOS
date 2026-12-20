@@ -7,14 +7,19 @@
 //   6 Terikat        video ter-otorisasi di ad account (+ hasil sejak di-boost)
 // Pemeriksaan kode berjalan di server tiap pagi (scripts/pikat-spark-check.mjs);
 // halaman hanya memeriksa sedikit kode terbaru saat dibuka.
-import { useState, useMemo, useEffect, useCallback } from 'react'
-import { Rocket, Copy, Check, Trash2, Zap, Plus, Search, X, CalendarClock } from 'lucide-react'
+// 20 Des 2026: baris "Kode diminta" yang sudah berkode bisa langsung diajukan ke 🔔
+// (tak perlu salin-tempel kode), dan satu kotak cari menyaring semua tahap.
+import { useState, useMemo, useEffect, useCallback, useRef } from 'react'
+import { Rocket, Copy, Check, Trash2, Zap, Plus, Search, X, CalendarClock, Send, Loader2, BellRing, ChevronDown } from 'lucide-react'
 import { useGmvMax } from '../../contexts/GmvMaxContext'
 import { EmptyState, Pill, RoasBadge, VideoLabel, fmtRp, fmtRpC, fmtRoasX, DeltaBadge } from '../../components/gmvmax/ui'
 import { loadVideosDaily } from '../../data/gmvmaxImports'
 import { boostStatus, boostWindow, computeBoostPerf } from '../../utils/boostPerf'
 import SparkBindingSection from '../../components/gmvmax/SparkBindingSection'
-import { harvestPikat, PIKAT_HARVEST_EVENT } from '../../data/pikatSpark'
+import VideoThumb from '../../components/gmvmax/VideoThumb'
+import { harvestPikat, PIKAT_HARVEST_EVENT, ajukanKodeVideo, loadPendingSparkBinds, loadApprovalStatuses } from '../../data/pikatSpark'
+import { APPROVAL_EVENT } from '../../data/gmvmaxApprovals'
+import { siapkanCari, cocokCari } from '../../utils/boostSearch'
 import { loadLatestSparkAuth } from '../../data/gmvmaxSparkAuth'
 import { buildRecommendations, RENEW_DAYS } from '../../utils/gmvmaxRecommendations'
 // Tahap diingat per perangkat; Next To-do menitipkan tahap tujuan lewat kunci yang sama.
@@ -34,7 +39,7 @@ const STATUS_TONE = {
 const PIKAT_STATUS = {
   ditagih: { label: 'Ditagih lewat Pikat', tone: 'bg-blue-500/15 text-blue-300', sub: (b) => b.pikat_kreator ? `DM ke @${b.pikat_kreator} lewat Reminder Spark` : 'masuk Diminta tim Ads' },
   ditagih_ulang: { label: 'Kode ditolak · ditagih ulang', tone: 'bg-amber-500/15 text-amber-400', sub: (b) => b.pikat_kreator ? `@${b.pikat_kreator} diminta kode baru` : '' },
-  berkode: { label: 'Sudah berkode di Pikat', tone: 'bg-emerald-500/15 text-emerald-400', sub: () => 'kodenya masuk tab Kode dari Pikat — ajukan ke lonceng' },
+  berkode: { label: 'Sudah berkode di Pikat', tone: 'bg-emerald-500/15 text-emerald-400', sub: () => 'kode sudah terisi — tinggal klik Ajukan' },
   terikat: { label: 'Sudah terikat', tone: 'bg-emerald-500/15 text-emerald-400', sub: () => '' },
   bukan_pikat: { label: 'Bukan kreator Pikat · minta manual', tone: 'bg-red-500/15 text-red-300', sub: () => 'video tak disetor di Pikat — Pikat tak bisa menagihnya' },
   lain: { label: 'Tercatat di Pikat', tone: 'bg-fill/10 text-ink-muted', sub: () => '' },
@@ -102,14 +107,14 @@ function PerfCell({ label, value, delta, tone = 'text-ink-strong' }) {
 
 // Strip alur: satu kotak per tahap (angka + arti), klik = buka tahap itu.
 // Angka null = belum termuat ("…"), bukan 0.
-function StageStrip({ stage, onPick, counts, loading, sub, warn = {} }) {
+function StageStrip({ stage, onPick, counts, loading, sub, warn = {}, cari = false }) {
   return (
     <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-2">
       {BOOST_STAGES.map((st, i) => {
         const active = st.id === stage
         const n = counts[st.id]
         const isLoading = (st.id === 'terikat' && loading.terikat) || (['masuk', 'siap', 'lonceng'].includes(st.id) && loading.inbox)
-        const hot = st.hot && n > 0
+        const hot = cari ? n > 0 : st.hot && n > 0
         return (
           <button key={st.id} type="button" onClick={() => onPick(st.id)} aria-pressed={active}
             className={`relative text-left rounded-xl border px-3 py-2.5 transition-colors ${active
@@ -117,7 +122,7 @@ function StageStrip({ stage, onPick, counts, loading, sub, warn = {} }) {
               : 'border-line/10 bg-surface hover:bg-fill/5'}`}>
             <p className="text-[10px] font-semibold uppercase tracking-wider text-ink-faint">{i + 1} · {st.label}</p>
             <p className={`text-xl font-bold tabular-nums leading-tight ${hot ? 'text-amber-400' : 'text-ink-strong'}`}>{isLoading ? '…' : n == null ? '—' : n.toLocaleString('id-ID')}</p>
-            <p className={`text-[10.5px] leading-snug truncate ${warn[st.id] ? 'text-red-400 font-semibold' : 'text-ink-faint'}`}>{sub[st.id] || st.hint}</p>
+            <p className={`text-[10.5px] leading-snug truncate ${warn[st.id] ? 'text-red-400 font-semibold' : 'text-ink-faint'}`}>{cari ? (n > 0 ? 'cocok pencarian' : 'tak ada yang cocok') : (sub[st.id] || st.hint)}</p>
             {i < BOOST_STAGES.length - 1 && <span className="hidden xl:block absolute -right-[7px] top-1/2 -translate-y-1/2 text-ink-faint text-xs z-10" aria-hidden="true">›</span>}
           </button>
         )
@@ -154,6 +159,85 @@ export default function BoostPage() {
     window.addEventListener(PIKAT_HARVEST_EVENT, onHarvest)
     return () => window.removeEventListener(PIKAT_HARVEST_EVENT, onHarvest)
   }, [reloadBoost])
+
+  // ── Cari (video ID / kreator / judul / kode) — menyaring SEMUA tahap ──────
+  const [cari, setCari] = useState('')
+  const kata = useMemo(() => siapkanCari(cari), [cari])
+
+  // ── Ajukan langsung dari pipeline ─────────────────────────────────────────
+  // lonceng: video_id → approval_id ikatan yang menunggu di 🔔. Ikatan yang keluar
+  // dari 🔔 dalam keadaan EXECUTED → baris pipeline dinaikkan ke "Terpasang".
+  const [lonceng, setLonceng] = useState(() => new Map())
+  const loncengRef = useRef(new Map())
+  const updateBoostRef = useRef(updateBoost)
+  useEffect(() => { updateBoostRef.current = updateBoost })
+  const boostRef = useRef(boost)
+  useEffect(() => { boostRef.current = boost }, [boost])
+  useEffect(() => {
+    let alive = true, t = null
+    const muat = async () => {
+      try {
+        const baru = await loadPendingSparkBinds()
+        if (!alive) return
+        const keluar = [...loncengRef.current].filter(([vid]) => !baru.has(vid))
+        loncengRef.current = baru; setLonceng(baru)
+        if (!keluar.length) return
+        const st = await loadApprovalStatuses(keluar.map(([, id]) => id))
+        for (const [vid, id] of keluar) {
+          const b = boostRef.current[vid]
+          if (st.get(id) === 'EXECUTED' && b && ['diminta', 'ada_kode'].includes(b.status)) {
+            await updateBoostRef.current(vid, { status: 'terpasang' }).catch(() => {})
+          }
+        }
+      } catch { /* badge lonceng saja — gagal muat diabaikan */ }
+    }
+    muat()
+    // Eksekusi ikatan berjalan setelah "Setujui" — beri jeda sebelum membaca ulang.
+    const onChange = () => { clearTimeout(t); t = setTimeout(muat, 2500) }
+    window.addEventListener(APPROVAL_EVENT, onChange)
+    return () => { alive = false; clearTimeout(t); window.removeEventListener(APPROVAL_EVENT, onChange) }
+  }, [])
+
+  const [mengajukan, setMengajukan] = useState(null)   // video_id yang sedang diajukan
+  const [hasilAjukan, setHasilAjukan] = useState({})   // video_id → { ok, msg }
+  async function ajukan(b, code) {
+    const vid = String(b.video_id)
+    setMengajukan(vid)
+    setHasilAjukan(h => { const n = { ...h }; delete n[vid]; return n })
+    try {
+      const r = await ajukanKodeVideo({
+        videoId: vid, code, title: b.video_title, account: b.tiktok_account,
+        source: b.pikat_status === 'berkode' ? 'PIKAT' : 'MANUAL',
+      })
+      const m = new Map(loncengRef.current).set(vid, r.approvalId)
+      loncengRef.current = m; setLonceng(m)
+      setHasilAjukan(h => ({ ...h, [vid]: { ok: true, msg: r.already ? 'Sudah menunggu di lonceng.' : 'Diajukan — setujui di 🔔 untuk mengikat ke ad account.' } }))
+      return true
+    } catch (e) {
+      setHasilAjukan(h => ({ ...h, [vid]: { ok: false, msg: e.message || String(e) } }))
+      return false
+    } finally { setMengajukan(null) }
+  }
+
+  // Ajukan semua yang sudah berkode (mengikuti pencarian). Pratinjau TikTok
+  // dibatasi 60/menit → jeda 1,2 dtk antar kode.
+  const [massal, setMassal] = useState(null)   // { done, total } selama berjalan
+  const [catatanMassal, setCatatanMassal] = useState(null)
+  const berkode = Object.values(boost).filter(b => ['diminta', 'ada_kode'].includes(b.status)
+    && String(b.boost_code || '').trim() && !lonceng.has(String(b.video_id))
+    && cocokCari(kata, b.video_id, b.video_title, b.tiktok_account, b.boost_code, b.note, b.pikat_kreator))
+  async function ajukanSemua() {
+    const antre = [...berkode]
+    setCatatanMassal(null); setMassal({ done: 0, total: antre.length })
+    let ok = 0, gagal = 0
+    for (const [i, b] of antre.entries()) {
+      if (i) await new Promise(r => setTimeout(r, 1200))
+      if (await ajukan(b, b.boost_code)) ok++; else gagal++
+      setMassal({ done: i + 1, total: antre.length })
+    }
+    setMassal(null)
+    setCatatanMassal(`${ok} video diajukan ke lonceng${gagal ? ` · ${gagal} gagal — lihat pesan merah di barisnya` : ''}.`)
+  }
 
   // Tahap terakhir diingat per perangkat — kenyamanan saja, gagal baca/tulis diabaikan.
   const [stage, setStage] = useState(() => {
@@ -217,43 +301,61 @@ export default function BoostPage() {
         && v.lifetime.revenue > 0 && (v.lifetime.orders || 0) >= 1)
       .map(v => ({ ...v, organic: v.lifetime.cost < thresholds.spendFloor }))
       .sort((a, b) => b.lifetime.revenue - a.lifetime.revenue)
-      .slice(0, 30)
-  }, [videos, boost, thresholds])
+      .filter(v => cocokCari(kata, v.videoId, v.title, v.account))
+      .slice(0, kata ? 200 : 30)
+  }, [videos, boost, thresholds, kata])
 
   // Pipeline lama dipecah ke tahapnya: diminta/ada_kode/skip → Kode diminta,
   // terpasang → Terikat (bersama panel hasil sejak di-boost).
+  const boostCari = useMemo(() => Object.values(boost).filter(b =>
+    cocokCari(kata, b.video_id, b.video_title, b.tiktok_account, b.boost_code, b.note, b.pikat_kreator)), [boost, kata])
   const pipeline = useMemo(() => {
-    let list = Object.values(boost).filter(b => (stage === 'terikat' ? b.status === 'terpasang' : b.status !== 'terpasang'))
+    let list = boostCari.filter(b => (stage === 'terikat' ? b.status === 'terpasang' : b.status !== 'terpasang'))
     if (stage !== 'terikat' && filter !== 'all') list = list.filter(b => b.status === filter)
     return list.sort((a, b) => (a.updated_at < b.updated_at ? 1 : -1))
-  }, [boost, filter, stage])
+  }, [boostCari, filter, stage])
 
   const counts = STATUS.reduce((acc, s) => {
-    acc[s.id] = Object.values(boost).filter(b => b.status === s.id).length
+    acc[s.id] = boostCari.filter(b => b.status === s.id).length
     return acc
-  }, { all: Object.values(boost).length })
+  }, { all: boostCari.length })
+  const expiringCari = expiring.filter(x => cocokCari(kata, x.id, x.judul, x.akun))
 
   if (!hasData) return <EmptyState title="Belum ada data"
     desc="Upload dulu di Input Data untuk melihat rekomendasi video yang layak di-boost." />
 
   return (
     <div className="px-4 sm:px-6 py-5 sm:py-6 space-y-6">
-      <StageStrip stage={stage} onPick={pilihTahap} counts={{
+      <div className="flex items-center gap-3 flex-wrap -mb-2">
+        <div className="relative flex-1 min-w-[260px] max-w-xl">
+          <Search className="w-4 h-4 text-ink-faint absolute left-3 top-1/2 -translate-y-1/2" />
+          <input value={cari} onChange={e => setCari(e.target.value)} type="search" aria-label="Cari video"
+            onKeyDown={e => { if (e.key === 'Escape') setCari('') }}
+            placeholder="Cari video ID, kreator, judul, atau kode… (bisa tempel link TikTok)"
+            className="w-full pl-9 pr-9 py-2 rounded-xl bg-surface border border-line/15 text-ink text-sm placeholder:text-ink-faint focus:outline-none focus:border-accent/50" />
+          {cari && (
+            <button onClick={() => setCari('')} aria-label="Hapus pencarian"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-ink-faint hover:text-ink"><X className="w-4 h-4" /></button>
+          )}
+        </div>
+        {kata && <p className="text-[11.5px] text-ink-faint">Angka di tiap tahap = video yang cocok · klik tahapnya untuk melihat</p>}
+      </div>
+      <StageStrip stage={stage} onPick={pilihTahap} cari={!!kata} counts={{
         kandidat: recs.length,
-        diminta: (counts.diminta || 0) + (counts.ada_kode || 0),
+        diminta: (counts.diminta || 0) + (counts.ada_kode || 0) + (kata ? (counts.skip || 0) : 0),
         masuk: inbox?.connected === false ? null : inbox?.masuk,
         siap: inbox?.connected === false ? null : inbox?.siap,
         lonceng: inbox?.connected === false ? null : inbox?.lonceng,
         terikat,
-      }} warn={{ terikat: expiring.length > 0 }} loading={{ inbox: inbox == null, terikat: terikat === undefined }} sub={{
+      }} warn={{ terikat: !kata && expiring.length > 0 }} loading={{ inbox: inbox == null, terikat: terikat === undefined }} sub={{
         masuk: inbox?.connected === false ? 'Pikat belum tersambung' : inbox ? `${inbox.baru} belum diperiksa · ${inbox.cek} bermasalah` : null,
         terikat: expiring.length ? `${expiring.length} jempolan habis ≤${RENEW_DAYS} hari` : terikat === null ? 'gagal memuat daftar TikTok' : counts.terpasang ? `${counts.terpasang} dari pipeline` : null,
       }} />
 
-      <SparkBindingSection stage={stage} onInboxCounts={onInboxCounts} onTerikat={onTerikat}>
+      <SparkBindingSection stage={stage} onInboxCounts={onInboxCounts} onTerikat={onTerikat} kata={kata}>
 
       {/* ── Terikat: video jempolan yang izinnya segera habis ───────── */}
-      {stage === 'terikat' && expiring.length > 0 && (
+      {stage === 'terikat' && expiringCari.length > 0 && (
         <section className="mb-4 rounded-2xl border border-red-500/30 bg-red-500/5 p-4">
           <div className="flex items-start justify-between gap-3 flex-wrap mb-2">
             <div>
@@ -267,8 +369,9 @@ export default function BoostPage() {
           </div>
           {renewNote && <p className="text-[11.5px] text-emerald-400 mb-2">{renewNote}</p>}
           <div className="space-y-1.5">
-            {expiring.map(x => (
+            {expiringCari.map(x => (
               <div key={x.id} className="flex items-center gap-3 bg-surface rounded-xl border border-line/10 px-3 py-2">
+                <VideoThumb videoId={x.id} account={x.akun} title={x.judul} size="table" />
                 <div className="flex-1 min-w-0"><VideoLabel title={x.judul} account={x.akun} videoId={x.id} compact linkVideo /></div>
                 <span className={`text-xs font-semibold tabular-nums ${x.daysLeft <= 2 ? 'text-red-400' : 'text-amber-400'}`}>{x.daysLeft === 0 ? 'habis hari ini' : `${x.daysLeft} hari lagi`}</span>
                 <span className="text-xs text-ink-faint tabular-nums whitespace-nowrap">{fmtRp(x.video.lifetime.revenue)} · {fmtRoasX(x.video.lifetime.roas)}</span>
@@ -285,16 +388,17 @@ export default function BoostPage() {
         <div className="flex items-center gap-2 mb-3">
           <span className="w-7 h-7 rounded-lg bg-violet-500/15 text-violet-500 flex items-center justify-center"><Zap className="w-4 h-4" /></span>
           <h3 className="text-sm font-bold text-ink-strong">Rekomendasi minta kode boost</h3>
-          <span className="text-xs text-ink-faint">{recs.length} video jempolan</span>
+          <span className="text-xs text-ink-faint">{recs.length} video jempolan{kata ? ' cocok pencarian' : ''}</span>
         </div>
         {recs.length === 0 ? (
           <p className="text-sm text-ink-faint bg-surface rounded-2xl border border-line/10 p-4">
-            Tak ada video baru yang memenuhi syarat (ROAS ≥ {thresholds.roasGood}x, ada order) di luar pipeline. 🎉
+            {kata ? 'Tak ada kandidat yang cocok dengan pencarian.' : <>Tak ada video baru yang memenuhi syarat (ROAS ≥ {thresholds.roasGood}x, ada order) di luar pipeline. 🎉</>}
           </p>
         ) : (
           <div className="space-y-2">
             {recs.map(v => (
               <div key={v.videoId} className="bg-surface rounded-2xl border border-line/10 p-3.5 shadow-sm flex items-center gap-3">
+                <VideoThumb videoId={v.videoId} account={v.account} title={v.title} />
                 <div className="flex-1 min-w-0">
                   <VideoLabel title={v.title} account={v.account} videoId={v.videoId} compact linkVideo />
                   <div className="flex items-center gap-2 mt-1">
@@ -325,6 +429,15 @@ export default function BoostPage() {
       <section className={stage === 'terikat' ? 'mt-4' : ''}>
         <div className="flex items-center justify-between mb-3">
           <h3 className="text-sm font-bold text-ink-strong">{stage === 'terikat' ? 'Hasil sejak di-boost (dari pipeline)' : 'Kode diminta ke kreator'}</h3>
+          <div className="flex items-center gap-2">
+          {stage !== 'terikat' && (berkode.length > 0 || massal) && (
+            <button onClick={ajukanSemua} disabled={!!massal || mengajukan != null}
+              title="Kode tiap video dipratinjau (read-only) lalu masuk lonceng — setujui di 🔔 untuk mengikat"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-60">
+              {massal ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+              {massal ? `Mengajukan ${massal.done}/${massal.total}…` : `Ajukan semua yang berkode (${berkode.length})`}
+            </button>
+          )}
           <button onClick={() => setShowAdd(s => !s)}
             hidden={stage === 'terikat'}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium border transition-colors ${
@@ -333,7 +446,9 @@ export default function BoostPage() {
             {showAdd ? <X className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
             {showAdd ? 'Tutup' : 'Tambah kode'}
           </button>
+          </div>
         </div>
+        {catatanMassal && stage !== 'terikat' && <p className="text-[11.5px] text-emerald-400 -mt-1 mb-3">{catatanMassal}</p>}
         {showAdd && (
           <AddManualPanel videos={videos} boost={boost}
             onAdd={async (v, code) => {
@@ -344,7 +459,7 @@ export default function BoostPage() {
         )}
         {pipeline.length === 0 && filter === 'all' ? (
           <p className="text-sm text-ink-faint bg-surface rounded-2xl border border-line/10 p-4">
-            Belum ada video yang dimintai kode. Klik "Minta kode" di tahap Kandidat, atau "Tambah kode" untuk memasukkan video mana pun.
+            {kata ? 'Tak ada video di tahap ini yang cocok dengan pencarian.' : <>Belum ada video yang dimintai kode. Klik "Minta kode" di tahap Kandidat, atau "Tambah kode" untuk memasukkan video mana pun.</>}
           </p>
         ) : (
           <>
@@ -358,7 +473,9 @@ export default function BoostPage() {
               {pipeline.map(b => (
                 <BoostRow key={b.video_id} b={b} thresholds={thresholds}
                   daily={daily.get(b.video_id)}
-                  onUpdate={updateBoost} onRemove={removeBoost} />
+                  onUpdate={updateBoost} onRemove={removeBoost}
+                  diLonceng={lonceng.has(String(b.video_id))} onAjukan={ajukan}
+                  mengajukan={mengajukan === String(b.video_id)} sibuk={!!massal} hasil={hasilAjukan[String(b.video_id)]} />
               ))}
             </div>
           </>
@@ -414,6 +531,7 @@ function AddManualPanel({ videos, boost, onAdd }) {
           {cands.map(v => (
             <button key={v.videoId} onClick={() => add(v)} disabled={busy}
               className="w-full flex items-center gap-3 px-2.5 py-2 rounded-lg hover:bg-fill/5 text-left disabled:opacity-50">
+              <VideoThumb videoId={v.videoId} account={v.account} title={v.title} size="table" />
               <div className="flex-1 min-w-0">
                 <VideoLabel title={v.title} account={v.account} videoId={v.videoId} compact />
               </div>
@@ -429,12 +547,18 @@ function AddManualPanel({ videos, boost, onAdd }) {
   )
 }
 
-function BoostRow({ b, daily, onUpdate, onRemove }) {
+// Kartu satu video di pipeline (20 Des 2026, versi ringkas): SATU tombol utama per
+// keadaan — Tempel kode → Ajukan → Menunggu di lonceng — dan kotak kode disembunyikan
+// begitu terisi (cukup ujung kodenya). Catatan, status manual, rentang boost & hapus
+// pindah ke panel "Detail".
+function BoostRow({ b, daily, onUpdate, onRemove, diLonceng = false, onAjukan, mengajukan = false, sibuk = false, hasil = null }) {
   const [code, setCode] = useState(b.boost_code || '')
   const [note, setNote] = useState(b.note || '')
   const [copied, setCopied] = useState(false)
   const [confirm, setConfirm] = useState(false)
   const [salinOutreach, setSalinOutreach] = useState(false)
+  const [detail, setDetail] = useState(false)   // panel Detail terbuka
+  const [tempel, setTempel] = useState(false)   // kotak tempel kode terbuka (video belum berkode)
   const meta = statusMeta(b.status)
   const pk = b.status === 'diminta' || b.status === 'ada_kode' ? PIKAT_STATUS[b.pikat_status] : null
   const outreach = () => {
@@ -444,95 +568,175 @@ function BoostRow({ b, daily, onUpdate, onRemove }) {
   }
   const dirty = code !== (b.boost_code || '') || note !== (b.note || '')
   const win = boostWindow(b)
+  const kodeTersimpan = String(b.boost_code || '').trim()
 
   const copy = () => {
-    if (!code) return
-    navigator.clipboard?.writeText(code)
+    const k = code || kodeTersimpan
+    if (!k) return
+    navigator.clipboard?.writeText(k)
     setCopied(true); setTimeout(() => setCopied(false), 1500)
   }
   // Isi kode → auto-naikkan status ke 'ada_kode' bila masih 'diminta'.
   const saveCode = () => {
     const nextStatus = b.status === 'diminta' && code.trim() ? 'ada_kode' : b.status
-    onUpdate(b.video_id, { boostCode: code.trim() || null, note: note.trim() || null, status: nextStatus })
+    return onUpdate(b.video_id, { boostCode: code.trim() || null, note: note.trim() || null, status: nextStatus })
+  }
+  // Ajukan langsung ke 🔔 — kode yang baru ditempel disimpan dulu.
+  const aktif = ['diminta', 'ada_kode'].includes(b.status)
+  const ajukanIni = async () => {
+    if (dirty) { try { await saveCode() } catch { /* tetap ajukan; galat simpan tampil lewat konteks */ } }
+    setTempel(false)
+    onAjukan?.(b, code.trim())
+  }
+
+  // Satu tombol utama sesuai keadaan.
+  let utama = null
+  if (aktif && diLonceng) {
+    utama = (
+      <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-blue-500/15 text-blue-300 whitespace-nowrap"
+        title="Ikatan menunggu persetujuan di lonceng (🔔) di kanan atas">
+        <BellRing className="w-3.5 h-3.5" /> Menunggu di lonceng
+      </span>
+    )
+  } else if (aktif && kodeTersimpan) {
+    utama = (
+      <button onClick={ajukanIni} disabled={mengajukan || sibuk || !code.trim()}
+        title="Kode dipratinjau (read-only), dicek milik video ini, lalu masuk lonceng — setujui di 🔔 untuk mengikat"
+        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50 whitespace-nowrap">
+        {mengajukan ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+        {mengajukan ? 'Memeriksa kode…' : 'Ajukan'}
+      </button>
+    )
+  } else if (aktif && !tempel) {
+    utama = (
+      <button onClick={() => setTempel(true)}
+        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold border border-accent/40 text-accent hover:bg-accent/10 whitespace-nowrap">
+        <Plus className="w-4 h-4" /> Tempel kode
+      </button>
+    )
   }
 
   return (
-    <div className="bg-surface rounded-2xl border border-line/10 p-4 shadow-sm">
+    <div className="bg-surface rounded-2xl border border-line/10 p-3.5 shadow-sm">
       <div className="flex items-start gap-3">
+        <VideoThumb videoId={b.video_id} account={b.tiktok_account} title={b.video_title} />
         <div className="flex-1 min-w-0">
           <VideoLabel title={b.video_title} account={b.tiktok_account} videoId={b.video_id} compact linkVideo />
-          <div className="flex items-center gap-2 mt-1 flex-wrap">
+          <div className="flex items-center gap-2 mt-1.5 flex-wrap">
             <span className={`px-2 py-0.5 rounded-md text-xs font-semibold ${STATUS_TONE[meta.tone]}`}>{meta.label}</span>
             <BoostStatusBadge b={b} />
             {win && <span className="text-xs text-ink-faint">{fmtD(win.start)} {win.ongoing ? '→ kini' : `– ${fmtD(win.end)}`} · {win.lengthDays} hari</span>}
             {!win && b.roas != null && <span className="text-xs text-ink-faint">ROAS {(+b.roas).toFixed(1)}x</span>}
+            {pk && <span className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${pk.tone}`} title={pk.sub(b) || ''}>Pikat: {pk.label}</span>}
+            {b.pikat_status === 'bukan_pikat' && aktif && (
+              <button onClick={outreach} className="text-[11px] font-semibold text-blue-400 hover:text-blue-300">
+                {salinOutreach ? '✓ tersalin' : 'salin untuk outreach'}
+              </button>
+            )}
+            {b.status === 'diminta' && !b.pikat_status && (
+              <span className="text-[11px] text-ink-faint">Pikat: menunggu dicek</span>
+            )}
           </div>
-          {pk && (
-            <div className="flex items-center gap-2 mt-1.5 flex-wrap">
-              <span className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${pk.tone}`}>Pikat: {pk.label}</span>
-              {pk.sub(b) && <span className="text-[11px] text-ink-faint">{pk.sub(b)}</span>}
-              {b.pikat_status === 'bukan_pikat' && (
-                <button onClick={outreach} className="text-[11px] font-semibold text-blue-400 hover:text-blue-300">
-                  {salinOutreach ? '✓ tersalin' : 'salin untuk outreach'}
+          {/* Kode terisi = cukup ujungnya; kotak lengkapnya di Detail. */}
+          {(kodeTersimpan || b.note) && (
+            <div className="flex items-center gap-3 mt-1.5 text-[11.5px] text-ink-faint min-w-0">
+              {kodeTersimpan && (
+                <button onClick={copy} title="Salin kode lengkap" className="inline-flex items-center gap-1 font-mono hover:text-ink flex-shrink-0">
+                  {copied ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />} kode …{kodeTersimpan.slice(-8)}
                 </button>
               )}
+              {b.note && <span className="truncate">📝 {b.note}</span>}
             </div>
           )}
-          {(b.status === 'diminta') && !b.pikat_status && (
-            <p className="text-[11px] text-ink-faint mt-1.5">Pikat: menunggu dicek — muncul setelah tarikan / Minta kode berikutnya</p>
-          )}
         </div>
-        <select value={b.status} onChange={e => onUpdate(b.video_id, { status: e.target.value })}
-          className="px-2 py-1.5 rounded-lg bg-surface2 border border-line/15 text-ink text-xs">
-          {STATUS.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}
-        </select>
-        {confirm ? (
-          <div className="flex gap-1">
-            <button onClick={() => onRemove(b.video_id)} className="px-2 py-1 rounded-lg bg-red-500 text-white text-xs">Hapus</button>
-            <button onClick={() => setConfirm(false)} className="px-2 py-1 rounded-lg text-ink-muted text-xs">Batal</button>
-          </div>
-        ) : (
-          <button onClick={() => setConfirm(true)} className="text-ink-faint hover:text-red-500"><Trash2 className="w-4 h-4" /></button>
-        )}
-      </div>
-
-      <div className="flex items-center gap-2 mt-3">
-        <div className="relative flex-1">
-          <input value={code} onChange={e => setCode(e.target.value)} placeholder="Tempel kode boost / spark code dari kreator…"
-            className="w-full px-3 py-2 pr-9 rounded-lg bg-surface2 border border-line/15 text-ink text-sm font-mono" />
-          {code && (
-            <button onClick={copy} title="Salin kode" className="absolute right-2 top-1/2 -translate-y-1/2 text-ink-faint hover:text-accent">
-              {copied ? <Check className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4" />}
-            </button>
-          )}
+        <div className="flex items-center gap-1.5 flex-shrink-0">
+          {utama}
+          <button onClick={() => setDetail(d => !d)} aria-expanded={detail}
+            className={`inline-flex items-center gap-1 px-2.5 py-2 rounded-lg text-xs font-medium border transition-colors ${detail ? 'border-line/25 text-ink bg-fill/5' : 'border-line/15 text-ink-muted hover:text-ink'}`}>
+            Detail <ChevronDown className={`w-3.5 h-3.5 transition-transform ${detail ? 'rotate-180' : ''}`} />
+          </button>
         </div>
       </div>
-      <input value={note} onChange={e => setNote(e.target.value)} placeholder="Catatan (opsional) — mis. sudah diserahkan ke tim Ads"
-        className="w-full mt-2 px-3 py-2 rounded-lg bg-surface2 border border-line/15 text-ink text-sm" />
 
-      {/* Rentang boost — tanggal disimpan langsung saat diubah */}
-      <div className="flex items-center gap-3 mt-2.5 flex-wrap">
-        <CalendarClock className="w-4 h-4 text-ink-faint flex-shrink-0" />
-        <label className="flex items-center gap-1.5 text-xs text-ink-muted">
-          Mulai boost
-          <input type="date" value={b.boost_start || ''}
-            onChange={e => onUpdate(b.video_id, { boostStart: e.target.value || null })}
-            className="px-2 py-1 rounded-lg bg-surface2 border border-line/15 text-ink text-xs" />
-        </label>
-        <label className="flex items-center gap-1.5 text-xs text-ink-muted">
-          Berakhir
-          <input type="date" value={b.boost_end || ''} min={b.boost_start || undefined}
-            onChange={e => onUpdate(b.video_id, { boostEnd: e.target.value || null })}
-            className="px-2 py-1 rounded-lg bg-surface2 border border-line/15 text-ink text-xs" />
-        </label>
-        {b.boost_start && <span className="text-[10px] text-ink-faint">kosongkan "Berakhir" = masih berlangsung</span>}
-      </div>
+      {hasil && (
+        <p className={`text-[11.5px] mt-2 ${hasil.ok ? 'text-emerald-400' : 'text-red-400'}`}>
+          {hasil.ok ? '✓ ' : 'Gagal mengajukan: '}{hasil.msg}
+        </p>
+      )}
+
+      {/* Video belum berkode: tempel → Ajukan (disimpan dulu otomatis). */}
+      {tempel && !kodeTersimpan && aktif && (
+        <div className="flex items-center gap-2 mt-3">
+          <input autoFocus value={code} onChange={e => setCode(e.target.value)}
+            onKeyDown={e => { if (e.key === 'Enter' && code.trim()) ajukanIni(); if (e.key === 'Escape') setTempel(false) }}
+            placeholder="Tempel kode boost / spark code dari kreator…"
+            className="flex-1 px-3 py-2 rounded-lg bg-surface2 border border-line/15 text-ink text-sm font-mono" />
+          <button onClick={ajukanIni} disabled={!code.trim() || mengajukan || sibuk}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50 whitespace-nowrap">
+            {mengajukan ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />} Ajukan
+          </button>
+          <button onClick={() => { saveCode(); setTempel(false) }} disabled={!code.trim()}
+            className="px-2.5 py-2 rounded-lg text-xs text-ink-muted hover:text-ink disabled:opacity-40 whitespace-nowrap">Simpan saja</button>
+          <button onClick={() => { setTempel(false); setCode(b.boost_code || '') }} aria-label="Tutup" className="text-ink-faint hover:text-ink"><X className="w-4 h-4" /></button>
+        </div>
+      )}
 
       {b.boost_start && <BoostPerfPanel b={b} daily={daily} />}
 
-      {dirty && (
-        <div className="flex justify-end mt-2">
-          <button onClick={saveCode} className="px-3 py-1.5 rounded-lg bg-accent text-white text-sm font-medium">Simpan</button>
+      {detail && (
+        <div className="mt-3 pt-3 border-t border-line/10 space-y-2.5">
+          <div className="relative">
+            <input value={code} onChange={e => setCode(e.target.value)} placeholder="Kode boost / spark code dari kreator…"
+              className="w-full px-3 py-2 pr-9 rounded-lg bg-surface2 border border-line/15 text-ink text-sm font-mono" />
+            {code && (
+              <button onClick={copy} title="Salin kode" className="absolute right-2 top-1/2 -translate-y-1/2 text-ink-faint hover:text-accent">
+                {copied ? <Check className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4" />}
+              </button>
+            )}
+          </div>
+          <input value={note} onChange={e => setNote(e.target.value)} placeholder="Catatan (opsional) — mis. sudah diserahkan ke tim Ads"
+            className="w-full px-3 py-2 rounded-lg bg-surface2 border border-line/15 text-ink text-sm" />
+          {pk?.sub(b) && <p className="text-[11px] text-ink-faint">Pikat: {pk.sub(b)}</p>}
+
+          <div className="flex items-center gap-3 flex-wrap">
+            <label className="flex items-center gap-1.5 text-xs text-ink-muted">
+              Status
+              <select value={b.status} onChange={e => onUpdate(b.video_id, { status: e.target.value })}
+                className="px-2 py-1 rounded-lg bg-surface2 border border-line/15 text-ink text-xs">
+                {STATUS.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}
+              </select>
+            </label>
+            {/* Rentang boost — tanggal disimpan langsung saat diubah */}
+            <CalendarClock className="w-4 h-4 text-ink-faint flex-shrink-0" />
+            <label className="flex items-center gap-1.5 text-xs text-ink-muted">
+              Mulai boost
+              <input type="date" value={b.boost_start || ''}
+                onChange={e => onUpdate(b.video_id, { boostStart: e.target.value || null })}
+                className="px-2 py-1 rounded-lg bg-surface2 border border-line/15 text-ink text-xs" />
+            </label>
+            <label className="flex items-center gap-1.5 text-xs text-ink-muted">
+              Berakhir
+              <input type="date" value={b.boost_end || ''} min={b.boost_start || undefined}
+                onChange={e => onUpdate(b.video_id, { boostEnd: e.target.value || null })}
+                className="px-2 py-1 rounded-lg bg-surface2 border border-line/15 text-ink text-xs" />
+            </label>
+            {b.boost_start && <span className="text-[10px] text-ink-faint">kosongkan "Berakhir" = masih berlangsung</span>}
+            <div className="ml-auto flex items-center gap-2">
+              {confirm ? (
+                <>
+                  <button onClick={() => onRemove(b.video_id)} className="px-2 py-1 rounded-lg bg-red-500 text-white text-xs">Hapus dari pipeline</button>
+                  <button onClick={() => setConfirm(false)} className="px-2 py-1 rounded-lg text-ink-muted text-xs">Batal</button>
+                </>
+              ) : (
+                <button onClick={() => setConfirm(true)} className="inline-flex items-center gap-1 text-xs text-ink-faint hover:text-red-500">
+                  <Trash2 className="w-3.5 h-3.5" /> Hapus
+                </button>
+              )}
+              {dirty && (
+                <button onClick={saveCode} className="px-3 py-1.5 rounded-lg bg-accent text-white text-sm font-medium">Simpan</button>
+              )}
+            </div>
+          </div>
         </div>
       )}
     </div>
