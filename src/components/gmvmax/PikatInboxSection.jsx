@@ -13,8 +13,12 @@ import { kodeKedaluwarsa } from '../../utils/sparkPreview'
 import { APPROVAL_EVENT } from '../../data/gmvmaxApprovals'
 import { tiktokVideoUrl, fmtRpC } from './ui'
 import SparkVideoPlayer from './SparkVideoPlayer'
+import VideoThumb from './VideoThumb'
 import { usePaged, Pager } from '../ui/DataTable'
 import { prioritasIkat, bandingPrioritas, roasTerpercaya, engagementRate, STATUS_TAYANG, MIN_SPEND } from '../../utils/pikatPriority'
+import { cocokCari } from '../../utils/boostSearch'
+
+const cocokBaris = (kata, r) => cocokCari(kata, r.video_id, r.tiktok_username, r.preview?.title, r.preview?.author, r.label, r.spark_code)
 
 const TARIK_ULANG_MS = 30 * 60 * 1000   // tarik otomatis bila tarikan terakhir > 30 menit
 const PRATINJAU_MAKS = 1000            // tombol "Periksa semua sekarang"
@@ -90,7 +94,8 @@ const lapor = () => { reportPikat().catch(() => {}) }
 // abaikan → kotak hanya menampilkan baris tahap itu, tanpa chip saringan sendiri;
 // tahap lain → komponen tetap hidup (memuat & menghitung) tapi tak merender apa pun.
 // `onCounts` menerima jumlah per tahap setiap kali kotak dimuat ulang.
-export default function PikatInboxSection({ boundIds: boundFromList, onBound, stage, onCounts }) {
+// `kata` = pencarian Boost Center (utils/boostSearch): menyaring baris & jumlah per tahap.
+export default function PikatInboxSection({ boundIds: boundFromList, onBound, stage, onCounts, kata = null }) {
   const [link, setLink] = useState(undefined)       // undefined = memuat, null = belum tersambung
   const [rows, setRows] = useState([])
   const [loadedAt, setLoadedAt] = useState(0)  // patokan hitung umur (Date.now di luar render); 0 = belum termuat
@@ -200,19 +205,20 @@ export default function PikatInboxSection({ boundIds: boundFromList, onBound, st
     if (!onCounts) return
     if (link === null) { onCounts({ connected: false }); return }
     if (!loadedAt) { onCounts(null); return }
-    const n = (fn) => rows.filter(fn).length
+    const rowsCari = kata ? rows.filter(r => cocokBaris(kata, r)) : rows
+    const n = (fn) => rowsCari.filter(fn).length
     onCounts({
       connected: true,
       masuk: n(STAGE_MATCH.masuk), baru: n(r => r.status === 'NEW'), cek: n(cekMatch),
       siap: n(STAGE_MATCH.siap), lonceng: n(STAGE_MATCH.lonceng), abaikan: n(STAGE_MATCH.abaikan),
       terikat: n(r => ['ALREADY', 'BOUND'].includes(r.status)),
     })
-  }, [rows, loadedAt, link, onCounts])
+  }, [rows, loadedAt, link, onCounts, kata])
 
   // M1: satu baris = { row, ads, p }, diurut prioritas ikat (lihat utils/pikatPriority).
   const controlled = !!stage
   const f = controlled ? { id: stage, match: STAGE_MATCH[stage] || (() => false) } : (FILTERS.find(x => x.id === filter) || FILTERS[0])
-  const items = rows.filter(f.match)
+  const items = rows.filter(f.match).filter(r => cocokBaris(kata, r))
     .map(row => { const a = ads.get(String(row.video_id)); return { row, ads: a, p: prioritasIkat(row, a) } })
     .sort(bandingPrioritas)
   const shown = items.map(i => i.row)
@@ -332,12 +338,12 @@ export default function PikatInboxSection({ boundIds: boundFromList, onBound, st
 
       {shown.length === 0 ? (
         <p className="text-[11.5px] text-ink-faint py-2">
-          {!loadedAt ? 'Memuat…' : controlled ? STAGE_EMPTY[stage] : filter === 'open' ? 'Tak ada kode yang menunggu keputusan.' : 'Kosong.'}
+          {!loadedAt ? 'Memuat…' : kata ? 'Tak ada kode di tahap ini yang cocok dengan pencarian.' : controlled ? STAGE_EMPTY[stage] : filter === 'open' ? 'Tak ada kode yang menunggu keputusan.' : 'Kosong.'}
         </p>
       ) : (
         <div className="overflow-x-auto">
-          <div className="min-w-[1000px]">
-            <div className="grid grid-cols-[28px_minmax(220px,2.2fr)_minmax(170px,1.8fr)_minmax(190px,2fr)_minmax(140px,1.3fr)_minmax(110px,0.9fr)] gap-x-3.5 text-[10px] font-bold tracking-wider text-ink-faint">
+          <div className="min-w-[1050px]">
+            <div className="grid grid-cols-[28px_minmax(270px,2.4fr)_minmax(170px,1.8fr)_minmax(190px,2fr)_minmax(140px,1.3fr)_minmax(110px,0.9fr)] gap-x-3.5 text-[10px] font-bold tracking-wider text-ink-faint">
               <span />
               <span />
               <span className="pb-1 border-b-2 border-emerald-500/50">ORGANIK (PIKAT)</span>
@@ -345,7 +351,7 @@ export default function PikatInboxSection({ boundIds: boundFromList, onBound, st
               <span />
               <span />
             </div>
-            <div className="grid grid-cols-[28px_minmax(220px,2.2fr)_minmax(170px,1.8fr)_minmax(190px,2fr)_minmax(140px,1.3fr)_minmax(110px,0.9fr)] gap-x-3.5 items-center py-2 text-[11px] font-semibold text-ink-faint border-b border-line/10">
+            <div className="grid grid-cols-[28px_minmax(270px,2.4fr)_minmax(170px,1.8fr)_minmax(190px,2fr)_minmax(140px,1.3fr)_minmax(110px,0.9fr)] gap-x-3.5 items-center py-2 text-[11px] font-semibold text-ink-faint border-b border-line/10">
               <input type="checkbox" aria-label="Pilih semua" checked={allShownPicked} onChange={toggleAll}
                 disabled={!shown.some(selectable) || busy} className="accent-blue-600 justify-self-center" />
               <span>Video</span>
@@ -363,10 +369,12 @@ export default function PikatInboxSection({ boundIds: boundFromList, onBound, st
               const roas = roasTerpercaya(a)
               const pr = PRIORITAS[p.level]
               return (
-                <div key={r.id} className="grid grid-cols-[28px_minmax(220px,2.2fr)_minmax(170px,1.8fr)_minmax(190px,2fr)_minmax(140px,1.3fr)_minmax(110px,0.9fr)] gap-x-3.5 items-center py-2.5 border-b border-line/5 text-[11.5px]">
+                <div key={r.id} className="grid grid-cols-[28px_minmax(270px,2.4fr)_minmax(170px,1.8fr)_minmax(190px,2fr)_minmax(140px,1.3fr)_minmax(110px,0.9fr)] gap-x-3.5 items-center py-2.5 border-b border-line/5 text-[11.5px]">
                   <input type="checkbox" aria-label={`Pilih video ${r.video_id}`} checked={selected.has(r.id)}
                     onChange={() => toggle(r.id)} disabled={!selectable(r) || busy} className="accent-blue-600 justify-self-center" />
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex items-start gap-2.5">
+                  <VideoThumb videoId={r.video_id} account={r.tiktok_username} title={judul} size="table" />
+                  <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5 min-w-0">
                       {bisaDiputar(r) && (
                         <button onClick={() => setPlaying(r)} aria-label={`Putar video ${r.video_id}`} title="Putar video di sini"
@@ -385,6 +393,7 @@ export default function PikatInboxSection({ boundIds: boundFromList, onBound, st
                       title={r.preview?.error || r.preview?.note || (r.status === 'MISMATCH' && r.preview?.item_id ? `kode untuk video ${r.preview.item_id}` : '')}>
                       {r.status === 'NEW' && <Loader2 className="w-3 h-3 animate-spin mr-1" />}{st.label}
                     </span>
+                  </div>
                   </div>
                   <div className="font-mono space-y-0.5">
                     <p className="text-ink">{fmtViews(r.views)} views <span className="text-ink-faint">· ER {erR == null ? '—' : `${erR.toFixed(1).replace('.', ',')}%`}</span></p>
