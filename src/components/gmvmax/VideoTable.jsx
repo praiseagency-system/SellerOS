@@ -84,7 +84,7 @@ export default function VideoTable({ videos, thresholds, notes = {}, onNote, pro
                     → 429 dan semua gambar gagal, termasuk yang sedang dilihat. */}
                 <td className="py-2.5 pr-3 max-w-xs">
                   <div className="flex items-center gap-2.5">
-                    <VideoThumb videoId={v.videoId} account={v.account} title={v.title} size="table" />
+                    <VideoThumb videoId={v.videoId} productId={v.productId} account={v.account} title={v.title} size="table" />
                     <div className="min-w-0"><VideoLabel title={v.title} account={v.account} videoId={v.videoId} compact /></div>
                   </div>
                 </td>

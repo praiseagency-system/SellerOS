@@ -20,6 +20,7 @@ export const OFFICIAL_ENDPOINTS = Object.freeze({
   gmv_max_report_get: [GET, '/gmv_max/report/get/'],
   gmv_max_bid_recommend_get: [GET, '/gmv_max/bid/recommend/'],
   gmv_max_identity_get: [GET, '/gmv_max/identity/get/'],
+  gmv_max_video_get: [GET, '/gmv_max/video/get/'],
   gmv_max_exclusive_authorization_get: [GET, '/gmv_max/exclusive_authorization/get/'],
   campaign_gmv_max_info_get: [GET, '/campaign/gmv_max/info/'],
   campaign_gmv_max_session_list_get: [GET, '/campaign/gmv_max/session/list/'],

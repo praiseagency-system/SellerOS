@@ -37,6 +37,18 @@ export async function fetchSparkPlay(authCode, videoId) {
   return play
 }
 
+// Link MP4 dari ID video. null = TikTok belum membuka video ini untuk toko kita
+// (biasanya video affiliate yang kreatornya belum memberi kode spark).
+export async function fetchVideoPlay(videoId, productId = null) {
+  // Bukan requireConn(): server yang memeriksa koneksi & keanggotaan.
+  const wsId = getCurrentWorkspaceId()
+  if (!wsId) throw new Error('Workspace tidak aktif.')
+  const { play } = await post('/api/gmvmax/tt-video', {
+    workspace_id: wsId, op: 'play', video_id: String(videoId), ...(productId ? { product_id: String(productId) } : {}),
+  })
+  return play || null
+}
+
 // Daftar Spark posts ter-otorisasi ke ad account (sumber kebenaran ikatan).
 export async function fetchSparkList({ page = 1, keyword = null } = {}) {
   const conn = await requireConn()

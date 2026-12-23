@@ -1,12 +1,14 @@
 // Spark Ads — proxy READ-ONLY (Vercel serverless). MCP blok CORS dari browser.
 // op:'info' → tt_video_info_get (pratinjau video dari auth code, TANPA mengikat)
 // op:'list' → tt_video_list_get (daftar post ter-otorisasi ke ad account)
+// op:'play' → link MP4 sebuah video dari ID-nya (api/_lib/gmvmaxPlay.js)
 // Browser kirim access_token miliknya sendiri (RLS owner). TIDAK menyimpan token.
 
 //
 // WAJIB sesi Supabase + origin dikenal + batas laju (api/_lib/guard.js).
-import { guard, parseBody } from '../_lib/guard.js'
+import { guard, parseBody, selectAsUser } from '../_lib/guard.js'
 import { connectionOrRespond } from '../_lib/tiktokToken.js'
+import { findPlay } from '../_lib/gmvmaxPlay.js'
 import { requestOfficial, isOfficialAuthError, PERMISSION_DENIED } from '../../src/gmvmax/providers/tiktokOfficial.mjs'
 
 const MCP_URL = 'https://business-api.tiktok.com/open_mcp/tt-ads-mcp-layer'
@@ -109,6 +111,26 @@ export default async function handler(req, res) {
       })
       if (r.error) { res.status(r.http).json(r); return }
       res.status(200).json({ info: r.data })
+      return
+    }
+
+    // Putar video dari ID. `play: null` = TikTok belum membukanya untuk toko ini.
+    if (op === 'play') {
+      const videoId = String(body.video_id || '')
+      if (!/^\d{8,25}$/.test(videoId)) { res.status(400).json({ error: 'invalid_request', error_description: 'video_id tidak sah' }); return }
+      const productId = /^\d{8,25}$/.test(String(body.product_id || '')) ? String(body.product_id) : null
+      const r = await findPlay({
+        call: (tool, params) => callBusinessTool(access_token, tool, params),
+        advertiserId: String(advertiser_id), storeId: conn.store_id ? String(conn.store_id) : null, videoId, productId,
+        // Dibaca dengan JWT pemanggil: RLS yang membatasi ke workspace-nya.
+        getSparkCode: async () => {
+          const rows = await selectAsUser(auth.token, `pikat_spark_inbox?workspace_id=eq.${encodeURIComponent(body.workspace_id)}&video_id=eq.${videoId}&select=spark_code&limit=1`)
+          return sanitizeAuthCode(rows?.[0]?.spark_code) || null
+        },
+      })
+      if (r.error) { res.status(r.http || 502).json(r); return }
+      res.setHeader('Cache-Control', 'no-store')
+      res.status(200).json({ play: r.play })
       return
     }
 
