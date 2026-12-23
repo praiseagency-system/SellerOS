@@ -6,6 +6,7 @@
 import { supabase } from '../lib/supabase'
 import { getCurrentWorkspaceId } from '../utils/workspace'
 import { contentSignature } from '../utils/contentSignature'
+import { bacaUlang } from './supaRetry'
 
 // Semua import di workspace aktif, terbaru dulu (tanpa creatives). HANYA versi
 // current: sejak versioning (migrasi 0029) satu (workspace, snapshot_date) bisa
@@ -16,14 +17,13 @@ import { contentSignature } from '../utils/contentSignature'
 export async function listImports() {
   const wsId = getCurrentWorkspaceId()
   if (!wsId) return []
-  const { data, error } = await supabase
+  const data = await bacaUlang(() => supabase
     .from('gmvmax_imports')
     .select('*')
     .eq('workspace_id', wsId)
     .eq('is_current', true)
     .order('snapshot_date', { ascending: false, nullsFirst: false })
-    .order('created_at', { ascending: false })
-  if (error) throw error
+    .order('created_at', { ascending: false }))
   return data || []
 }
 
@@ -38,13 +38,16 @@ export async function loadProductDaily(importIds = []) {
     const ids = importIds.slice(i, i + 40)
     let from = 0
     for (;;) {
-      const { data, error } = await supabase
-        .from('gmvmax_product_daily')
-        .select('import_id, campaign_id, campaign_name, product_id, cost, gross_revenue, orders, roi')
-        .in('import_id', ids)
-        .order('id', { ascending: true })
-        .range(from, from + PAGE - 1)
-      if (error) {
+      const awal = from
+      let data
+      try {
+        data = await bacaUlang(() => supabase
+          .from('gmvmax_product_daily')
+          .select('import_id, campaign_id, campaign_name, product_id, cost, gross_revenue, orders, roi')
+          .in('import_id', ids)
+          .order('id', { ascending: true })
+          .range(awal, awal + PAGE - 1))
+      } catch (error) {
         if (/gmvmax_product_daily/.test(error.message || '') || error.code === '42P01' || error.code === 'PGRST205') return []
         throw error
       }
@@ -87,10 +90,9 @@ async function importsByIds(ids) {
   if (!wsId || !ids?.length) return []
   const out = []
   for (let i = 0; i < ids.length; i += 100) {
-    const { data, error } = await supabase
+    const data = await bacaUlang(() => supabase
       .from('gmvmax_imports').select('*')
-      .eq('workspace_id', wsId).in('id', ids.slice(i, i + 100))
-    if (error) throw error
+      .eq('workspace_id', wsId).in('id', ids.slice(i, i + 100)))
     out.push(...(data || []))
   }
   return out
@@ -106,13 +108,12 @@ export async function loadCreatives(importIds = null) {
   async function fetchOne(imp) {
     const out = []
     for (let from = 0; ; from += PAGE) {
-      const { data, error } = await supabase
+      const data = await bacaUlang(() => supabase
         .from('gmvmax_creatives')
         .select(CREATIVE_COLS)
         .eq('import_id', imp.id)
         .order('id', { ascending: true })
-        .range(from, from + PAGE - 1)
-      if (error) throw error
+        .range(from, from + PAGE - 1))
       for (const r of data || []) out.push(rowToCreative(r, imp))
       if (!data || data.length < PAGE) break
     }

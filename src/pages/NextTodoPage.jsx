@@ -87,7 +87,12 @@ export default function NextTodoPage({ onNavigate }) {
           title={tab === 'iklan' ? 'To-do iklan GMV Max' : tab === 'campaign' ? 'To-do campaign' : 'To-do produk & toko'}
           subtitle={SUB[tab]}
           right={sevFilter && <Button size="sm" variant="ghost" onClick={() => setSevFilter(null)}>Hapus filter</Button>}>
-          {!ready[tab] ? (
+          {tab === 'iklan' && gmv.loadFailed ? (
+            <div role="alert" className="flex items-center gap-3 flex-wrap px-5 pb-5 text-sm text-ink-faint">
+              <span className="flex-1">Data iklan gagal dimuat, jadi to-do belum dihitung. Datanya tidak hilang.</span>
+              <Button size="sm" onClick={gmv.retryLoad}>Coba lagi</Button>
+            </div>
+          ) : !ready[tab] ? (
             <div className="px-5 pb-5"><SkeletonRows rows={5} /></div>
           ) : shown.length === 0 ? (
             <p className="px-5 pb-6 pt-2 text-sm text-ink-faint">

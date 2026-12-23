@@ -1,7 +1,7 @@
 // Cari file MP4 sebuah video GMV Max (24 Des 2026).
 //
 // Player embed TikTok menolak video ber-keranjang kuning, jadi filenya diminta
-// dari API. Tiga jalan, dicoba berurutan sampai satu berhasil:
+// dari API. Tiga jalan, menurut urutan pilihan:
 //   1. gmv_max_video_get + keyword=<video id> (cocok persis) — video akun toko
 //      dan video yang kode spark-nya sudah terikat ke akun iklan.
 //   2. kode spark tersimpan dari Pikat → tt_video_info_get (tidak mengikat).
@@ -37,48 +37,66 @@ async function storeContext(call, advertiserId, storeId) {
   return { base: hasil }
 }
 
-const fromList = (data, videoId) => {
-  const item = (data?.item_list || []).find(x => String(x.item_id) === videoId)
-  if (!item?.video_info?.preview_url) return null
-  // Medan poster di endpoint ini bernama lain dari tt_video_info_get.
-  return playFromInfo({ item_id: videoId, video_info: { ...item.video_info, poster_url: item.video_info.video_cover_url } }, videoId)
+// Medan poster di endpoint ini bernama lain dari tt_video_info_get.
+const fromItem = (item, videoId) => (item?.video_info?.preview_url
+  ? playFromInfo({ item_id: videoId, video_info: { ...item.video_info, poster_url: item.video_info.video_cover_url } }, videoId)
+  : null)
+const fromList = (data, videoId) => fromItem((data?.item_list || []).find(x => String(x.item_id) === videoId), videoId)
+
+const PAGE_SIZE = 50
+const MAX_PAGES = 20 // 1.000 video; Des 2026 toko terbesar 253
+
+// Semua video yang dibuka TikTok untuk toko ini, sampul + MP4 → { videos } | galat.
+// Halaman lanjutan yang gagal dilewati: katalog sebagian lebih berguna daripada
+// tidak ada, dan player masih mencari sendiri video yang tak ada di sini.
+export async function loadCatalog({ call, advertiserId, storeId }) {
+  if (!storeId) return { videos: [] }
+  const ctx = await storeContext(call, advertiserId, storeId)
+  if (ctx.error) return ctx
+  const page = (n) => call('gmv_max_video_get', { ...ctx.base, page: n, page_size: PAGE_SIZE })
+  const first = await page(1)
+  if (first.error) return first
+  const total = Math.min(Number(first.data?.page_info?.total_page) || 1, MAX_PAGES)
+  const hasil = [first]
+  for (let n = 2; n <= total; n += 5) {
+    hasil.push(...await Promise.all(Array.from({ length: Math.min(5, total - n + 1) }, (_, i) => page(n + i))))
+  }
+  const videos = []
+  for (const r of hasil) for (const item of r.data?.item_list || []) {
+    const p = fromItem(item, String(item.item_id))
+    if (p?.ok) videos.push({ item_id: String(item.item_id), video_url: p.video_url, poster_url: p.poster_url })
+  }
+  return { videos }
 }
 
 // `call(tool, params)` = callBusinessTool yang sudah terikat token.
 // `getSparkCode()` = kode tersimpan untuk video ini, atau null.
+// Ketiga jalan ditanyakan SEKALIGUS (semuanya hanya baca) supaya yang ditunggu
+// satu putaran, bukan tiga; hasilnya tetap dipilih menurut urutan di atas.
 // Balik { play } | { play: null } (TikTok tak membukanya) | { error, http, … }.
 export async function findPlay({ call, advertiserId, storeId, videoId, productId, getSparkCode }) {
-  let galat = null
-  const ctx = storeId ? await storeContext(call, advertiserId, storeId) : {}
-  if (ctx.error === 'auth') return ctx
-  if (ctx.error) galat = ctx
-
-  if (ctx.base) {
-    const r = await call('gmv_max_video_get', { ...ctx.base, keyword: videoId, page_size: 10 })
-    if (r.error === 'auth') return r
-    if (r.error) galat = r
-    const play = fromList(r.data, videoId)
-    if (play?.ok) return { play }
-  }
-
-  const kode = await getSparkCode()
-  if (kode) {
+  const lewatSpark = async () => {
+    const kode = await getSparkCode()
+    if (!kode) return {}
     const r = await call('tt_video_info_get', { advertiser_id: advertiserId, auth_code: kode })
     if (r.error === 'auth') return r
-    // Kode yang ditolak (kedaluwarsa) bukan galat sistem: lanjut ke jalan 3.
-    const play = r.error ? null : playFromInfo(r.data, videoId)
-    if (play?.ok) return { play }
+    // Kode yang ditolak (kedaluwarsa) bukan galat sistem.
+    return { play: r.error ? null : playFromInfo(r.data, videoId) }
   }
-
-  if (ctx.base && productId) {
-    const r = await call('gmv_max_video_get', {
-      ...ctx.base, keyword: videoId, page_size: 10, custom_posts_eligible: true, spu_id_list: [productId],
-    })
-    if (r.error === 'auth') return r
-    if (r.error) galat = r
-    const play = fromList(r.data, videoId)
-    if (play?.ok) return { play }
+  const lewatDaftar = async (extra) => {
+    const ctx = await konteks
+    if (!ctx.base) return ctx
+    const r = await call('gmv_max_video_get', { ...ctx.base, keyword: videoId, page_size: 10, ...extra })
+    return r.error ? r : { play: fromList(r.data, videoId) }
   }
+  const konteks = storeId ? storeContext(call, advertiserId, storeId) : Promise.resolve({})
+  const jalan = await Promise.all([
+    lewatDaftar({}),
+    lewatSpark(),
+    productId ? lewatDaftar({ custom_posts_eligible: true, spu_id_list: [productId] }) : {},
+  ])
+  const ketemu = jalan.find(r => r.play?.ok)
+  if (ketemu) return { play: ketemu.play }
   // Galat API tak boleh menyamar jadi "belum diizinkan kreator".
-  return galat || { play: null }
+  return jalan.find(r => r.error === 'auth') || jalan.find(r => r.error) || { play: null }
 }

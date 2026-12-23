@@ -7,19 +7,30 @@ import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { X, Loader2, AlertCircle, ExternalLink, Lock } from 'lucide-react'
 import { fetchSparkPlay, fetchVideoPlay } from '../../data/gmvmaxSpark'
+import { catalogEntry } from '../../data/gmvmaxCatalog'
 import { tiktokVideoUrl } from './ui'
 
 export default function SparkVideoPlayer({ authCode, videoId, productId, account, title, onClose }) {
-  const [state, setState] = useState({ loading: true, play: null, error: null })
+  // Video yang ada di katalog langsung diputar tanpa menunggu server.
+  const [katalog] = useState(() => (authCode ? null : catalogEntry(videoId)))
+  const [state, setState] = useState({ loading: !katalog, play: katalog, error: null })
+  const [cari, setCari] = useState(!katalog) // minta link ke server
 
   useEffect(() => {
+    if (!cari) return undefined
     let batal = false
     const minta = authCode ? fetchSparkPlay(authCode, videoId) : fetchVideoPlay(videoId, productId)
     minta
       .then(play => { if (!batal) setState({ loading: false, play, error: null }) })
       .catch(e => { if (!batal) setState({ loading: false, play: null, error: e.message || String(e) }) })
     return () => { batal = true }
-  }, [authCode, videoId, productId])
+  }, [authCode, videoId, productId, cari])
+
+  // Link katalog bisa kedaluwarsa di tab yang lama terbuka → minta yang segar sekali.
+  const gagalPutar = () => {
+    if (!cari) { setState({ loading: true, play: null, error: null }); setCari(true) }
+    else setState({ loading: false, play: null, error: 'Video gagal dimuat. Coba lagi atau buka di TikTok.' })
+  }
 
   useEffect(() => {
     // Fase capture di window: player bisa terbuka DI ATAS modal lain yang juga
@@ -54,6 +65,7 @@ export default function SparkVideoPlayer({ authCode, videoId, productId, account
           )}
           {state.play && (
             <video src={state.play.video_url} poster={state.play.poster_url || undefined}
+              onError={gagalPutar}
               controls autoPlay playsInline className="absolute inset-0 w-full h-full object-contain" />
           )}
           {!state.loading && !state.play && !state.error && (
