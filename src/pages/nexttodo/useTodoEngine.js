@@ -106,7 +106,7 @@ export function useTodoEngine({ buildDaily = false } = {}) {
   }), [quad.productsWithQuadrant, quad.derivedMeta, quad.effectiveSettings, quad.periodValue, quad.effRange, quad.trendViews, products, store])
 
   const ready = {
-    iklan: !gmv.loading && !gmv.creativesLoading && settings !== null,
+    iklan: !gmv.loading && !gmv.creativesLoading && !gmv.loadFailed && settings !== null,
     campaign: campaigns !== null,
     produk: products !== null && store !== null,
   }

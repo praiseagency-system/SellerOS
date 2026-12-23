@@ -1,6 +1,7 @@
 // Spark Ads — proxy READ-ONLY (Vercel serverless). MCP blok CORS dari browser.
 // op:'info' → tt_video_info_get (pratinjau video dari auth code, TANPA mengikat)
 // op:'list' → tt_video_list_get (daftar post ter-otorisasi ke ad account)
+// op:'catalog' → sampul + MP4 semua video yang dibuka TikTok untuk toko ini
 // op:'play' → link MP4 sebuah video dari ID-nya (api/_lib/gmvmaxPlay.js)
 // Browser kirim access_token miliknya sendiri (RLS owner). TIDAK menyimpan token.
 
@@ -8,7 +9,7 @@
 // WAJIB sesi Supabase + origin dikenal + batas laju (api/_lib/guard.js).
 import { guard, parseBody, selectAsUser } from '../_lib/guard.js'
 import { connectionOrRespond } from '../_lib/tiktokToken.js'
-import { findPlay } from '../_lib/gmvmaxPlay.js'
+import { findPlay, loadCatalog } from '../_lib/gmvmaxPlay.js'
 import { requestOfficial, isOfficialAuthError, PERMISSION_DENIED } from '../../src/gmvmax/providers/tiktokOfficial.mjs'
 
 const MCP_URL = 'https://business-api.tiktok.com/open_mcp/tt-ads-mcp-layer'
@@ -111,6 +112,17 @@ export default async function handler(req, res) {
       })
       if (r.error) { res.status(r.http).json(r); return }
       res.status(200).json({ info: r.data })
+      return
+    }
+
+    if (op === 'catalog') {
+      const r = await loadCatalog({
+        call: (tool, params) => callBusinessTool(access_token, tool, params),
+        advertiserId: String(advertiser_id), storeId: conn.store_id ? String(conn.store_id) : null,
+      })
+      if (r.error) { res.status(r.http || 502).json(r); return }
+      res.setHeader('Cache-Control', 'no-store')
+      res.status(200).json({ videos: r.videos })
       return
     }
 

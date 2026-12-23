@@ -46,7 +46,7 @@ function EmptyDomain({ text, cta, onClick }) {
 }
 
 export default function OverviewPage({ onNavigate }) {
-  const { typeTotals: tt, prev, periodName, campaigns, hasData: hasGmv, loading } = useGmvMax()
+  const { typeTotals: tt, prev, periodName, campaigns, hasData: hasGmv, loading, loadFailed, firstDataLoading, retryLoad } = useGmvMax()
   const { productsWithQuadrant, hasData: hasQuad } = useQuadrant()
 
   // Data toko (per-workspace, async). null = sedang dimuat.
@@ -91,7 +91,14 @@ export default function OverviewPage({ onNavigate }) {
             <OpenButton onClick={() => onNavigate?.('gmv_dashboard')} />
           </>}
         >
-          {hasGmv ? (
+          {loadFailed ? (
+            <EmptyDomain text="Data GMV Max gagal dimuat — server sedang lambat, datanya tidak hilang."
+              cta="Coba lagi" onClick={retryLoad} />
+          ) : firstDataLoading ? (
+            <div className="grid grid-cols-2 gap-3" role="status" aria-label="Memuat data GMV Max">
+              {[0, 1, 2, 3].map(i => <SkeletonKpi key={i} />)}
+            </div>
+          ) : hasGmv ? (
             <div className="grid grid-cols-2 gap-x-4 gap-y-5">
               <KpiCard className={INNER} icon={TrendingUp} tone="muted" label="Total GMV"
                 value={fmtRpRingkas(tt.all.revenue)} valueTitle={fmtRp(tt.all.revenue)}

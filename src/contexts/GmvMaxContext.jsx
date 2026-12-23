@@ -95,6 +95,11 @@ export function GmvMaxProvider({ children }) {
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
+  // Gagal dimuat ≠ kosong: halaman wajib menampilkan galat, bukan angka nol.
+  const [loadError, setLoadError] = useState(null) // daftar snapshot
+  const [dataError, setDataError] = useState(null) // isi snapshot di rentang terpilih
+  const [loadTick, setLoadTick] = useState(0)
+  const [dataTick, setDataTick] = useState(0)
 
   const reload = useCallback(async () => {
     const [imps, th, nts, log, bst, prods] = await Promise.all([
@@ -117,11 +122,17 @@ export function GmvMaxProvider({ children }) {
   useEffect(() => {
     let active = true
     ;(async () => {
-      try { await reload() } catch (e) { if (active) setError(e.message) }
+      try { await reload(); if (active) setLoadError(null) }
+      catch (e) { if (active) setLoadError(e.message || 'Gagal memuat data.') }
       finally { if (active) setLoading(false) }
     })()
     return () => { active = false }
-  }, [reload])
+  }, [reload, loadTick])
+
+  // Tombol "Coba lagi": ulangi hanya bagian yang gagal.
+  const retryLoad = useCallback(() => {
+    if (loadError) { setLoading(true); setLoadTick(t => t + 1) } else setDataTick(t => t + 1)
+  }, [loadError])
 
   // Keputusan di 🔔 menulis jurnal langsung ke DB (bukan lewat logAction), jadi
   // state ini tak ikut berubah sendiri. Dengarkan sinyalnya: tanpa ini halaman
@@ -246,8 +257,8 @@ export function GmvMaxProvider({ children }) {
   useEffect(() => {
     let active = true
     ;(async () => {
-      if (!neededIds.length) { if (active) { setCreatives([]); setProductDaily([]); setCreativesLoading(false) } return }
-      if (active) setCreativesLoading(true)
+      if (!neededIds.length) { if (active) { setCreatives([]); setProductDaily([]); setDataError(null); setCreativesLoading(false) } return }
+      if (active) { setCreativesLoading(true); setDataError(null) }
       try {
         // Laporan produk dimuat sejajar; gagal/absen → [] (jatuh ke alokasi card).
         const [cre, pd] = await Promise.all([loadCreatives(neededIds), loadProductDaily(neededIds).catch(() => [])])
@@ -255,13 +266,18 @@ export function GmvMaxProvider({ children }) {
         setCreatives(cre)
         setProductDaily(pd)
         const vids = cre.filter(c => c.creativeType === 'Video' && c.videoId).map(c => c.videoId)
-        const loaded = await loadVideoMeta(vids)
+        // Nama akun hanya pelengkap; gagal di sini tak boleh menggagalkan angkanya.
+        const loaded = await loadVideoMeta(vids).catch(() => ({}))
         if (active) setMeta(prev => ({ ...prev, ...loaded }))
-      } catch (e) { if (active) setError(e.message) }
+      } catch (e) {
+        // Data rentang sebelumnya dibuang: menampilkannya di bawah label rentang
+        // baru sama menyesatkannya dengan nol.
+        if (active) { setCreatives([]); setProductDaily([]); setDataError(e.message || 'Gagal memuat data.') }
+      }
       finally { if (active) setCreativesLoading(false) }
     })()
     return () => { active = false }
-  }, [neededKey]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [neededKey, dataTick]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Kesegaran data (badge di top-strip) ─────────────────────────────────────
   // Snapshot hari N ditulis worker ±07:30 pagi hari N+1 → normalnya data
@@ -546,6 +562,9 @@ export function GmvMaxProvider({ children }) {
     channels, channelTrend,
     hasData: imports.length > 0, freshness,
     loading, busy, creativesLoading, error,
+    loadFailed: !!(loadError || dataError), retryLoad,
+    // Belum ada satu baris pun untuk ditampilkan, tapi sedang diambil.
+    firstDataLoading: creativesLoading && creatives.length === 0,
     missingAccountCount, enriching,
     upload, importDataset, removeImport, updateThresholds, setNote, clearNote, enrichUsernames,
     logAction, removeActionLog,
