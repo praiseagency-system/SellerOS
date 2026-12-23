@@ -7,6 +7,7 @@
 // WAJIB sesi Supabase + origin dikenal + batas laju (api/_lib/guard.js).
 import { guard, parseBody } from '../_lib/guard.js'
 import { connectionOrRespond } from '../_lib/tiktokToken.js'
+import { requestOfficial, isOfficialAuthError } from '../../src/gmvmax/providers/tiktokOfficial.mjs'
 
 const MCP_URL = 'https://business-api.tiktok.com/open_mcp/tt-ads-mcp-layer'
 
@@ -38,8 +39,24 @@ async function mcpPost(token, body) {
 export const isTokenRejection = (msg) => /\b(access|refresh)[ _]?token\b.*\b(expired|invalid|revoked|not exist)/i.test(String(msg || ''))
   || /\binvalid (access|refresh)[ _]?token\b/i.test(String(msg || ''))
 
-// Handshake + tools/call tool_execute — pola sama dengan advertisers.js.
+// Marketing API resmi. Tanpa retry: jalur ini juga dipakai aksi TULIS.
+async function callOfficialTool(official, toolName, params) {
+  const { http, payload } = await requestOfficial({ ...official, toolName, params })
+  if (isOfficialAuthError(http, payload?.code)) return { error: 'auth', error_description: 'Token Marketing API ditolak — sambungkan ulang API resmi di Pengaturan → Integrasi.', code: payload?.code, http: 401 }
+  if (!payload) return { error: 'tiktok_error', error_description: `respons TikTok tak terbaca (${http})`, http: 502 }
+  if (payload.code !== 0) {
+    // 40001 = scope kurang.
+    const hint = Number(payload.code) === 40001 ? ' (cek izin app di TikTok for Business Developers)' : ''
+    return { error: 'tiktok_error', error_description: `${payload.message || `code ${payload.code}`}${hint}`, code: payload.code, http: 502 }
+  }
+  return { data: payload.data }
+}
+
+// `token` = string (MCP) atau { token, advertiserIds } (API resmi) — keduanya
+// berasal dari conn.access_token hasil api/_lib/tiktokToken.js.
+// MCP: handshake + tools/call tool_execute.
 export async function callBusinessTool(token, toolName, params) {
+  if (token && typeof token === 'object') return callOfficialTool(token, toolName, params)
   const init = await mcpPost(token, { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'selleros', version: '1' } } })
   if (init.status === 401) return { error: 'auth', error_description: 'Token kedaluwarsa/invalid — perbarui token atau sambungkan ulang.', http: 401 }
   if (init.status !== 200 || !init.data?.result) return { error: 'mcp_init', error_description: `initialize gagal (${init.status})${init.raw ? `: ${init.raw}` : ''}`, http: 502 }
@@ -118,9 +135,13 @@ export default async function handler(req, res) {
         const store = (sl.data?.store_list || []).find(s => String(s.store_id) === storeId)
         bcId = store?.store_authorized_bc_id || null
       }
+      // Daftar produk butuh scope yang tak dimiliki app resmi → selalu lewat MCP.
+      const mcp = typeof access_token === 'string' ? conn
+        : await connectionOrRespond(res, auth.token, body.workspace_id, { mcpOnly: true })
+      if (!mcp) return
       const products = []
       for (let page = 1; page <= 10; page++) {
-        const r = await callBusinessTool(access_token, 'store_product_get', {
+        const r = await callBusinessTool(mcp.access_token, 'store_product_get', {
           advertiser_id: String(advertiser_id), store_id: storeId,
           ...(bcId ? { bc_id: bcId } : {}),
           filtering: { ad_creation_eligible: 'GMV_MAX' }, page, page_size: 100,

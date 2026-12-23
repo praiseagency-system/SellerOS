@@ -9,7 +9,7 @@
 // batas laju — lihat api/_lib/guard.js. Sebelumnya endpoint ini terbuka untuk
 // siapa saja di internet.
 import { guard, parseBody } from '../_lib/guard.js'
-import { saveConnectionServerSide, isTokenError } from '../_lib/tiktokToken.js'
+import { saveConnectionServerSide, connectOfficialServerSide, isTokenError } from '../_lib/tiktokToken.js'
 
 const TOKEN_ENDPOINT = 'https://business-api.tiktok.com/open_mcp/tt-ads-mcp-layer/oauth/token'
 const ALLOWED = new Set([
@@ -23,6 +23,19 @@ export default async function handler(req, res) {
   if (!auth) return
   try {
     const body = parseBody(req)
+
+    // Marketing API resmi. Menumpang di sini, bukan berkas baru: Vercel Hobby
+    // membatasi 12 fungsi dan SellerOS sudah tepat 12.
+    if (body?.grant_type === 'official_auth_code') {
+      if (!body.auth_code) { res.status(400).json({ error: 'invalid_request', error_description: 'auth_code wajib.' }); return }
+      try {
+        res.status(200).json({ ok: true, ...await connectOfficialServerSide(auth.token, body.workspace_id, body.auth_code) })
+      } catch (e) {
+        if (!isTokenError(e)) throw e
+        res.status(e.http).json({ error: e.error, error_description: e.description })
+      }
+      return
+    }
 
     const form = new URLSearchParams()
     for (const [k, v] of Object.entries(body)) {

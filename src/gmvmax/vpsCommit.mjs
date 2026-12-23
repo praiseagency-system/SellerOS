@@ -17,8 +17,7 @@ import { createClient } from '@supabase/supabase-js'
 import { classifyAuth, authEvent, isBlocking } from './runtime/authState.mjs'
 import { resolveSnapshotDate, tzEvidence } from './runtime/jakartaDate.mjs'
 import { safeLog, registerSecret } from './runtime/redact.mjs'
-import { TikTokMcpProvider } from './providers/tiktokMcp.mjs'
-import { loadMcpTokenFromSupabase } from './providers/supabaseTokenStore.mjs'
+import { loadTiktokProvider } from './providers/loadProvider.mjs'
 import { runSync } from './engine.mjs'
 import { writeSnapshot, writeSnapshotVersioned } from './writer.mjs'
 import { loadOldSnapshot, compareParity } from './parity.mjs'
@@ -74,10 +73,10 @@ async function processWorkspace({ sb, workspaceId, entries, date, dryRun, now })
   // Token per-WORKSPACE (satu utk semua advertiser workspace ini) — self-refresh.
   let provider
   try {
-    const t = await loadMcpTokenFromSupabase({ supabase: sb, workspaceId })
+    const t = await loadTiktokProvider({ supabase: sb, workspaceId })
     registerSecret(t.accessToken)
-    safeLog({ event: 'TOKEN_SOURCE', source: t.source, workspace_id: workspaceId, advertiser_ids: advIds, expiresAt: new Date(t.expiresAt).toISOString() })
-    provider = new TikTokMcpProvider({ token: t.accessToken, serverUrl: t.serverUrl, expiresAt: t.expiresAt })
+    safeLog({ event: 'TOKEN_SOURCE', source: t.source, workspace_id: workspaceId, advertiser_ids: advIds, expiresAt: t.expiresAt ? new Date(t.expiresAt).toISOString() : null })
+    provider = t.provider
     const cls = classifyAuth(t.expiresAt, now, { selfRenewing: !!t.canSelfRenew }); const aev = authEvent(cls)
     safeLog({ ...aev, workspace_id: workspaceId }, aev.level === 'info' ? console.log : console.error)
     if (isBlocking(cls.state)) {

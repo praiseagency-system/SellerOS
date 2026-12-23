@@ -3,7 +3,7 @@
 // yang dilakukan LEBIH DULU dengan JWT pemanggil. Test ini menjaga urutan itu:
 // service_role tak boleh tersentuh sebelum kepemilikan terbukti.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { resolveConnection, saveConnectionServerSide, isTokenError } from './tiktokToken.js'
+import { resolveConnection, saveConnectionServerSide, connectOfficialServerSide, isTokenError } from './tiktokToken.js'
 
 const JWT = 'jwt-pemanggil'
 const MINE = '11111111-1111-1111-1111-111111111111'
@@ -14,7 +14,7 @@ const hour = (h) => new Date(Date.now() + h * 3600_000).toISOString()
 
 // Mencatat setiap permintaan supaya bisa dibuktikan siapa memakai kunci apa.
 let calls
-function stub({ conn, refresh } = {}) {
+function stub({ conn, refresh, official, exchange } = {}) {
   calls = []
   vi.stubGlobal('fetch', vi.fn(async (url, init = {}) => {
     const u = String(url)
@@ -26,6 +26,13 @@ function stub({ conn, refresh } = {}) {
       const mine = u.includes(MINE)
       return { ok: true, status: 200, text: async () => JSON.stringify(mine ? [{ id: MINE }] : []) }
     }
+    if (u.includes('/rest/v1/tiktok_api_connections')) {
+      if (init.method === 'POST') { calls.at(-1).body = JSON.parse(init.body); return { ok: true, status: 201, text: async () => '' } }
+      return official === 'no-table'
+        ? { ok: false, status: 404, text: async () => '{"code":"PGRST205"}' }
+        : { ok: true, status: 200, text: async () => JSON.stringify(official ? [official] : []) }
+    }
+    if (u.includes('oauth2/access_token')) return { ok: true, status: 200, text: async () => JSON.stringify(exchange) }
     if (u.includes('/rest/v1/tiktok_connections')) {
       // PostgREST: return=minimal → badan KOSONG (204 utk PATCH, 201 utk POST).
       if ((init.method || 'GET') === 'PATCH') return { ok: true, status: 204, text: async () => '' }
@@ -193,5 +200,46 @@ describe('saveConnectionServerSide', () => {
     const write = calls.find(c => c.url.includes('tiktok_connections') && c.method === 'POST')
     expect(write).toBeTruthy()
     expect(write.key).toBe(SECRET)
+  })
+})
+
+describe('Marketing API resmi', () => {
+  beforeEach(() => {
+    process.env.SUPABASE_URL = 'https://x.supabase.co'
+    process.env.SUPABASE_ANON_KEY = 'anon'
+    process.env.SUPABASE_SECRET_KEY = SECRET
+    process.env.TIKTOK_APP_SECRET = 'app-secret'
+  })
+  afterEach(() => { vi.unstubAllGlobals(); delete process.env.TIKTOK_APP_SECRET })
+  const granted = (ids) => ({ code: 0, data: { access_token: 'token-resmi', advertiser_ids: ids, scope: [2, 4] } })
+
+  it('yang aktif dipakai tanpa refresh walau token MCP sudah mati', async () => {
+    stub({ conn: { ...baseConn, expires_at: hour(-5) }, official: { access_token: 'token-resmi', advertiser_ids: ['adv-1'] } })
+    const c = await resolveConnection(JWT, MINE)
+    expect(c.access_token).toEqual({ token: 'token-resmi', advertiserIds: ['adv-1'] })
+    expect(calls.some(x => x.url.includes('oauth/token'))).toBe(false)
+  })
+  it('mcpOnly mengembalikan token MCP walau API resmi aktif', async () => {
+    stub({ conn: baseConn, official: { access_token: 'token-resmi', advertiser_ids: [] } })
+    expect((await resolveConnection(JWT, MINE, { mcpOnly: true })).access_token).toBe('token-lama')
+  })
+  it('tetap MCP bila migrasi 0076 belum dijalankan', async () => {
+    stub({ conn: baseConn, official: 'no-table' })
+    expect((await resolveConnection(JWT, MINE)).access_token).toBe('token-lama')
+  })
+  it('menyimpan token tanpa mengaktifkan atau mengembalikannya', async () => {
+    stub({ conn: baseConn, exchange: granted(['adv-1']) })
+    const r = await connectOfficialServerSide(JWT, MINE, 'kode')
+    const saved = calls.find(x => x.method === 'POST' && x.url.includes('tiktok_api_connections')).body
+    expect(saved.access_token).toBe('token-resmi')
+    expect(saved).not.toHaveProperty('is_active')
+    expect(JSON.stringify(r)).not.toContain('token-resmi')
+  })
+  it('menolak workspace orang lain dan login yang tak mengizinkan akun iklannya', async () => {
+    stub({ conn: baseConn, exchange: granted(['lain']) })
+    await expect(connectOfficialServerSide(JWT, NOT_MINE, 'kode')).rejects.toSatisfy(e => e.http === 403)
+    expect(calls.some(x => x.url.includes('tiktok.com'))).toBe(false)
+    await expect(connectOfficialServerSide(JWT, MINE, 'kode')).rejects.toSatisfy(e => e.error === 'advertiser_not_granted')
+    expect(calls.some(x => x.method === 'POST' && x.url.includes('tiktok_api_connections'))).toBe(false)
   })
 })

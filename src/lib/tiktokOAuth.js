@@ -11,6 +11,7 @@
 // scripts/tiktok-register-client.mjs bila domain berubah lagi.
 
 import { authHeaders } from './apiClient'
+import { TIKTOK_APP_ID } from './tiktokApp'
 
 const BASE = 'https://business-api.tiktok.com/open_mcp/tt-ads-mcp-layer/oauth'
 export const TIKTOK_OAUTH = {
@@ -99,6 +100,26 @@ export async function exchangeCodeAndSave({ code, verifier, workspaceId }) {
   let j
   try { j = JSON.parse(text) } catch { throw new Error(`Token endpoint balas non-JSON (${res.status}): ${text.slice(0, 200)}`) }
   if (!res.ok || j.error) throw new Error(j.error_description || j.error || `Token exchange gagal (${res.status})`)
+  return j
+}
+
+// ── Marketing API RESMI (developer app, tanpa MCP) ───────────────────────────
+// redirectUri() harus terdaftar di My Apps → Advertiser redirect URLs.
+export function startOfficialConnect(wsId) {
+  const state = randomString(24)
+  stashOAuthSession({ kind: 'official', state, wsId })
+  const p = new URLSearchParams({ app_id: TIKTOK_APP_ID, state, redirect_uri: redirectUri() })
+  window.location.assign(`https://business-api.tiktok.com/portal/auth?${p}`)
+}
+
+export async function exchangeOfficialCode({ authCode, workspaceId }) {
+  const res = await fetch(TOKEN_PROXY, {
+    method: 'POST',
+    headers: await authHeaders(),
+    body: JSON.stringify({ grant_type: 'official_auth_code', auth_code: authCode, workspace_id: workspaceId }),
+  })
+  const j = await res.json().catch(() => ({}))
+  if (!res.ok || j.error) throw new Error(j.error_description || j.error || `Penyambungan API resmi gagal (${res.status})`)
   return j
 }
 
