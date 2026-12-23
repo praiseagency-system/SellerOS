@@ -14,7 +14,7 @@ const hour = (h) => new Date(Date.now() + h * 3600_000).toISOString()
 
 // Mencatat setiap permintaan supaya bisa dibuktikan siapa memakai kunci apa.
 let calls
-function stub({ conn, refresh, official, exchange, hasHistory } = {}) {
+function stub({ conn, refresh, official, exchange, hasHistory, role = 'owner' } = {}) {
   calls = []
   vi.stubGlobal('fetch', vi.fn(async (url, init = {}) => {
     const u = String(url)
@@ -26,6 +26,7 @@ function stub({ conn, refresh, official, exchange, hasHistory } = {}) {
       const mine = u.includes(MINE)
       return { ok: true, status: 200, text: async () => JSON.stringify(mine ? [{ id: MINE }] : []) }
     }
+    if (u.includes('/rpc/is_ws_owner')) return { ok: true, status: 200, json: async () => role === 'owner', text: async () => String(role === 'owner') }
     if (u.includes('/rest/v1/') && init.method === 'DELETE') {
       return hasHistory ? { ok: false, status: 409, text: async () => '{"code":"23503"}' } : { ok: true, status: 204, text: async () => '' }
     }
@@ -198,6 +199,13 @@ describe('Marketing API resmi', () => {
   it('daftar produk tanpa token MCP: jelaskan izinnya, jangan suruh sambung ulang', async () => {
     stub({ conn: { ...baseConn, access_token: null, refresh_token: null, expires_at: null }, official: { access_token: 'x', advertiser_ids: [] } })
     await expect(resolveConnection(JWT, MINE, { mcpOnly: true })).rejects.toSatisfy(e => e.error === 'product_permission_pending')
+  })
+  it('anggota yang bukan pemilik tak bisa menyambung atau memutus', async () => {
+    stub({ conn: baseConn, role: 'viewer', exchange: granted(['adv-1']) })
+    for (const f of [() => connectOfficialServerSide(JWT, MINE, 'kode'), () => disconnectServerSide(JWT, MINE)]) {
+      await expect(f()).rejects.toSatisfy(e => e.http === 403 && e.error === 'owner_only')
+    }
+    expect(calls.every(x => x.key !== SECRET && !x.url.includes('tiktok.com'))).toBe(true)
   })
   it('putuskan: hanya milik sendiri, dan token tetap ada bila barisnya ditolak dihapus', async () => {
     stub()

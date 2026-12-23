@@ -88,6 +88,20 @@ async function assertOwnsWorkspace(userJwt, workspaceId) {
   }
 }
 
+// Menyambung & memutus hanya untuk PEMILIK. Lapis 1 meloloskan semua anggota
+// (RLS `workspaces` = is_ws_member), sedangkan penulisan di sini memakai
+// service_role — tanpa cek ini Viewer pun bisa memutus koneksi toko.
+async function assertIsOwner(userJwt, workspaceId) {
+  await assertOwnsWorkspace(userJwt, workspaceId)
+  let owner
+  try {
+    owner = await selectAsUser(userJwt, `rpc/is_ws_owner?ws=${encodeURIComponent(workspaceId)}`)
+  } catch (e) {
+    throw new TokenError(502, 'workspace_lookup_failed', String(e?.message || e))
+  }
+  if (owner !== true) throw new TokenError(403, 'owner_only', 'Hanya pemilik workspace yang bisa menyambungkan atau memutus TikTok.')
+}
+
 async function refreshToken(conn) {
   if (!conn.refresh_token) {
     throw new TokenError(401, 'reconnect_required',
@@ -192,7 +206,7 @@ async function activeOfficialToken(workspaceId) {
 // Tukar auth_code Marketing API → token jangka panjang, simpan, dan aktifkan.
 // App secret hanya ada di env server. Token tak pernah dikirim ke browser.
 export async function connectOfficialServerSide(userJwt, workspaceId, authCode) {
-  await assertOwnsWorkspace(userJwt, workspaceId)
+  await assertIsOwner(userJwt, workspaceId)
   const secret = process.env.TIKTOK_APP_SECRET
   if (!secret) throw new TokenError(503, 'server_unconfigured', 'TIKTOK_APP_SECRET belum diisi di Vercel.')
   const r = await fetch(`${OFFICIAL_BASE_URL}/oauth2/access_token/`, {
@@ -233,7 +247,7 @@ export async function connectOfficialServerSide(userJwt, workspaceId, authCode) 
 // Putuskan koneksi: baris pilihan akun/toko dulu, baru token API resmi. Kalau
 // yang pertama ditolak, tak ada yang berubah.
 export async function disconnectServerSide(userJwt, workspaceId) {
-  await assertOwnsWorkspace(userJwt, workspaceId)
+  await assertIsOwner(userJwt, workspaceId)
   const ws = encodeURIComponent(workspaceId)
   const del = (table) => serviceRequest(`${table}?workspace_id=eq.${ws}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } })
   try {
