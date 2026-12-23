@@ -12,8 +12,7 @@
 //   node scripts/gmvmax-backfill-boost-experiments.mjs [--dry]
 import { readFileSync } from 'node:fs'
 import { createClient } from '@supabase/supabase-js'
-import { TikTokMcpProvider } from '../src/gmvmax/providers/tiktokMcp.mjs'
-import { loadMcpTokenFromSupabase } from '../src/gmvmax/providers/supabaseTokenStore.mjs'
+import { loadTiktokProvider } from '../src/gmvmax/providers/loadProvider.mjs'
 import { fetchSessionItemIds } from '../src/gmvmax/outOfBandCapture.mjs'
 import { openExperimentsFromSessions } from '../src/gmvmax/experimentOpener.mjs'
 import { evaluateExperiments } from '../src/gmvmax/experimentEval.mjs'
@@ -47,8 +46,7 @@ for (const [workspaceId, w] of perWs) {
   if (!w.missing) { emit({ event: 'ITEM_ID_BACKFILL', workspace_id: workspaceId, state: 'LENGKAP' }); continue }
   let provider
   try {
-    const t = await loadMcpTokenFromSupabase({ supabase: sb, workspaceId })
-    provider = new TikTokMcpProvider({ token: t.accessToken, serverUrl: t.serverUrl, expiresAt: t.expiresAt })
+    provider = (await loadTiktokProvider({ supabase: sb, workspaceId })).provider
   } catch (e) { emit({ event: 'ITEM_ID_BACKFILL', workspace_id: workspaceId, state: 'TOKEN_GAGAL', message: e.message }); continue }
 
   let patched = 0, unresolved = 0

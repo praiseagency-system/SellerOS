@@ -1,3 +1,5 @@
+import { advertiserTargetsForDate } from './sourceModel.mjs'
+
 // Fase 1 multi-tenant: daftar workspace ELIGIBLE dari tiktok_connections
 // (pengganti registry hardcode advertisers.mjs). ZERO-TOUCH: workspace apa pun
 // yang punya koneksi lengkap (advertiser_id + store_id non-null) otomatis ikut
@@ -18,6 +20,20 @@ export async function loadEligibleConnections(supabase) {
     workspaceId: r.workspace_id,
     label: r.store_name || r.advertiser_name || r.advertiser_id,
   }))
+}
+
+// Target penarikan untuk satu tanggal (GMVMAX_TENANT_SOURCE=membership).
+// gmvmax_tenant_advertisers memuat riwayat pindah akun iklan: hanya advertiser
+// yang aktif pada `date` ditarik. Toko yang baru tersambung belum punya baris di
+// sana → pakai akun & toko pilihannya di Pengaturan, supaya tak perlu didaftarkan
+// manual. READ-ONLY.
+export async function loadDateEffectiveTargets(sb, date) {
+  const { data, error } = await sb.from('gmvmax_tenant_advertisers')
+    .select('workspace_id,store_id,advertiser_id,advertiser_role,is_active,metadata,priority')
+  if (error) throw new Error(`TENANT_ADVERTISERS_LOAD_FAILED: ${error.message}`)
+  const members = new Set((data || []).map(r => r.workspace_id))
+  const fresh = (await loadEligibleConnections(sb)).filter(c => !members.has(c.workspaceId))
+  return [...advertiserTargetsForDate(data || [], date), ...fresh]
 }
 
 // Phase 2B: daftar GRUP tenant (1 logical tenant = 1 workspace/store, 1..N

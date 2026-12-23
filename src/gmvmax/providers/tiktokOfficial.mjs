@@ -26,6 +26,7 @@ export const OFFICIAL_ENDPOINTS = Object.freeze({
   campaign_gmv_max_session_get: [GET, '/campaign/gmv_max/session/get/'],
   tt_video_info_get: [GET, '/tt_video/info/'],
   tt_video_list_get: [GET, '/tt_video/list/'],
+  store_product_get: [GET, '/store/product/get/'], // scope "TikTok Shop", diajukan 24 Des 2026
   // Tulis — hanya dipakai api/gmvmax/execute.js (di balik approval).
   campaign_gmv_max_update: [POST, '/campaign/gmv_max/update/'],
   campaign_gmv_max_session_create: [POST, '/campaign/gmv_max/session/create/'],
@@ -37,9 +38,8 @@ export const OFFICIAL_ENDPOINTS = Object.freeze({
   tt_video_unbind: [POST, '/tt_video/unbind/'],
 })
 
-// /store/product/get/ butuh scope "TikTok Shop", yang masih ditinjau TikTok untuk app
-// kita (diajukan 24 Des 2026). Sampai disetujui, hanya tool ini yang lewat MCP.
-export const MCP_ONLY_TOOL = 'store_product_get'
+// 40001 = izin (scope) app belum mencakup endpoint ini.
+export const PERMISSION_DENIED = 40001
 
 const query = (params) => {
   const q = new URLSearchParams()
@@ -89,7 +89,8 @@ export const isOfficialAuthError = (http, code) => http === 401 || [40102, 40104
 // Interface identik TikTokMcpProvider.callTool. KHUSUS BACA: worker mengulang
 // panggilan yang gagal, dan mengulang aksi tulis bisa menggandakannya.
 export class TikTokOfficialApiProvider {
-  // loadMcp: () => Promise<TikTokMcpProvider>, dipanggil hanya saat MCP_ONLY_TOOL diminta.
+  // loadMcp: () => Promise<TikTokMcpProvider>, cadangan store_product_get selama
+  // scope TikTok Shop app belum disetujui.
   constructor({ token, advertiserIds = [], loadMcp, fetchImpl, maxRetries = 4, baseDelayMs = 800, rateLimitDelayMs = 8000 }) {
     if (!token) throw new Error('token Marketing API wajib')
     this.token = token
@@ -103,11 +104,18 @@ export class TikTokOfficialApiProvider {
   }
 
   async callTool(toolName, params) {
-    if (toolName === MCP_ONLY_TOOL) {
-      if (!this.loadMcp) throw new Error(`${toolName} butuh koneksi MCP`)
-      this.mcp ??= await this.loadMcp()
-      return this.mcp.callTool(toolName, params)
+    if (toolName === 'store_product_get' && this.loadMcp) {
+      if (this.mcp) return this.mcp.callTool(toolName, params)
+      try { return await this.callOfficial(toolName, params) } catch (e) {
+        if (e.apiCode !== PERMISSION_DENIED) throw e
+        this.mcp = await this.loadMcp()
+        return this.mcp.callTool(toolName, params)
+      }
     }
+    return this.callOfficial(toolName, params)
+  }
+
+  async callOfficial(toolName, params) {
     if (OFFICIAL_ENDPOINTS[toolName]?.[0] === POST) throw new Error(`${toolName} adalah aksi tulis — tak boleh lewat provider worker`)
     return withTiktokRetry(async (attempt) => {
       this.attemptsLast = attempt + 1
@@ -127,6 +135,7 @@ export class TikTokOfficialApiProvider {
 function apiError(toolName, payload) {
   const e = new Error(`${toolName} code=${payload.code}: ${payload.message}`)
   e.code = 'TIKTOK_API_ERROR'
+  e.apiCode = Number(payload.code)
   if (payload.code === 40100 || /rate limit|qps|too many|too frequent/i.test(payload.message || '')) e.rateLimited = true
   else if (Number(payload.code) < 50000) e.nonRetryable = true // 4xxxx = salah permintaan; 5xxxx = gangguan TikTok
   return e

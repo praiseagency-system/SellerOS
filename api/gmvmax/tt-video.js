@@ -7,7 +7,7 @@
 // WAJIB sesi Supabase + origin dikenal + batas laju (api/_lib/guard.js).
 import { guard, parseBody } from '../_lib/guard.js'
 import { connectionOrRespond } from '../_lib/tiktokToken.js'
-import { requestOfficial, isOfficialAuthError } from '../../src/gmvmax/providers/tiktokOfficial.mjs'
+import { requestOfficial, isOfficialAuthError, PERMISSION_DENIED } from '../../src/gmvmax/providers/tiktokOfficial.mjs'
 
 const MCP_URL = 'https://business-api.tiktok.com/open_mcp/tt-ads-mcp-layer'
 
@@ -45,8 +45,7 @@ async function callOfficialTool(official, toolName, params) {
   if (isOfficialAuthError(http, payload?.code)) return { error: 'auth', error_description: 'Token Marketing API ditolak — sambungkan ulang API resmi di Pengaturan → Integrasi.', code: payload?.code, http: 401 }
   if (!payload) return { error: 'tiktok_error', error_description: `respons TikTok tak terbaca (${http})`, http: 502 }
   if (payload.code !== 0) {
-    // 40001 = scope kurang.
-    const hint = Number(payload.code) === 40001 ? ' (cek izin app di TikTok for Business Developers)' : ''
+    const hint = Number(payload.code) === PERMISSION_DENIED ? ' (cek izin app di TikTok for Business Developers)' : ''
     return { error: 'tiktok_error', error_description: `${payload.message || `code ${payload.code}`}${hint}`, code: payload.code, http: 502 }
   }
   return { data: payload.data }
@@ -135,17 +134,23 @@ export default async function handler(req, res) {
         const store = (sl.data?.store_list || []).find(s => String(s.store_id) === storeId)
         bcId = store?.store_authorized_bc_id || null
       }
-      // Daftar produk butuh scope yang tak dimiliki app resmi → selalu lewat MCP.
-      const mcp = typeof access_token === 'string' ? conn
-        : await connectionOrRespond(res, auth.token, body.workspace_id, { mcpOnly: true })
-      if (!mcp) return
+      let token = access_token
       const products = []
       for (let page = 1; page <= 10; page++) {
-        const r = await callBusinessTool(mcp.access_token, 'store_product_get', {
+        const fetchPage = () => callBusinessTool(token, 'store_product_get', {
           advertiser_id: String(advertiser_id), store_id: storeId,
           ...(bcId ? { bc_id: bcId } : {}),
           filtering: { ad_creation_eligible: 'GMV_MAX' }, page, page_size: 100,
         })
+        let r = await fetchPage()
+        // Izin TikTok Shop app belum disetujui (40001) → pakai koneksi MCP lama
+        // bila ada. Begitu izinnya turun, jalur ini tak tersentuh lagi.
+        if (Number(r.code) === PERMISSION_DENIED && typeof token === 'object') {
+          const mcp = await connectionOrRespond(res, auth.token, body.workspace_id, { mcpOnly: true })
+          if (!mcp) return
+          token = mcp.access_token
+          r = await fetchPage()
+        }
         if (r.error) { res.status(r.http).json(r); return }
         const items = r.data?.store_products || []
         products.push(...items)

@@ -16,8 +16,7 @@
 import { createClient } from '@supabase/supabase-js'
 import { safeLog, registerSecret } from './runtime/redact.mjs'
 import { resolveSnapshotDate, tzEvidence } from './runtime/jakartaDate.mjs'
-import { TikTokMcpProvider } from './providers/tiktokMcp.mjs'
-import { loadMcpTokenFromSupabase } from './providers/supabaseTokenStore.mjs'
+import { loadTiktokProvider } from './providers/loadProvider.mjs'
 import { fetchRegistryInputs, fetchAuthorizedAdvertiserIds } from './featureRegistryFetch.mjs'
 import { persistRegistry, resolveWorkspaceOwner } from './featureRegistryWriter.mjs'
 import { makeRunId } from './reporter.mjs'
@@ -94,9 +93,9 @@ async function main() {
       // providerFactory: bangun provider per-tenant dari token workspace (self-refresh).
       // Token di-register sebagai secret → tak pernah muncul di log.
       const providerFactory = async (conn) => {
-        const t = await loadMcpTokenFromSupabase({ supabase: sb, workspaceId: conn.workspaceId })
+        const t = await loadTiktokProvider({ supabase: sb, workspaceId: conn.workspaceId })
         registerSecret(t.accessToken)
-        return new TikTokMcpProvider({ token: t.accessToken, serverUrl: t.serverUrl, expiresAt: t.expiresAt })
+        return t.provider
       }
 
       // Lazy-load bagian berat HANYA saat diperlukan (lihat catatan di atas).

@@ -3,7 +3,7 @@
 // yang dilakukan LEBIH DULU dengan JWT pemanggil. Test ini menjaga urutan itu:
 // service_role tak boleh tersentuh sebelum kepemilikan terbukti.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { resolveConnection, saveConnectionServerSide, connectOfficialServerSide, isTokenError } from './tiktokToken.js'
+import { resolveConnection, connectOfficialServerSide, disconnectServerSide, isTokenError } from './tiktokToken.js'
 
 const JWT = 'jwt-pemanggil'
 const MINE = '11111111-1111-1111-1111-111111111111'
@@ -14,7 +14,7 @@ const hour = (h) => new Date(Date.now() + h * 3600_000).toISOString()
 
 // Mencatat setiap permintaan supaya bisa dibuktikan siapa memakai kunci apa.
 let calls
-function stub({ conn, refresh, official, exchange } = {}) {
+function stub({ conn, refresh, official, exchange, hasHistory, role = 'owner' } = {}) {
   calls = []
   vi.stubGlobal('fetch', vi.fn(async (url, init = {}) => {
     const u = String(url)
@@ -25,6 +25,10 @@ function stub({ conn, refresh, official, exchange } = {}) {
       // Meniru RLS: hanya workspace milik pemanggil yang terlihat.
       const mine = u.includes(MINE)
       return { ok: true, status: 200, text: async () => JSON.stringify(mine ? [{ id: MINE }] : []) }
+    }
+    if (u.includes('/rpc/is_ws_owner')) return { ok: true, status: 200, json: async () => role === 'owner', text: async () => String(role === 'owner') }
+    if (u.includes('/rest/v1/') && init.method === 'DELETE') {
+      return hasHistory ? { ok: false, status: 409, text: async () => '{"code":"23503"}' } : { ok: true, status: 204, text: async () => '' }
     }
     if (u.includes('/rest/v1/tiktok_api_connections')) {
       if (init.method === 'POST') { calls.at(-1).body = JSON.parse(init.body); return { ok: true, status: 201, text: async () => '' } }
@@ -97,15 +101,9 @@ describe('resolveConnection', () => {
     expect(calls.some(c => c.method === 'PATCH' && c.url.includes('tiktok_connections'))).toBe(true)
   })
 
-  it('force: menyegarkan walau token masih berlaku (tombol Perbarui token)', async () => {
-    stub({ conn: baseConn, refresh: { access_token: 'token-baru', expires_in: 7200 } })
-    const out = await resolveConnection(JWT, MINE, { force: true })
-    expect(out.access_token).toBe('token-baru')
-  })
-
   it('mempertahankan refresh_token lama bila TikTok tak mengirim yang baru', async () => {
-    stub({ conn: baseConn, refresh: { access_token: 'token-baru', expires_in: 7200 } })
-    const out = await resolveConnection(JWT, MINE, { force: true })
+    stub({ conn: { ...baseConn, expires_at: hour(-1) }, refresh: { access_token: 'token-baru', expires_in: 7200 } })
+    const out = await resolveConnection(JWT, MINE)
     expect(out.refresh_token).toBe('r1')
   })
 
@@ -166,43 +164,6 @@ describe('pesan saat kunci server tak terbaca', () => {
   })
 })
 
-describe('saveConnectionServerSide', () => {
-  beforeEach(() => {
-    process.env.SUPABASE_URL = 'https://x.supabase.co'
-    process.env.SUPABASE_ANON_KEY = 'anon'
-    process.env.SUPABASE_SECRET_KEY = SECRET
-    stub({ conn: baseConn })
-  })
-  afterEach(() => { vi.unstubAllGlobals() })
-
-  const tok = { access_token: 'a', refresh_token: 'r', expires_in: 7200, scope: 's', token_type: 'Bearer' }
-
-  it('menolak menyimpan ke workspace orang lain SEBELUM service_role dipakai', async () => {
-    await expect(saveConnectionServerSide(JWT, NOT_MINE, tok, 'cid')).rejects.toSatisfy(
-      (e) => isTokenError(e) && e.http === 403)
-    // Kunci rahasia tak boleh menyentuh jaringan saat kepemilikan belum terbukti.
-    expect(calls.every(c => c.key !== SECRET)).toBe(true)
-  })
-
-  // REGRESI: PostgREST membalas 201 + badan KOSONG untuk `return=minimal`.
-  // Sebelum diperbaiki, r.json() melempar "Unexpected end of JSON input"
-  // SETELAH baris tersimpan — connect tampak gagal padahal berhasil.
-  it('tidak tersedak balasan 201 berbadan kosong dari PostgREST', async () => {
-    await expect(saveConnectionServerSide(JWT, MINE, tok, 'cid')).resolves.toHaveProperty('expires_at')
-  })
-
-  it('menyimpan lewat service_role dan mengembalikan expires_at saja', async () => {
-    const out = await saveConnectionServerSide(JWT, MINE, tok, 'cid')
-    expect(out).toHaveProperty('expires_at')
-    // Token TIDAK ikut dikembalikan ke pemanggil.
-    expect(out.access_token).toBeUndefined()
-    expect(out.refresh_token).toBeUndefined()
-    const write = calls.find(c => c.url.includes('tiktok_connections') && c.method === 'POST')
-    expect(write).toBeTruthy()
-    expect(write.key).toBe(SECRET)
-  })
-})
-
 describe('Marketing API resmi', () => {
   beforeEach(() => {
     process.env.SUPABASE_URL = 'https://x.supabase.co'
@@ -227,13 +188,34 @@ describe('Marketing API resmi', () => {
     stub({ conn: baseConn, official: 'no-table' })
     expect((await resolveConnection(JWT, MINE)).access_token).toBe('token-lama')
   })
-  it('menyimpan token tanpa mengaktifkan atau mengembalikannya', async () => {
-    stub({ conn: baseConn, exchange: granted(['adv-1']) })
+  it('toko baru: baris pilihan dibuat dulu, token langsung aktif dan tak dikembalikan', async () => {
+    stub({ conn: null, exchange: granted(['adv-9']) })
     const r = await connectOfficialServerSide(JWT, MINE, 'kode')
-    const saved = calls.find(x => x.method === 'POST' && x.url.includes('tiktok_api_connections')).body
-    expect(saved.access_token).toBe('token-resmi')
-    expect(saved).not.toHaveProperty('is_active')
+    const posts = calls.filter(x => x.method === 'POST' && x.url.includes('/rest/v1/'))
+    expect(posts.map(x => x.url.match(/v1\/(\w+)/)[1])).toEqual(['tiktok_connections', 'tiktok_api_connections'])
+    expect(posts[1].body).toMatchObject({ access_token: 'token-resmi', is_active: true })
     expect(JSON.stringify(r)).not.toContain('token-resmi')
+  })
+  it('daftar produk tanpa token MCP: jelaskan izinnya, jangan suruh sambung ulang', async () => {
+    stub({ conn: { ...baseConn, access_token: null, refresh_token: null, expires_at: null }, official: { access_token: 'x', advertiser_ids: [] } })
+    await expect(resolveConnection(JWT, MINE, { mcpOnly: true })).rejects.toSatisfy(e => e.error === 'product_permission_pending')
+  })
+  it('anggota yang bukan pemilik tak bisa menyambung atau memutus', async () => {
+    stub({ conn: baseConn, role: 'viewer', exchange: granted(['adv-1']) })
+    for (const f of [() => connectOfficialServerSide(JWT, MINE, 'kode'), () => disconnectServerSide(JWT, MINE)]) {
+      await expect(f()).rejects.toSatisfy(e => e.http === 403 && e.error === 'owner_only')
+    }
+    expect(calls.every(x => x.key !== SECRET && !x.url.includes('tiktok.com'))).toBe(true)
+  })
+  it('putuskan: hanya milik sendiri, dan token tetap ada bila barisnya ditolak dihapus', async () => {
+    stub()
+    await expect(disconnectServerSide(JWT, NOT_MINE)).rejects.toSatisfy(e => e.http === 403)
+    expect(calls.some(x => x.method === 'DELETE')).toBe(false)
+    await disconnectServerSide(JWT, MINE)
+    expect(calls.filter(x => x.method === 'DELETE')).toHaveLength(2)
+    stub({ hasHistory: true })
+    await expect(disconnectServerSide(JWT, MINE)).rejects.toSatisfy(e => e.error === 'has_history')
+    expect(calls.some(x => x.method === 'DELETE' && x.url.includes('tiktok_api_connections'))).toBe(false)
   })
   it('menolak workspace orang lain dan login yang tak mengizinkan akun iklannya', async () => {
     stub({ conn: baseConn, exchange: granted(['lain']) })

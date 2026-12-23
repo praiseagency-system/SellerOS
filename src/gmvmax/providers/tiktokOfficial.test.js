@@ -63,13 +63,24 @@ describe('TikTokOfficialApiProvider', () => {
   })
 })
 
-describe('daftar produk toko (scope TikTok Shop tak tersedia)', () => {
-  it('lewat MCP sekali dimuat, tak pernah ke API resmi', async () => {
-    const f = vi.fn(), callTool = vi.fn(async () => ({ store_products: [] }))
-    const loadMcp = vi.fn(async () => ({ callTool }))
-    const p = new TikTokOfficialApiProvider({ token: 't', fetchImpl: f, loadMcp })
-    await p.callTool('store_product_get', { a: 1 }); await p.callTool('store_product_get', { a: 2 })
-    expect([f.mock.calls.length, loadMcp.mock.calls.length, callTool.mock.calls.length]).toEqual([0, 1, 2])
+describe('daftar produk toko', () => {
+  const reply = (body) => vi.fn(async () => ({ status: 200, text: async () => JSON.stringify(body) }))
+  const setup = (body) => {
+    const callTool = vi.fn(async () => 'mcp'), loadMcp = vi.fn(async () => ({ callTool })), fetchImpl = reply(body)
+    return { fetchImpl, loadMcp, p: new TikTokOfficialApiProvider({ token: 't', fetchImpl, loadMcp, maxRetries: 0 }) }
+  }
+  it('izin ditolak (40001) → MCP, dan tak mencoba API resmi lagi', async () => {
+    const { p, fetchImpl, loadMcp } = setup({ code: 40001, message: 'no permission' })
+    expect(await p.callTool('store_product_get', {})).toBe('mcp')
+    await p.callTool('store_product_get', {})
+    expect([fetchImpl.mock.calls.length, loadMcp.mock.calls.length]).toEqual([1, 1])
+  })
+  it('izin sudah ada → API resmi, MCP tak disentuh; galat lain tak dialihkan', async () => {
+    const ok = setup({ code: 0, data: { store_products: [] } })
+    expect(await ok.p.callTool('store_product_get', {})).toEqual({ store_products: [] })
+    const bad = setup({ code: 40002, message: 'param' })
+    await expect(bad.p.callTool('store_product_get', {})).rejects.toThrow('param')
+    expect(ok.loadMcp.mock.calls.length + bad.loadMcp.mock.calls.length).toBe(0)
   })
 })
 

@@ -57,6 +57,7 @@ if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SECRET_KEY) {
 // terpasang sebelum dipakai (mereka membaca env saat dipanggil).
 const { pullIntoInbox, reportToPikat, activeSparkAuth } = await import('../api/_lib/pikat.js')
 const { callBusinessTool, sanitizeAuthCode } = await import('../api/gmvmax/tt-video.js')
+const { resolveConnectionTrusted } = await import('../api/_lib/tiktokToken.js')
 const { judgePreview } = await import('../src/utils/sparkPreview.js')
 const { withRetry, isTransientNetError, isRetryableStatus } = await import('../src/utils/netRetry.js')
 const logRetry = (what) => (e, attempt, delay) => emit({ event: 'PIKAT_CHECK', state: 'RETRY', what, attempt, delay_ms: delay, error: String(e?.cause?.code || e?.message || e).slice(0, 120) })
@@ -106,10 +107,14 @@ async function checkWorkspace(ws) {
   if (!DRY) {
     try { const r = await withRetry(() => pullIntoInbox(ws), { tries: 3, isRetryable: pullRetryable, onRetry: logRetry('pikat_pull') }); emit({ ...base, step: 'pull', ...r }) } catch (e) { emit({ ...base, step: 'pull', error: String(e?.message || e).slice(0, 160) }) }
   }
-  const conn = (await service(`tiktok_connections?workspace_id=eq.${q(ws)}&select=access_token,expires_at,advertiser_id&limit=1`))?.[0]
+  let conn = null, expired = false
+  try { conn = await resolveConnectionTrusted(ws) } catch (e) {
+    if (e.error === 'reconnect_required') expired = true
+    else if (e.error !== 'not_connected') throw e
+  }
   const rows = await newRows(ws)
+  if (expired) { emit({ ...base, state: 'SKIP_TOKEN_EXPIRED', pending: rows.length }); return }
   if (!conn?.access_token || !conn?.advertiser_id) { emit({ ...base, state: 'SKIP_NO_TIKTOK', pending: rows.length }); return }
-  if (Date.parse(conn.expires_at || '') && Date.parse(conn.expires_at) < Date.now()) { emit({ ...base, state: 'SKIP_TOKEN_EXPIRED', pending: rows.length }); return }
   if (DRY) { emit({ ...base, state: 'DRY_RUN', pending: rows.length, would_check: Math.min(rows.length, MAX) }); return }
 
   const bound = await boundIds(ws)
