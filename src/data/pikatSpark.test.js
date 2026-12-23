@@ -22,7 +22,7 @@ describe('judgePreview — keputusan sebelum mengikat', () => {
   })
   it('video cocok → READY dengan judul & penulis', () => {
     const v = judgePreview(row, { item_info: { item_id: '7550000000000000001', text: 'Judul' }, user_name: 'kreator' }, null, new Set())
-    expect(v).toEqual({ status: 'READY', preview: { item_id: '7550000000000000001', title: 'Judul', author: 'kreator' } })
+    expect(v).toEqual({ status: 'READY', preview: { item_id: '7550000000000000001', title: 'Judul', author: 'kreator', auth_end_time: null } })
   })
 })
 

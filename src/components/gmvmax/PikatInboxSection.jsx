@@ -55,18 +55,18 @@ const LONCENG = { label: 'Menunggu di lonceng', tone: 'bg-blue-500/15 text-blue-
 // Tahap alur Boost Center (BoostPage) → baris kotak masuk yang tampil.
 const cekMatch = r => ['INVALID', 'MISMATCH', 'FAILED'].includes(r.status)
 const STAGE_MATCH = {
-  masuk: r => r.status === 'NEW' || cekMatch(r),
-  siap: r => r.status === 'READY' && !r.approval_id,
+  masuk: r => r.status === 'NEW' || cekMatch(r) || kodeKedaluwarsa(r),
+  siap: r => r.status === 'READY' && !r.approval_id && !kodeKedaluwarsa(r),
   lonceng: r => r.status === 'READY' && !!r.approval_id,
   abaikan: r => r.status === 'DISMISSED',
 }
 
 const FILTERS = [
   { id: 'open', label: 'Perlu keputusan', match: r => OPEN_STATUSES.includes(r.status) && !diLonceng(r) && !kodeKedaluwarsa(r) },
-  { id: 'ready', label: 'Siap diajukan', match: r => r.status === 'READY' && !r.approval_id },
+  { id: 'ready', label: 'Siap diajukan', match: r => r.status === 'READY' && !r.approval_id && !kodeKedaluwarsa(r) },
   { id: 'lonceng', label: 'Menunggu di lonceng', match: diLonceng },
   { id: 'cek', label: 'Perlu dicek', match: r => ['INVALID', 'MISMATCH', 'FAILED'].includes(r.status) && !kodeKedaluwarsa(r) },
-  { id: 'expired', label: 'Kedaluwarsa', match: kodeKedaluwarsa },
+  { id: 'expired', label: 'Kedaluwarsa', match: r => kodeKedaluwarsa(r) },
   { id: 'bound', label: 'Sudah terikat', match: r => ['ALREADY', 'BOUND'].includes(r.status) },
   { id: 'dismissed', label: 'Diabaikan', match: r => r.status === 'DISMISSED' },
 ]
@@ -236,9 +236,9 @@ export default function PikatInboxSection({ boundIds: boundFromList, onBound, st
   }
 
   const counts = Object.fromEntries(FILTERS.map(x => [x.id, rows.filter(x.match).length]))
-  const selectable = (r) => OPEN_STATUSES.includes(r.status) && r.status !== 'NEW' && !diLonceng(r)
+  const selectable = (r) => OPEN_STATUSES.includes(r.status) && r.status !== 'NEW' && !diLonceng(r) && !kodeKedaluwarsa(r)
   const pickedRows = rows.filter(r => selected.has(r.id))
-  const readyPicked = pickedRows.filter(r => r.status === 'READY' && !r.approval_id)
+  const readyPicked = pickedRows.filter(r => r.status === 'READY' && !r.approval_id && !kodeKedaluwarsa(r))
 
   function toggle(id) {
     setSelected(prev => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n })
