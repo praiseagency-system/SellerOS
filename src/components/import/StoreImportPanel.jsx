@@ -9,13 +9,22 @@ import { ingestFile } from '../../utils/storeIngest'
 import { loadStore, saveFileBlob, deleteFileBlob, clearStore } from '../../data/storeDataset'
 import MonthPicker from '../MonthPicker'
 import { PlatformIcon } from '../PlatformIcon'
+import SegmentedControl from '../ui/SegmentedControl'
+import { confirmDialog, toast, pesanError } from '../ui/feedback'
 
 const MONTHS_ID = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des']
 const monthKey = (t) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` }
 const monthLabel = (ym) => { const [y, m] = ym.split('-'); return `${MONTHS_ID[+m - 1]} ${y}` }
 const PLATFORM_LABEL = { shopee: 'Shopee', tiktok: 'TikTok/Tokopedia' }
 const supaErr = (e) => [e?.message, e?.code && `(${e.code})`, e?.hint].filter(Boolean).join(' ') || 'error tak dikenal'
-const fmtNum = n => (n || 0).toLocaleString('id-ID')
+const fmtNum = n => (typeof n === 'number' && Number.isFinite(n) ? n.toLocaleString('id-ID') : '—')
+// Pesan parser (Indonesia, spesifik) apa adanya; pesan library mentah →
+// kalimat yang menyarankan tindakan.
+const pesanBaca = (e) => {
+  const m = e?.message || ''
+  if (/tidak|kolom|sheet|kosong|gunakan|ditemukan|header|format/i.test(m)) return m
+  return pesanError('File tidak bisa dibaca — pastikan ini ekspor pesanan asli (.xlsx/.csv) dari Seller Center.', e)
+}
 const monthsSummary = (months) => {
   if (!months || !months.length) return '—'
   const s = [...months].sort()
@@ -64,7 +73,7 @@ export default function StoreImportPanel() {
           const replaces = store.files.some(x => x.name === f.name)
           checked.push({ name: f.name, status: 'ok', source: res.source, months, lines, total: res.lines.length, replaces })
         } catch (e) {
-          checked.push({ name: f.name, status: 'error', message: e.message || 'File tidak bisa dibaca.' })
+          checked.push({ name: f.name, status: 'error', message: pesanBaca(e) })
         }
       }
       setPending({ platform: importPlatform, month: importMonth, files: checked })
@@ -90,18 +99,31 @@ export default function StoreImportPanel() {
         + (skipped ? ` · ${skipped} file dilewati` : ''))
       setPending(null)
     } catch (e) {
-      setError(e.message || 'Gagal menyimpan file.')
+      setError(pesanError('Gagal menyimpan file.', e))
     } finally {
       setBusy(false)
     }
   }
 
   async function handleRemove(name) {
-    try { await deleteFileBlob(name); setStore(await loadStore()); setError(null) }
+    const ok = await confirmDialog({
+      title: 'Hapus file ini?',
+      message: <>Pesanan dari <span className="font-semibold text-ink">{name}</span> akan hilang dari Performa Toko. File bisa diimport ulang kapan saja.</>,
+      confirmLabel: 'Hapus file', danger: true,
+    })
+    if (!ok) return
+    try { await deleteFileBlob(name); setStore(await loadStore()); setError(null); toast.success('File dihapus.') }
     catch (e) { console.error(e); setError(`Gagal menghapus file: ${supaErr(e)}`) }
   }
   async function handleClear() {
-    try { await clearStore(); setStore({ files: [], lines: [] }); setError(null) }
+    // Menghapus SELURUH data Performa Toko — dulu tanpa konfirmasi sama sekali.
+    const ok = await confirmDialog({
+      title: 'Hapus semua data toko?',
+      message: `${store.files.length} file (${fmtNum(store.lines.length)} baris pesanan) akan dihapus dari workspace ini. Tindakan ini tidak bisa dibatalkan.`,
+      confirmLabel: 'Hapus semua', danger: true,
+    })
+    if (!ok) return
+    try { await clearStore(); setStore({ files: [], lines: [] }); setError(null); toast.success('Semua data toko dihapus.') }
     catch (e) { console.error(e); setError(`Gagal menghapus data: ${supaErr(e)}`) }
   }
 
@@ -115,16 +137,18 @@ export default function StoreImportPanel() {
       {/* Langkah 1 — Pilih platform */}
       <div className="flex items-center gap-2.5 mb-2.5">
         <span className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-semibold flex-shrink-0 ${
-          importPlatform ? 'bg-green-600 text-white' : 'bg-blue-600 text-white'}`}>
-          {importPlatform ? <Check className="w-3.5 h-3.5" /> : '1'}
+          importPlatform ? 'bg-green-600 text-white' : 'bg-accent text-white'}`}>
+          {importPlatform ? <Check className="w-3.5 h-3.5" aria-label="Selesai" /> : '1'}
         </span>
-        <p className="text-sm font-semibold text-ink">Pilih platform <span className="text-red-400">*</span></p>
+        <p className="text-sm font-semibold text-ink">Pilih platform <span className="text-red-400" aria-label="wajib">*</span></p>
       </div>
-      <div className="flex gap-2 mb-4 ml-[34px]">
-        {[{ id: 'shopee', label: 'Shopee', cls: 'bg-blue-600' }, { id: 'tiktok', label: 'TikTok / Tokopedia', cls: 'bg-gray-600' }].map(p => (
-          <button key={p.id} onClick={() => { setImportPlatform(p.id); setPending(null) }}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold border transition-all ${
-              importPlatform === p.id ? `${p.cls} text-white border-transparent` : 'border-line/10 text-ink-muted hover:border-line/20'
+      {/* Warna platform dari token (Shopee oranye, TikTok cyan) — dulu Shopee
+          biru di sini. Aktif = latar tipis + teks warna, bukan isian penuh. */}
+      <div className="flex gap-2 mb-4 ml-[34px]" role="group" aria-label="Platform">
+        {[{ id: 'shopee', label: 'Shopee', cls: 'bg-shopee/10 text-shopee border-shopee/40' }, { id: 'tiktok', label: 'TikTok / Tokopedia', cls: 'bg-tiktok/10 text-tiktok border-tiktok/40' }].map(p => (
+          <button key={p.id} type="button" aria-pressed={importPlatform === p.id} onClick={() => { setImportPlatform(p.id); setPending(null) }}
+            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold border transition-colors ${
+              importPlatform === p.id ? p.cls : 'border-line/10 text-ink-muted hover:border-line/20'
             }`}>
             <PlatformIcon id={p.id} />{p.label}
           </button>
@@ -135,12 +159,12 @@ export default function StoreImportPanel() {
       <div className={`flex items-center justify-between gap-3 mb-4 ${importPlatform ? '' : 'opacity-50 pointer-events-none'}`}>
         <div className="flex items-center gap-2.5">
           <span className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-semibold flex-shrink-0 ${
-            importMonth ? 'bg-green-600 text-white' : importPlatform ? 'bg-blue-600 text-white' : 'bg-fill/10 text-ink-faint'}`}>
-            {importMonth ? <Check className="w-3.5 h-3.5" /> : '2'}
+            importMonth ? 'bg-green-600 text-white' : importPlatform ? 'bg-accent text-white' : 'bg-fill/10 text-ink-faint'}`}>
+            {importMonth ? <Check className="w-3.5 h-3.5" aria-label="Selesai" /> : '2'}
           </span>
           <div>
-            <p className={`text-sm font-semibold ${importPlatform ? 'text-ink' : 'text-ink-faint'}`}>Pilih bulan periode <span className="text-red-400">*</span></p>
-            <p className="text-[11px] text-ink-faint mt-0.5">Hanya baris pesanan di bulan ini yang diimpor.</p>
+            <p className={`text-sm font-semibold ${importPlatform ? 'text-ink' : 'text-ink-faint'}`}>Pilih bulan periode <span className="text-red-400" aria-label="wajib">*</span></p>
+            <p className="text-2xs text-ink-faint mt-0.5">Hanya baris pesanan di bulan ini yang diimpor.</p>
           </div>
         </div>
         <div className="w-44 flex-shrink-0">
@@ -155,46 +179,47 @@ export default function StoreImportPanel() {
       {/* Langkah 3 — Upload file (aktif setelah platform & bulan dipilih) */}
       <div className="flex items-center gap-2.5 mb-2.5">
         <span className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-semibold flex-shrink-0 ${
-          importPlatform && importMonth ? 'bg-blue-600 text-white' : 'bg-fill/10 text-ink-faint'}`}>3</span>
+          importPlatform && importMonth ? 'bg-accent text-white' : 'bg-fill/10 text-ink-faint'}`}>3</span>
         <p className={`text-sm font-semibold ${importPlatform && importMonth ? 'text-ink' : 'text-ink-faint'}`}>Upload file</p>
       </div>
       <div
         onDragOver={e => { if (importPlatform && importMonth) e.preventDefault() }}
         onDrop={e => { e.preventDefault(); if (importPlatform && importMonth) handleFiles(e.dataTransfer.files) }}
         className={`border-2 border-dashed rounded-2xl p-6 text-center transition-colors ${
-          importPlatform && importMonth ? 'border-line/15 hover:border-blue-600/40' : 'border-line/10 opacity-50 pointer-events-none'}`}
+          importPlatform && importMonth ? 'border-line/15 hover:border-accent/40' : 'border-line/10 opacity-50 pointer-events-none'}`}
       >
         <input ref={fileRef} type="file" accept=".xlsx,.csv" multiple className="hidden"
           onChange={e => handleFiles(e.target.files)} />
-        <div className="w-11 h-11 rounded-2xl bg-blue-600/10 flex items-center justify-center mx-auto mb-2">
-          <Upload className="w-5 h-5 text-blue-500" />
+        <div className="w-11 h-11 rounded-2xl bg-accent/10 flex items-center justify-center mx-auto mb-2">
+          <Upload className="w-5 h-5 text-blue-400" aria-hidden="true" />
         </div>
-        <p className="text-sm font-medium text-ink-strong">{busy ? 'Membaca file...' : 'Upload Laporan Pesanan Bulanan'}</p>
-        <p className="text-xs text-ink-faint mt-1">
+        <p className="text-sm font-medium text-ink-strong" aria-live="polite">{busy ? 'Membaca file…' : 'Upload Laporan Pesanan Bulanan'}</p>
+        <p className="text-xs text-ink-faint mt-1" id="store-import-reason">
           {importPlatform && importMonth
             ? `${PLATFORM_LABEL[importPlatform]} · ${monthLabel(importMonth)} · tarik & lepas atau pilih manual`
             : 'Selesaikan langkah 1 & 2 dulu'}
         </p>
-        <button onClick={() => fileRef.current?.click()} disabled={busy || !importPlatform || !importMonth}
-          className="mt-3 px-4 py-2 text-sm font-semibold bg-blue-600 text-white rounded-xl hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors">
+        <button type="button" onClick={() => fileRef.current?.click()} disabled={busy || !importPlatform || !importMonth}
+          aria-describedby="store-import-reason"
+          className="mt-3 px-4 py-2 text-sm font-semibold bg-accent text-white rounded-xl hover:bg-accent-hover disabled:opacity-40 disabled:cursor-not-allowed transition-colors">
           Pilih File
         </button>
       </div>
 
       {/* Ringkasan file terpilih — data BELUM masuk sampai tombol Import diklik */}
       {pending && (
-        <div className="mt-3 rounded-2xl border border-blue-500/35 bg-blue-600/5 p-4">
+        <div className="mt-3 rounded-2xl border border-accent/35 bg-accent/5 p-4">
           <p className="text-sm font-semibold text-ink-strong">Periksa sebelum import</p>
-          <p className="text-[11px] text-ink-faint mt-0.5">{PLATFORM_LABEL[pending.platform]} · {monthLabel(pending.month)}</p>
+          <p className="text-2xs text-ink-faint mt-0.5">{PLATFORM_LABEL[pending.platform]} · {monthLabel(pending.month)}</p>
           <ul className="mt-3 flex flex-col gap-1.5">
             {pending.files.map(f => (
               <li key={f.name} className="flex items-start gap-2 text-xs">
                 {f.status === 'ok'
-                  ? <Check className="w-3.5 h-3.5 text-green-400 flex-shrink-0 mt-0.5" />
-                  : <AlertTriangle className="w-3.5 h-3.5 text-amber-400 flex-shrink-0 mt-0.5" />}
+                  ? <Check className="w-3.5 h-3.5 text-success flex-shrink-0 mt-0.5" aria-label="Siap" />
+                  : <AlertTriangle className="w-3.5 h-3.5 text-warning flex-shrink-0 mt-0.5" aria-label="Dilewati" />}
                 <span className="min-w-0">
                   <span className="font-medium text-ink break-all">{f.name}</span>
-                  <span className={`block ${f.status === 'ok' ? 'text-ink-muted' : 'text-amber-300'}`}>
+                  <span className={`block ${f.status === 'ok' ? 'text-ink-muted' : 'text-warning-fg'}`}>
                     {f.status === 'ok'
                       ? `${fmtNum(f.lines.length)} baris ${monthLabel(pending.month)} akan diimport${f.total > f.lines.length ? ` (${fmtNum(f.total - f.lines.length)} baris bulan lain dilewati)` : ''}${f.replaces ? ' · menggantikan file bernama sama' : ''}`
                       : f.status === 'platform'
@@ -208,39 +233,42 @@ export default function StoreImportPanel() {
             ))}
           </ul>
           <div className="flex items-center justify-end gap-2 mt-4">
-            <button onClick={() => setPending(null)} disabled={busy}
+            <button type="button" onClick={() => setPending(null)} disabled={busy}
               className="px-3 py-2 rounded-xl text-sm font-semibold border border-line/15 text-ink-muted hover:text-ink disabled:opacity-40">
               Batal
             </button>
-            <button onClick={confirmImport} disabled={busy || !pending.files.some(f => f.status === 'ok')}
-              className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-semibold bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed">
-              <Upload className="w-4 h-4" />
+            <button type="button" onClick={confirmImport} disabled={busy || !pending.files.some(f => f.status === 'ok')}
+              className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-semibold bg-accent text-white hover:bg-accent-hover disabled:opacity-40 disabled:cursor-not-allowed transition-colors">
+              <Upload className="w-4 h-4" aria-hidden="true" />
               {busy ? 'Mengimport…' : `Import ${pending.files.filter(f => f.status === 'ok').length} file`}
             </button>
           </div>
+          {!pending.files.some(f => f.status === 'ok') && (
+            <p className="text-xs text-ink-faint text-right mt-2">Tidak ada file yang lolos pemeriksaan — pilih file lain.</p>
+          )}
         </div>
       )}
       {done && !pending && (
-        <div className="mt-3 flex items-center gap-2 px-4 py-2.5 rounded-xl bg-green-500/10 border border-green-500/25 text-sm text-green-300">
-          <Check className="w-4 h-4 flex-shrink-0" />{done}
+        <div role="status" className="mt-3 flex items-center gap-2 px-4 py-2.5 rounded-xl bg-success/10 border border-success/25 text-sm text-ink">
+          <Check className="w-4 h-4 flex-shrink-0 text-success" aria-hidden="true" />{done}
         </div>
       )}
 
       {error && (
-        <div className="mt-3 flex items-center gap-2 px-4 py-2.5 rounded-xl bg-red-500/10 border border-red-500/25 text-sm text-red-300">
-          <AlertTriangle className="w-4 h-4 flex-shrink-0" />{error}
+        <div role="alert" className="mt-3 flex items-center gap-2 px-4 py-2.5 rounded-xl bg-danger/10 border border-danger/25 text-sm text-ink">
+          <AlertTriangle className="w-4 h-4 flex-shrink-0 text-danger" aria-hidden="true" />{error}
         </div>
       )}
       {warning && (
-        <div className="mt-3 flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-sm text-amber-300">
-          <AlertTriangle className="w-4 h-4 flex-shrink-0" />{warning}
+        <div role="status" className="mt-3 flex items-center gap-2 px-4 py-2.5 rounded-xl tone-warning border text-sm">
+          <AlertTriangle className="w-4 h-4 flex-shrink-0" aria-hidden="true" />{warning}
         </div>
       )}
 
       {/* Riwayat file terimport — toggle (default tertutup agar modal ringkas) */}
       {store.files.length > 0 && (
         <div className="mt-4 rounded-xl border border-line/10 bg-fill/5 overflow-hidden">
-          <button onClick={() => setShowFiles(s => !s)}
+          <button type="button" onClick={() => setShowFiles(s => !s)} aria-expanded={showFiles}
             className="w-full flex items-center justify-between gap-2 px-4 py-2.5 text-left hover:bg-fill/8 transition-colors">
             <span className="flex items-center gap-2 text-xs">
               <FileSpreadsheet className="w-4 h-4 text-blue-400" />
@@ -256,10 +284,11 @@ export default function StoreImportPanel() {
                   <FileSpreadsheet className="w-3.5 h-3.5 text-blue-400" />
                   <span className="font-medium text-ink">{f.source === 'shopee' ? 'Shopee' : 'TikTok/Tokopedia'}</span>
                   · {monthsSummary(f.months)} · {fmtNum(f.count)} baris
-                  <button onClick={() => handleRemove(f.name)} className="text-ink-faint hover:text-red-400"><X className="w-3.5 h-3.5" /></button>
+                  <button type="button" onClick={() => handleRemove(f.name)} aria-label={`Hapus file ${f.name}`} title={f.name}
+                    className="w-5 h-5 flex items-center justify-center rounded text-ink-faint hover:text-red-400"><X className="w-3.5 h-3.5" /></button>
                 </span>
               ))}
-              <button onClick={handleClear} className="text-xs text-ink-faint hover:text-red-400 ml-1">Hapus semua</button>
+              <button type="button" onClick={handleClear} className="text-xs text-ink-faint hover:text-red-400 ml-1">Hapus semua</button>
             </div>
           )}
         </div>
@@ -304,25 +333,19 @@ function ExportGuide({ platform }) {
   const g = GUIDE[tab]
   return (
     <div className="mt-4 rounded-2xl border border-line/10 bg-fill/5 overflow-hidden">
-      <button onClick={() => setOpen(o => !o)}
-        className="w-full flex items-center gap-2 px-4 py-3 text-sm font-medium text-ink hover:bg-fill/5">
-        <BookOpen className="w-4 h-4 text-blue-500" /> Cara Export Data
+      <button type="button" onClick={() => setOpen(o => !o)} aria-expanded={open}
+        className="w-full flex items-center gap-2 px-4 py-3 text-sm font-medium text-ink hover:bg-fill/5 transition-colors">
+        <BookOpen className="w-4 h-4 text-blue-400" aria-hidden="true" /> Cara Export Data
         <ChevronDown className={`w-4 h-4 text-ink-faint ml-auto transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
       {open && (
         <div className="px-4 pb-4">
-          <div className="flex gap-1.5 mb-3">
-            {Object.entries(GUIDE).map(([k, v]) => (
-              <button key={k} onClick={() => setTab(k)}
-                className={`px-3 py-1 rounded-lg text-xs font-medium transition-colors ${
-                  tab === k ? 'bg-blue-600 text-white' : 'text-ink-muted hover:bg-fill/10'
-                }`}>{v.label}</button>
-            ))}
-          </div>
+          <SegmentedControl size="sm" className="mb-3" ariaLabel="Panduan platform" value={tab} onChange={setTab}
+            options={Object.entries(GUIDE).map(([k, v]) => ({ value: k, label: v.label }))} />
           <ol className="text-sm text-ink-muted space-y-1.5 list-decimal list-inside">
             {g.steps.map((s, i) => <li key={i}>{s}</li>)}
           </ol>
-          <p className="text-[11px] text-ink-faint mt-3 leading-relaxed">
+          <p className="text-2xs text-ink-faint mt-3 leading-relaxed">
             Format XLSX atau CSV, boleh beberapa file / bulan sekaligus. Pastikan kolom kunci ikut ter-export:
             <span className="text-ink-muted"> {g.cols}</span>.
           </p>

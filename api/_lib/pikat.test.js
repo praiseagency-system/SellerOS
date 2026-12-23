@@ -71,7 +71,7 @@ describe('connectLink', () => {
   })
 })
 
-import { statusForPikat, isMissingColumn } from './pikat.js'
+import { statusForPikat, isMissingColumn, petaIkatan } from './pikat.js'
 
 describe('statusForPikat', () => {
   const row = (status, preview = null) => ({ video_id: '7550000000000000001', spark_code: '#k', status, preview })
@@ -90,6 +90,47 @@ describe('statusForPikat', () => {
     expect(statusForPikat(row('MISMATCH', { item_id: '9' }), null, NOW).detail).toBe('kode untuk video 9')
     expect(statusForPikat(row('NEW'), null, NOW).status).toBe('PENDING')
     expect(statusForPikat(row('DISMISSED'), null, NOW).status).toBe('DISMISSED')
+  })
+
+  // 18 Des 2026: AsterixSty pindah akun ads. Vonis "terikat" yang lebih tua dari
+  // potret akun aktif bisa milik akun lama → potret yang menentukan.
+  it('ada potret akun aktif → vonis BOUND/ALREADY lama tak dipercaya', () => {
+    const opt = { snapshotDate: '2026-12-17' }
+    const lama = { ...row('BOUND'), decided_at: '2026-11-20T03:00:00Z' }
+    expect(statusForPikat(lama, null, NOW, opt).status).toBe('PENDING')
+    expect(statusForPikat(row('ALREADY'), null, NOW, opt).status).toBe('PENDING')
+  })
+  it('diikat setelah potret diambil (tanggal WIB) → tetap BOUND', () => {
+    const opt = { snapshotDate: '2026-12-17' }
+    expect(statusForPikat({ ...row('BOUND'), decided_at: '2026-12-18T09:28:46Z' }, null, NOW, opt).status).toBe('BOUND')
+    // 17 Des 20:00 UTC = 18 Des 03:00 WIB
+    expect(statusForPikat({ ...row('BOUND'), decided_at: '2026-12-17T20:00:00Z' }, null, NOW, { snapshotDate: '2026-12-18' }).status).toBe('BOUND')
+  })
+  it('potret akun aktif menyatakan AUTHORIZED → BOUND apa pun vonis kotaknya', () => {
+    expect(statusForPikat(row('READY'), { ad_auth_status: 'AUTHORIZED', auth_end_time: '2026-10-27 00:00:00' }, NOW, { snapshotDate: '2026-12-17' }).status).toBe('BOUND')
+  })
+})
+
+describe('petaIkatan', () => {
+  it('ikat/lepas terakhir per video yang menang; id dari target atau read-back', () => {
+    const m = petaIkatan([
+      { action_type: 'SPARK_UNBIND', executed_at: '2026-12-18T11:00:00Z', target: { video_id: '7550000000000000001' } },
+      { action_type: 'SPARK_BIND', executed_at: '2026-12-18T10:00:00Z', target: { video_id: '7550000000000000001' } },
+      { action_type: 'SPARK_BIND', executed_at: '2026-12-18T10:00:00Z', target: {}, execution_result: { read_back: { item_id: '7550000000000000002' } } },
+      { action_type: 'SPARK_BIND', executed_at: '2026-12-18T10:00:00Z', target: { video_id: null } },
+    ])
+    expect(Object.fromEntries(m)).toEqual({ '7550000000000000001': 'UNBIND', '7550000000000000002': 'BIND' })
+  })
+  it('statusForPikat: BIND → BOUND tanpa tanggal lama; UNBIND → PENDING', () => {
+    const r = { video_id: '7550000000000000001', spark_code: '#k', status: 'BOUND' }
+    expect(statusForPikat(r, { ad_auth_status: 'AUTHORIZED', auth_end_time: '2027-01-01 00:00:00' }, 0, { ikatan: 'UNBIND' }).status).toBe('PENDING')
+    expect(statusForPikat({ ...r, status: 'READY' }, null, 0, { ikatan: 'BIND' })).toMatchObject({ status: 'BOUND', authEndTime: null })
+  })
+  it('vonis BOUND dibanding jam potret diambil bila ada', () => {
+    const r = { video_id: '7550000000000000001', spark_code: '#k', status: 'BOUND', decided_at: '2026-12-18T05:00:00Z' }
+    const opt = { snapshotDate: '2026-12-17', capturedAt: '2026-12-18T00:32:59Z' }
+    expect(statusForPikat(r, null, 0, opt).status).toBe('BOUND')
+    expect(statusForPikat({ ...r, decided_at: '2026-12-18T00:10:00Z' }, null, 0, opt).status).toBe('PENDING')
   })
 })
 

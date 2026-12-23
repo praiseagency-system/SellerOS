@@ -7,6 +7,7 @@
 // WAJIB sesi Supabase + origin dikenal + batas laju (api/_lib/guard.js).
 import { guard, parseBody } from '../_lib/guard.js'
 import { connectionOrRespond } from '../_lib/tiktokToken.js'
+import { requestOfficial, isOfficialAuthError, PERMISSION_DENIED } from '../../src/gmvmax/providers/tiktokOfficial.mjs'
 
 const MCP_URL = 'https://business-api.tiktok.com/open_mcp/tt-ads-mcp-layer'
 
@@ -33,8 +34,28 @@ async function mcpPost(token, body) {
   return { status: res.status, data, raw: txt.slice(0, 200) }
 }
 
-// Handshake + tools/call tool_execute — pola sama dengan advertisers.js.
+// Pesan TikTok yang berarti token akses/refresh tak berlaku (bukan auth_code
+// spark, yang ditolak dgn pesan lain mis. "Post code is incorrect").
+export const isTokenRejection = (msg) => /\b(access|refresh)[ _]?token\b.*\b(expired|invalid|revoked|not exist)/i.test(String(msg || ''))
+  || /\binvalid (access|refresh)[ _]?token\b/i.test(String(msg || ''))
+
+// Marketing API resmi. Tanpa retry: jalur ini juga dipakai aksi TULIS.
+async function callOfficialTool(official, toolName, params) {
+  const { http, payload } = await requestOfficial({ ...official, toolName, params })
+  if (isOfficialAuthError(http, payload?.code)) return { error: 'auth', error_description: 'Token Marketing API ditolak — sambungkan ulang API resmi di Pengaturan → Integrasi.', code: payload?.code, http: 401 }
+  if (!payload) return { error: 'tiktok_error', error_description: `respons TikTok tak terbaca (${http})`, http: 502 }
+  if (payload.code !== 0) {
+    const hint = Number(payload.code) === PERMISSION_DENIED ? ' (cek izin app di TikTok for Business Developers)' : ''
+    return { error: 'tiktok_error', error_description: `${payload.message || `code ${payload.code}`}${hint}`, code: payload.code, http: 502 }
+  }
+  return { data: payload.data }
+}
+
+// `token` = string (MCP) atau { token, advertiserIds } (API resmi) — keduanya
+// berasal dari conn.access_token hasil api/_lib/tiktokToken.js.
+// MCP: handshake + tools/call tool_execute.
 export async function callBusinessTool(token, toolName, params) {
+  if (token && typeof token === 'object') return callOfficialTool(token, toolName, params)
   const init = await mcpPost(token, { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'selleros', version: '1' } } })
   if (init.status === 401) return { error: 'auth', error_description: 'Token kedaluwarsa/invalid — perbarui token atau sambungkan ulang.', http: 401 }
   if (init.status !== 200 || !init.data?.result) return { error: 'mcp_init', error_description: `initialize gagal (${init.status})${init.raw ? `: ${init.raw}` : ''}`, http: 502 }
@@ -46,7 +67,14 @@ export async function callBusinessTool(token, toolName, params) {
   let payload
   try { payload = text ? JSON.parse(text) : null } catch { payload = null }
   if (!payload) return { error: 'mcp_error', error_description: `respons tak terbaca (${r.status})${r.raw ? `: ${r.raw}` : ''}`, http: 502 }
-  if (payload.code !== 0) return { error: 'tiktok_error', error_description: payload.message || `code ${payload.code}`, code: payload.code, http: 502 }
+  if (payload.code !== 0) {
+    // TikTok kadang menolak TOKEN lewat payload (HTTP 200, code≠0), bukan 401 —
+    // mis. "refresh token expired". Itu galat SAMBUNGAN, bukan kode/data yang
+    // salah: dulu tercatat tiktok_error sehingga pemeriksa spark mencap ±946
+    // kode Asterixsty "tidak valid" (2 Des 2026) padahal kodenya sah.
+    if (isTokenRejection(payload.message)) return { error: 'auth', error_description: `Token TikTok ditolak: ${payload.message}`, code: payload.code, http: 401 }
+    return { error: 'tiktok_error', error_description: payload.message || `code ${payload.code}`, code: payload.code, http: 502 }
+  }
   return { data: payload.data }
 }
 
@@ -106,13 +134,23 @@ export default async function handler(req, res) {
         const store = (sl.data?.store_list || []).find(s => String(s.store_id) === storeId)
         bcId = store?.store_authorized_bc_id || null
       }
+      let token = access_token
       const products = []
       for (let page = 1; page <= 10; page++) {
-        const r = await callBusinessTool(access_token, 'store_product_get', {
+        const fetchPage = () => callBusinessTool(token, 'store_product_get', {
           advertiser_id: String(advertiser_id), store_id: storeId,
           ...(bcId ? { bc_id: bcId } : {}),
           filtering: { ad_creation_eligible: 'GMV_MAX' }, page, page_size: 100,
         })
+        let r = await fetchPage()
+        // Izin TikTok Shop app belum disetujui (40001) → pakai koneksi MCP lama
+        // bila ada. Begitu izinnya turun, jalur ini tak tersentuh lagi.
+        if (Number(r.code) === PERMISSION_DENIED && typeof token === 'object') {
+          const mcp = await connectionOrRespond(res, auth.token, body.workspace_id, { mcpOnly: true })
+          if (!mcp) return
+          token = mcp.access_token
+          r = await fetchPage()
+        }
         if (r.error) { res.status(r.http).json(r); return }
         const items = r.data?.store_products || []
         products.push(...items)

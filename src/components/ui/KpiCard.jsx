@@ -24,20 +24,23 @@ export function Delta({ cur, prev, fmt = fmtRpRingkas, goodDown = false, percent
   const d = deltaInfo(cur, prev, { goodDown })
   if (!d) return null
   if (d.arah === 'sama') {
-    return <p className={`text-[11px] font-medium text-ink-faint leading-tight ${className}`}>— Sama</p>
+    return <p className={`text-2xs font-medium text-ink-faint leading-tight ${className}`}>— Sama</p>
   }
   return (
-    <p className={`text-[11px] font-semibold tabular-nums leading-tight ${d.baik ? 'text-up' : 'text-down'} ${className}`}>
-      {d.arah === 'naik' ? '▲' : '▼'} {fmt(d.selisih)}
+    <p className={`text-2xs font-semibold num leading-tight ${d.baik ? 'text-up' : 'text-down'} ${className}`}>
+      <span aria-hidden="true">{d.arah === 'naik' ? '▲' : '▼'}</span>
+      <span className="sr-only">{d.arah === 'naik' ? 'Naik' : 'Turun'}</span> {fmt(d.selisih)}
       {percent && d.persen != null && ` (${d.persen.toFixed(1).replace('.', ',')}%)`}
     </p>
   )
 }
 
+// `hero` = KPI utama halaman (mis. Total GMV): angka 32px dan kartu melebar
+// dua kolom — satu titik fokus, bukan 8 kartu identik (audit UI 2026-12-20).
 export default function KpiCard({
   icon, tone = 'blue', label, value, valueTitle, sub,
   cur, prev, fmtDelta, goodDown = false, delta,
-  onClick, className = '',
+  onClick, hero = false, className = '',
 }) {
   const Wrap = onClick ? 'button' : 'div'
   return (
@@ -53,7 +56,12 @@ export default function KpiCard({
       <div className="min-w-0 flex-1">
         <p className="text-xs font-medium text-ink-muted leading-tight">{label}</p>
         {/* valueTitle: angka penuh sebagai tooltip saat `value` diringkas (Rp 12,3 Jt) */}
-        <p title={valueTitle} className="text-lg font-bold text-ink-strong mt-0.5 leading-tight tabular-nums [overflow-wrap:anywhere]">{value}</p>
+        {/* Angka tidak dipatahkan di tengah ("Rp 12,3 / Jt"); bila tak muat,
+            dipotong dengan elipsis dan angka penuh tetap ada di tooltip. */}
+        <p title={valueTitle ?? (typeof value === 'string' ? value : undefined)}
+          className={`font-bold text-ink-strong mt-1 leading-tight num whitespace-nowrap truncate ${
+            hero ? 'text-2xl sm:text-hero' : 'text-xl sm:text-2xl'
+          }`}>{value}</p>
         {sub && <p className="text-xs text-ink-faint mt-0.5">{sub}</p>}
         <div className="mt-1 empty:hidden">
           {delta !== undefined

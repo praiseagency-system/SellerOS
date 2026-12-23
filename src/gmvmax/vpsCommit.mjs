@@ -27,8 +27,7 @@ import { createClient } from '@supabase/supabase-js'
 import { classifyAuth, authEvent, isBlocking } from './runtime/authState.mjs'
 import { resolveSnapshotDate, tzEvidence } from './runtime/jakartaDate.mjs'
 import { safeLog, registerSecret } from './runtime/redact.mjs'
-import { TikTokMcpProvider } from './providers/tiktokMcp.mjs'
-import { loadMcpTokenFromSupabase } from './providers/supabaseTokenStore.mjs'
+import { loadTiktokProvider } from './providers/loadProvider.mjs'
 import { runSync } from './engine.mjs'
 import { writeSnapshot, writeSnapshotVersioned } from './writer.mjs'
 import { loadOldSnapshot, compareParity } from './parity.mjs'
@@ -36,8 +35,7 @@ import { acquireLock, releaseLock } from './lock.mjs'
 import { makeRunId } from './reporter.mjs'
 import { findDuplicateIdentities } from './identity.mjs'
 import { findAdvertiser, eligibleAdvertisers, groupByWorkspace } from './advertisers.mjs'
-import { advertiserTargetsForDate } from './sourceModel.mjs'
-import { loadEligibleConnections } from './connections.mjs'
+import { loadEligibleConnections, loadDateEffectiveTargets } from './connections.mjs'
 import { captureCurrentState, isLatestBusinessDate } from './currentStateCapture.mjs'
 import { logSettingChanges } from './settingsChangeLog.mjs'
 import { runGapFill, gapFillDaysFromEnv } from './gapFill.mjs'
@@ -87,10 +85,10 @@ async function processWorkspace({ sb, workspaceId, entries, date, dryRun, now, m
   // Token per-WORKSPACE (satu utk semua advertiser workspace ini) — self-refresh.
   let provider
   try {
-    const t = await loadMcpTokenFromSupabase({ supabase: sb, workspaceId })
+    const t = await loadTiktokProvider({ supabase: sb, workspaceId })
     registerSecret(t.accessToken)
-    safeLog({ event: 'TOKEN_SOURCE', source: t.source, workspace_id: workspaceId, advertiser_ids: advIds, expiresAt: new Date(t.expiresAt).toISOString() })
-    provider = new TikTokMcpProvider({ token: t.accessToken, serverUrl: t.serverUrl, expiresAt: t.expiresAt })
+    safeLog({ event: 'TOKEN_SOURCE', source: t.source, workspace_id: workspaceId, advertiser_ids: advIds, expiresAt: t.expiresAt ? new Date(t.expiresAt).toISOString() : null })
+    provider = t.provider
     const cls = classifyAuth(t.expiresAt, now, { selfRenewing: !!t.canSelfRenew }); const aev = authEvent(cls)
     safeLog({ ...aev, workspace_id: workspaceId }, aev.level === 'info' ? console.log : console.error)
     if (isBlocking(cls.state)) {
@@ -286,17 +284,6 @@ async function recordSyncRun(sb, r, date, mode = 'commit') {
   }
 }
 
-// Muat gmvmax_tenant_advertisers (SEMUA baris — resolver perlu yang
-// inactive+effective_to utk hitung jendela). Dimuat sekali per run lalu di-resolve
-// per tanggal oleh advertiserTargetsForDate: HANYA advertiser aktif pada tanggal
-// itu yang jadi target; 7214 pasca-migrasi jadi historical (dikeluarkan). READ-ONLY.
-async function loadTenantAdvertiserRows(sb) {
-  const { data, error } = await sb.from('gmvmax_tenant_advertisers')
-    .select('workspace_id,store_id,advertiser_id,advertiser_role,is_active,metadata,priority')
-  if (error) throw new Error(`TENANT_ADVERTISERS_LOAD_FAILED: ${error.message}`)
-  return data || []
-}
-
 async function main() {
   const args = parseArgs(process.argv.slice(2))
   const dryRun = args['dry-run'] === true
@@ -323,13 +310,16 @@ async function main() {
   //   default 'registry' → advertisers.mjs (perilaku produksi sekarang; flip SETELAH gate).
   // Sebagai fungsi tanggal: penambal menanyakan target untuk tanggal LAMPAU, dan
   // di sumber 'membership' jawabannya bisa berbeda dari hari ini (date-effective).
-  let membershipRows = null, connectionTargets = null
+  // Hasil per tanggal di-cache: penambal bisa menanyakan tanggal yang sama lebih
+  // dari sekali (sekali per workspace).
+  let connectionTargets = null
+  const membershipByDate = new Map()
   const targetsFor = async (d) => {
     if (args.advertiser) return [findAdvertiser(args.advertiser)]
     if (tenantSource === 'connections') return (connectionTargets ??= await loadEligibleConnections(sb))
-    if (tenantSource === 'membership') { // date-effective (7214 out pasca-migrasi)
-      membershipRows ??= await loadTenantAdvertiserRows(sb)
-      return advertiserTargetsForDate(membershipRows, d)
+    if (tenantSource === 'membership') { // date-effective (7214 out pasca-migrasi) + koneksi baru tanpa keanggotaan
+      if (!membershipByDate.has(d)) membershipByDate.set(d, await loadDateEffectiveTargets(sb, d))
+      return membershipByDate.get(d)
     }
     return eligibleAdvertisers()
   }

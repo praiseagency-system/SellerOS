@@ -1,4 +1,6 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useRef } from 'react'
+import useDialogA11y from './ui/useDialogA11y'
+import { fmtPersen } from '../utils/format'
 import { Search, X, Package, Truck } from 'lucide-react'
 import { ONGKIR_FEE_DATA } from '../utils/ongkirFeeData'
 
@@ -53,17 +55,22 @@ export default function OngkirPicker({ onSelect, onClose }) {
     onClose()
   }
 
+  const dlgRef = useRef(null)
+  useDialogA11y(dlgRef, onClose)
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-      <div className="bg-surface w-full max-w-3xl rounded-2xl border border-line/10 shadow-2xl flex flex-col max-h-[85vh]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm" onClick={onClose}>
+      {/* Dialog: Escape menutup, fokus terkunci di dalam (audit UI 2026-12-20). */}
+      <div ref={dlgRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="picker-judul" onClick={e => e.stopPropagation()}
+        className="outline-none bg-surface w-full max-w-3xl rounded-2xl border border-line/10 shadow-2xl flex flex-col max-h-[85vh]">
 
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-line/8 flex-shrink-0">
           <div>
-            <h2 className="font-semibold text-ink-strong">Pilih Fee Kategori Ongkir</h2>
+            <h2 id="picker-judul" className="font-semibold text-ink-strong">Pilih Fee Kategori Ongkir</h2>
             <p className="text-xs text-ink-faint mt-0.5">Biaya Layanan GO XTRA — berlaku mulai 2 Mei 2026</p>
           </div>
-          <button onClick={onClose} className="text-ink-muted hover:text-ink transition-colors">
+          <button type="button" onClick={onClose} aria-label="Tutup" className="text-ink-muted hover:text-ink transition-colors">
             <X className="w-5 h-5" />
           </button>
         </div>
@@ -73,11 +80,11 @@ export default function OngkirPicker({ onSelect, onClose }) {
           <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-ink-muted">
             <span className="flex items-center gap-1.5">
               <Package className="w-3.5 h-3.5 text-blue-400" />
-              <span><span className="font-semibold text-blue-400">Ukuran Biasa</span> — berat &lt; 5kg &amp; dimensi &lt; 60cm / 20.000cm³  (maks. Rp40.000/produk)</span>
+              <span><span className="font-semibold text-blue-400">Ukuran Biasa</span> — berat &lt; 5kg &amp; dimensi &lt; 60cm / 20.000cm³  (maks. Rp 40.000/produk)</span>
             </span>
             <span className="flex items-center gap-1.5">
               <Truck className="w-3.5 h-3.5 text-orange-400" />
-              <span><span className="font-semibold text-orange-400">Ukuran Khusus</span> — berat ≥ 5kg atau dimensi ≥ 60cm / 20.000cm³  (maks. Rp60.000/produk)</span>
+              <span><span className="font-semibold text-orange-400">Ukuran Khusus</span> — berat ≥ 5kg atau dimensi ≥ 60cm / 20.000cm³  (maks. Rp 60.000/produk)</span>
             </span>
           </div>
         </div>
@@ -85,16 +92,17 @@ export default function OngkirPicker({ onSelect, onClose }) {
         {/* Search bar */}
         <div className="px-4 py-3 border-b border-line/8 flex-shrink-0">
           <div className="relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-faint" />
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-faint" aria-hidden="true" />
             <input
               value={search}
               onChange={e => setSearch(e.target.value)}
-              placeholder="Cari produk di semua kategori..."
-              className="w-full bg-fill/5 border border-line/10 rounded-xl pl-9 pr-4 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-orange-500/40"
-              autoFocus
+              placeholder="Cari produk di semua kategori…"
+              className="w-full bg-fill/5 border border-line/10 rounded-xl pl-9 pr-4 py-2 text-base sm:text-sm text-ink focus:outline-none focus:ring-2 focus:ring-orange-500/40"
+              aria-label="Cari kategori"
+              data-autofocus=""
             />
             {isSearching && (
-              <button onClick={() => setSearch('')} className="absolute right-3 top-1/2 -translate-y-1/2 text-ink-faint hover:text-ink">
+              <button type="button" onClick={() => setSearch('')} aria-label="Hapus pencarian" className="absolute right-3 top-1/2 -translate-y-1/2 text-ink-faint hover:text-ink">
                 <X className="w-3.5 h-3.5" />
               </button>
             )}
@@ -173,9 +181,9 @@ function ItemCard({ item, onPick, showBreadcrumb = false }) {
   const [expanded, setExpanded] = useState(false)
   const visibleTags = expanded ? item.tags : item.tags.slice(0, 6)
   return (
-    <div className="rounded-xl border border-line/8 p-3 hover:border-orange-500/20 hover:bg-orange-500/3 transition-all">
+    <div className="rounded-xl border border-line/8 p-3 hover:border-orange-500/20 hover:bg-orange-500/3 transition-colors">
       {showBreadcrumb && (
-        <p className="text-[11px] text-ink-faint mb-1.5">{item._mainLabel} › {item._subLabel}</p>
+        <p className="text-2xs text-ink-faint mb-1.5">{item._mainLabel} › {item._subLabel}</p>
       )}
 
       <p className="text-sm font-medium text-ink leading-snug mb-2.5">{item.label}</p>
@@ -185,8 +193,8 @@ function ItemCard({ item, onPick, showBreadcrumb = false }) {
         {/* Biasa */}
         <div className="flex items-center gap-2 flex-1">
           <div className="text-center min-w-[3.5rem]">
-            <p className="text-[10px] text-ink-faint leading-none mb-0.5">Biasa</p>
-            <p className="text-sm font-bold tabular-nums text-blue-400">{item.feeBiasa.toFixed(1)}%</p>
+            <p className="text-2xs text-ink-faint leading-none mb-0.5">Biasa</p>
+            <p className="text-sm font-bold tabular-nums text-blue-400">{fmtPersen(item.feeBiasa, 1)}</p>
           </div>
           <button
             onClick={() => onPick(item, 'biasa')}
@@ -200,8 +208,8 @@ function ItemCard({ item, onPick, showBreadcrumb = false }) {
         {/* Khusus */}
         <div className="flex items-center gap-2 flex-1">
           <div className="text-center min-w-[3.5rem]">
-            <p className="text-[10px] text-ink-faint leading-none mb-0.5">Khusus</p>
-            <p className="text-sm font-bold tabular-nums text-orange-400">{item.feeKhusus.toFixed(1)}%</p>
+            <p className="text-2xs text-ink-faint leading-none mb-0.5">Khusus</p>
+            <p className="text-sm font-bold tabular-nums text-orange-400">{fmtPersen(item.feeKhusus, 1)}</p>
           </div>
           <button
             onClick={() => onPick(item, 'khusus')}
@@ -215,19 +223,19 @@ function ItemCard({ item, onPick, showBreadcrumb = false }) {
       {item.tags.length > 0 && (
         <div className="flex flex-wrap gap-1 mt-2.5">
           {visibleTags.map((tag, j) => (
-            <span key={j} className="text-[11px] bg-fill/8 text-ink-faint px-2 py-0.5 rounded-md">{tag}</span>
+            <span key={j} className="text-2xs bg-fill/8 text-ink-faint px-2 py-0.5 rounded-md">{tag}</span>
           ))}
           {!expanded && item.tags.length > 6 && (
             <button
               onClick={() => setExpanded(true)}
-              className="text-[11px] text-blue-400 hover:text-blue-300 px-1 transition-colors">
+              className="text-2xs text-blue-400 hover:text-blue-300 px-1 transition-colors">
               +{item.tags.length - 6} lainnya
             </button>
           )}
           {expanded && item.tags.length > 6 && (
             <button
               onClick={() => setExpanded(false)}
-              className="text-[11px] text-ink-faint hover:text-ink-muted px-1 transition-colors">
+              className="text-2xs text-ink-faint hover:text-ink-muted px-1 transition-colors">
               Sembunyikan
             </button>
           )}

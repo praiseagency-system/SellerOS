@@ -25,6 +25,13 @@ export function parseTikTokStats(html) {
     // statusCode 10204/10216 dsb. = video tak ada / privat.
     return detail && detail.statusCode && detail.statusCode !== 0 ? { status: 'notfound' } : { status: 'error' }
   }
+  // Video khusus iklan (bukan postingan publik): TikTok mengembalikan itemStruct
+  // KERANGKA — id ada, tapi tanpa stats/statsV2, tanpa author, createTime "0".
+  // Statistiknya memang tak pernah publik → notfound (dicek ulang 14 hari lagi),
+  // BUKAN blocked. Dulu dicap blocked: tak pernah disimpan, selalu di puncak
+  // antrean (tayangan iklannya terbesar) dan 4 di antaranya cukup menghentikan
+  // run tiap pagi (MAX_BLOCKED) — 9 Des 2026: 0 video diperbarui.
+  if (!it.stats && !it.statsV2 && !it.author && !(Number(it.createTime) > 0)) return { status: 'notfound', reason: 'hidden' }
   const a = it.stats || {}, b = it.statsV2 || {}
   const out = {
     status: 'ok',

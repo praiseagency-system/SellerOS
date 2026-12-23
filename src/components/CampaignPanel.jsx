@@ -5,6 +5,7 @@ import {
   Users, Eye, EyeOff, Bell, Check, ClipboardCheck, ClipboardList,
   Clock } from 'lucide-react'
 import Modal from './Modal'
+import { toast, confirmDialog, pesanError } from './ui/feedback'
 import { listCampaigns, saveCampaign, deleteCampaign, ensureShareToken, regenerateShareToken, updateApprovalSettings, setCampaignRegistration, setCampaignApprovals } from '../data/campaigns'
 import { getProfile } from '../data/identity'
 import {
@@ -249,13 +250,13 @@ export default function CampaignPanel({ products }) {
         : /periods/i.test(e?.message || '')
         ? 'Gagal menyimpan: kolom "periods" belum ada. Jalankan migrasi 0042_campaign_periods.sql di Supabase → SQL Editor.'
         : `Gagal menyimpan campaign.${e?.message ? `\n\n${e.message}` : ''}`
-      alert(msg)
+      toast.error(msg)
     }
   }
   // Sembunyikan/tampilkan satu campaign di portal client (kolom portal_hidden).
   async function handleTogglePortal(c) {
     try { await setCampaignPortalHidden(c.id, !c.portalHidden); await reload() }
-    catch (e) { console.error(e); alert('Gagal mengubah tampilan portal. Pastikan migrasi 0060 sudah dijalankan.') }
+    catch (e) { console.error(e); toast.error('Gagal mengubah tampilan portal. Pastikan migrasi 0060 sudah dijalankan.') }
   }
   // Simpan status pendaftaran ke marketplace (kolom registration, migrasi 0062).
   async function handleRegistration(c, form) {
@@ -264,7 +265,7 @@ export default function CampaignPanel({ products }) {
     catch (e) {
       console.error(e)
       const m = e?.message || ''
-      alert(/registration|column|schema cache/i.test(m)
+      toast.error(/registration|column|schema cache/i.test(m)
         ? 'Kolom "registration" belum ada. Jalankan migrasi 0062_campaign_registration.sql di Supabase → SQL Editor dulu.'
         : `Gagal menyimpan status pendaftaran.${m ? `\n\n${m}` : ''}`)
     }
@@ -275,13 +276,19 @@ export default function CampaignPanel({ products }) {
   async function handleSkuDecision(c, it, status) {
     const next = applySkuDecision(c.approvals, it, status, { email: selfEmail, name: selfName })
     try { await setCampaignApprovals(c.id, next); await reload() }
-    catch (e) { console.error(e); alert(`Gagal menyimpan keputusan.${e?.message ? `\n\n${e.message}` : ''}`) }
+    catch (e) { console.error(e); toast.error(pesanError('Gagal menyimpan keputusan.', e)) }
   }
 
-  async function handleDelete(id) {
-    if (!confirm('Hapus campaign ini?')) return
-    try { await deleteCampaign(id); await reload() }
-    catch (e) { console.error(e); alert('Gagal menghapus campaign.') }
+  async function handleDelete(c) {
+    const ok = await confirmDialog({
+      title: `Hapus campaign "${c.name || 'tanpa nama'}"?`,
+      message: 'Campaign, daftar SKU, dan keputusan persetujuannya dihapus. Link persetujuan untuk client ikut berhenti berfungsi.',
+      confirmLabel: 'Hapus campaign',
+      danger: true,
+    })
+    if (!ok) return
+    try { await deleteCampaign(c.id); await reload(); toast.success('Campaign dihapus.') }
+    catch (e) { console.error(e); toast.error(pesanError('Gagal menghapus campaign.', e)) }
   }
 
   // Editor full-page menggantikan daftar saat membuat/mengedit.
@@ -579,14 +586,16 @@ export default function CampaignPanel({ products }) {
                         className="p-1.5 rounded-lg text-ink-faint hover:text-blue-400 hover:bg-fill/8 transition-colors"><ExternalLink className="w-3.5 h-3.5" /></a>
                     )}
                     <RegisterButton c={c} needReg={needReg} onClick={() => setRegFor(c)} />
-                    <button title={c.portalHidden ? 'Disembunyikan dari portal client — klik untuk tampilkan' : 'Tampil di portal client — klik untuk sembunyikan'}
+                    <button type="button" title={c.portalHidden ? 'Disembunyikan dari portal client — klik untuk tampilkan' : 'Tampil di portal client — klik untuk sembunyikan'}
+                      aria-label={c.portalHidden ? 'Tampilkan di portal client' : 'Sembunyikan dari portal client'}
+                      aria-pressed={!c.portalHidden}
                       onClick={() => handleTogglePortal(c)}
                       className={`p-1.5 rounded-lg transition-colors hover:bg-fill/8 ${c.portalHidden ? 'text-amber-400' : 'text-ink-faint hover:text-blue-400'}`}>
                       {c.portalHidden ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                     </button>
-                    <button title="Bagikan untuk persetujuan" onClick={() => setSharing(c)} className="p-1.5 rounded-lg text-ink-faint hover:text-blue-400 hover:bg-fill/8 transition-colors"><Share2 className="w-3.5 h-3.5" /></button>
-                    <button title="Edit" onClick={() => setEditing(c)} className="p-1.5 rounded-lg text-ink-faint hover:text-ink hover:bg-fill/8 transition-colors"><Pencil className="w-3.5 h-3.5" /></button>
-                    <button title="Hapus" onClick={() => handleDelete(c.id)} className="p-1.5 rounded-lg text-ink-faint hover:text-red-400 hover:bg-red-500/10 transition-colors"><Trash2 className="w-3.5 h-3.5" /></button>
+                    <button type="button" title="Bagikan untuk persetujuan" aria-label="Bagikan untuk persetujuan" onClick={() => setSharing(c)} className="p-1.5 rounded-lg text-ink-faint hover:text-blue-400 hover:bg-fill/8 transition-colors"><Share2 className="w-3.5 h-3.5" /></button>
+                    <button type="button" title="Edit" aria-label={`Edit campaign ${c.name || ''}`.trim()} onClick={() => setEditing(c)} className="p-1.5 rounded-lg text-ink-faint hover:text-ink hover:bg-fill/8 transition-colors"><Pencil className="w-3.5 h-3.5" /></button>
+                    <button type="button" title="Hapus" aria-label={`Hapus campaign ${c.name || ''}`.trim()} onClick={() => handleDelete(c)} className="p-1.5 rounded-lg text-ink-faint hover:text-red-400 hover:bg-red-500/10 transition-colors"><Trash2 className="w-3.5 h-3.5" /></button>
                   </div>
                 </div>
                 {open && (
@@ -920,7 +929,7 @@ function CampaignEditor({ initial, products, productMap, parentSuggestions = {},
                 <input type="date" value={p.end} min={p.start || undefined} onChange={e => setPeriodField(i, 'end', e.target.value)}
                   className="w-full bg-fill/5 border border-line/10 rounded-xl px-3 py-2.5 text-sm text-ink-strong focus:outline-none focus:ring-2 focus:ring-blue-600/50" />
                 <button type="button" onClick={() => removePeriod(i)} disabled={periods.length === 1}
-                  title="Hapus periode"
+                  title="Hapus periode" aria-label={`Hapus periode ${i + 1}`}
                   className="p-2 rounded-lg text-ink-faint hover:text-red-400 hover:bg-red-500/10 disabled:opacity-30 disabled:hover:text-ink-faint disabled:hover:bg-transparent transition-colors justify-self-start md:justify-self-center">
                   <X className="w-4 h-4" />
                 </button>
@@ -1039,7 +1048,7 @@ function CampaignEditor({ initial, products, productMap, parentSuggestions = {},
                   <div key={i} className="rounded-xl border border-line/10 bg-fill/5 p-3">
                     <div className="flex items-center justify-between mb-2">
                       <span className="text-[11px] font-semibold text-ink-muted">Voucher {i + 1}{(+v.discPct || 0) > 0 ? ` · Diskon ${(+v.discPct).toFixed(0)}%` : ''}</span>
-                      <button type="button" onClick={() => removeVoucher(i)} className="text-ink-faint hover:text-red-400"><X className="w-3.5 h-3.5" /></button>
+                      <button type="button" onClick={() => removeVoucher(i)} aria-label={`Hapus voucher ${i + 1}`} className="text-ink-faint hover:text-red-400"><X className="w-3.5 h-3.5" /></button>
                     </div>
                     <div className="flex flex-wrap items-end gap-2.5">
                       <NumField label="Diskon %" suffix="%" value={v.discPct} onChange={val => setVoucherField(i, 'discPct', val)} w="w-20" />
@@ -1157,7 +1166,7 @@ function CampaignEditor({ initial, products, productMap, parentSuggestions = {},
                         {its.length > activeItems(its).length && ` · ${its.length - activeItems(its).length} dikecualikan`}
                       </span>
                     </p>
-                    <button onClick={() => removeProduct(productId)} title="Hapus produk dari campaign" className="text-ink-faint hover:text-red-400 flex-shrink-0"><Trash2 className="w-4 h-4" /></button>
+                    <button type="button" onClick={() => removeProduct(productId)} title="Hapus produk dari campaign" aria-label="Hapus produk dari campaign" className="text-ink-faint hover:text-red-400 flex-shrink-0"><Trash2 className="w-4 h-4" /></button>
                   </div>
                   {activeItems(its).length === 0 && (
                     <p className="text-[11px] text-amber-300 mb-2">Semua varian dikecualikan — produk ini tidak diajukan ke client.</p>
@@ -1496,7 +1505,8 @@ function ShareApprovalModal({ campaign, onClose, onSaved }) {
     setCopied(true); setTimeout(() => setCopied(false), 1800)
   }
   async function regen() {
-    if (busy || !confirm('Buat link baru? Link lama akan berhenti berfungsi.')) return
+    if (busy) return
+    if (!(await confirmDialog({ title: 'Buat link persetujuan baru?', message: 'Link lama langsung berhenti berfungsi. Client yang memegang link lama perlu dikirimi link baru.', confirmLabel: 'Buat link baru', danger: true }))) return
     setBusy(true); setErr(null)
     try { const t = await regenerateShareToken(campaign.id); setShareUrl(`${window.location.origin}/approve?t=${t}`) }
     catch (e) { console.error(e); setErr(errMsg(e)) } finally { setBusy(false) }
@@ -1530,8 +1540,8 @@ function ShareApprovalModal({ campaign, onClose, onSaved }) {
           <div className="flex items-center gap-2">
             <input readOnly value={shareUrl} onFocus={e => e.target.select()}
               className="flex-1 min-w-0 bg-fill/5 border border-line/10 rounded-xl px-3 py-2 text-[11px] text-ink-muted focus:outline-none" />
-            <button type="button" onClick={copyLink} title="Salin" className="p-2 rounded-xl border border-line/15 text-ink-faint hover:text-ink hover:border-line/30 transition-colors"><Copy className="w-3.5 h-3.5" /></button>
-            <button type="button" onClick={regen} disabled={busy} title="Buat link baru (cabut link lama)" className="p-2 rounded-xl border border-line/15 text-ink-faint hover:text-ink hover:border-line/30 transition-colors"><RefreshCw className="w-3.5 h-3.5" /></button>
+            <button type="button" onClick={copyLink} title="Salin" aria-label="Salin link" className="p-2 rounded-xl border border-line/15 text-ink-faint hover:text-ink hover:border-line/30 transition-colors"><Copy className="w-3.5 h-3.5" /></button>
+            <button type="button" onClick={regen} disabled={busy} title="Buat link baru (cabut link lama)" aria-label="Buat link baru (cabut link lama)" className="p-2 rounded-xl border border-line/15 text-ink-faint hover:text-ink hover:border-line/30 transition-colors"><RefreshCw className="w-3.5 h-3.5" /></button>
           </div>
         )}
         <div className="flex items-center justify-end gap-2 pt-1">
@@ -1789,7 +1799,8 @@ function PortalShareModal({ onClose }) {
     setCopied(true); setTimeout(() => setCopied(false), 1800)
   }
   async function regen() {
-    if (busy || !confirm('Buat link portal baru? Link lama akan berhenti berfungsi.')) return
+    if (busy) return
+    if (!(await confirmDialog({ title: 'Buat link portal baru?', message: 'Link portal lama langsung berhenti berfungsi. Client yang memegang link lama perlu dikirimi link baru.', confirmLabel: 'Buat link baru', danger: true }))) return
     setBusy(true); setErr(null)
     try { setUrl(linkOf(await regeneratePortalToken())) }
     catch (e) { console.error(e); setErr(errMsg(e)) } finally { setBusy(false) }
@@ -1829,8 +1840,8 @@ function PortalShareModal({ onClose }) {
             <div className="flex items-center gap-2">
               <input readOnly value={url} onFocus={e => e.target.select()}
                 className="flex-1 min-w-0 bg-fill/5 border border-line/10 rounded-xl px-3 py-2 text-[11px] text-ink-muted focus:outline-none" />
-              <button type="button" onClick={copyLink} title="Salin" className="p-2 rounded-xl border border-line/15 text-ink-faint hover:text-ink hover:border-line/30 transition-colors"><Copy className="w-3.5 h-3.5" /></button>
-              <button type="button" onClick={regen} disabled={busy} title="Buat link baru (cabut link lama)" className="p-2 rounded-xl border border-line/15 text-ink-faint hover:text-ink hover:border-line/30 transition-colors"><RefreshCw className="w-3.5 h-3.5" /></button>
+              <button type="button" onClick={copyLink} title="Salin" aria-label="Salin link" className="p-2 rounded-xl border border-line/15 text-ink-faint hover:text-ink hover:border-line/30 transition-colors"><Copy className="w-3.5 h-3.5" /></button>
+              <button type="button" onClick={regen} disabled={busy} title="Buat link baru (cabut link lama)" aria-label="Buat link baru (cabut link lama)" className="p-2 rounded-xl border border-line/15 text-ink-faint hover:text-ink hover:border-line/30 transition-colors"><RefreshCw className="w-3.5 h-3.5" /></button>
             </div>
           )}
           <div className="flex items-center justify-end gap-2 pt-1">

@@ -102,6 +102,7 @@ function RailButton({ icon: Icon, label, active, soft, onClick, btnRef }) {
       ref={btnRef}
       onClick={onClick}
       aria-label={label}
+      aria-current={active ? 'page' : undefined}
       title={label}
       className={`flex items-center justify-center w-11 h-11 mx-auto rounded-xl transition-colors ${
         active ? 'bg-accent text-white shadow-card'
@@ -120,6 +121,7 @@ function TopItem({ item, label, active, collapsed, onClick }) {
   return (
     <button
       onClick={onClick}
+      aria-current={active ? 'page' : undefined}
       className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-semibold text-left transition-colors ${
         active ? 'bg-accent text-white shadow-card' : 'text-ink hover:bg-fill/5'
       }`}
@@ -135,8 +137,9 @@ function ChildItem({ item, label, sub, active, onClick, small = false }) {
   return (
     <button
       onClick={onClick}
+      aria-current={active ? 'page' : undefined}
       className={`relative w-full flex items-center gap-2.5 rounded-lg text-left font-medium transition-colors ${
-        small ? 'px-2.5 py-1.5 text-[13px]' : 'px-2.5 py-[7px] text-sm'
+        small ? 'px-2.5 py-1.5 text-body-sm' : 'px-2.5 py-[7px] text-sm'
       } ${active ? 'tone-accent' : 'text-ink-muted hover:bg-fill/5 hover:text-ink'}`}
     >
       {active && !small && <span className="absolute -left-[11px] w-0.5 h-5 bg-accent rounded-full" aria-hidden="true" />}
@@ -203,7 +206,7 @@ function NavGroup({ group, t, currentPage, collapsed, open, onToggle, openSubs, 
             onMouseLeave={closeFlySoon}
             className="min-w-[220px] max-h-[80vh] overflow-y-auto bg-surface border border-line/10 rounded-xl shadow-pop py-1.5 px-1.5"
           >
-            <p className="px-2.5 pt-0.5 pb-1.5 text-[10px] font-semibold text-ink-faint uppercase tracking-wider">{label}</p>
+            <p className="px-2.5 pt-0.5 pb-1.5 text-2xs font-semibold text-ink-faint uppercase tracking-wider">{label}</p>
             <div className="space-y-0.5">
               {group.items.map(it => it.children ? (
                 <div key={it.id} className="pt-1">
@@ -300,15 +303,15 @@ function SidebarFooter({ collapsed, onNavigate, setMobileOpen }) {
         <button onClick={openProfile} className="flex items-center gap-2.5 flex-1 min-w-0 text-left rounded-lg" title="Buka profil">
           <UserAvatar user={user} profile={profile} />
           <span className="min-w-0">
-            <span className="block text-[12px] font-semibold text-ink-strong truncate leading-tight">{name}</span>
-            <span className="block text-[10px] text-ink-faint truncate leading-tight">{user.email}</span>
+            <span className="block text-xs font-semibold text-ink-strong truncate leading-tight">{name}</span>
+            <span className="block text-2xs text-ink-faint truncate leading-tight">{user.email}</span>
           </span>
         </button>
         {logout}
       </div>
       <div className="flex items-center justify-between px-2 mt-1">
-        <p className="text-[10px] text-ink-faint">by Praise · SellerOS</p>
-        <span className="w-1.5 h-1.5 rounded-full bg-green-500" title="Sistem online" />
+        <p className="text-2xs text-ink-faint">by Praise · SellerOS</p>
+        <span className="w-1.5 h-1.5 rounded-full bg-success" title="Sistem online" role="img" aria-label="Sistem online" />
       </div>
     </div>
   )
@@ -333,7 +336,7 @@ function SidebarContent({
         </div>
         {!collapsed && (
           <div className="min-w-0 flex-1">
-            <p className="text-[10px] font-bold text-ink-faint uppercase tracking-[0.15em] truncate leading-tight">SellerOS</p>
+            <p className="text-2xs font-bold text-ink-faint uppercase tracking-[0.15em] truncate leading-tight">SellerOS</p>
             <p className="text-[13px] font-bold text-ink-strong leading-tight tracking-tight truncate">Seller Operating System</p>
           </div>
         )}
@@ -367,7 +370,7 @@ function SidebarContent({
       </div>
 
       {/* Nav */}
-      <nav className={`flex-1 py-3 overflow-y-auto space-y-0.5 ${collapsed ? 'px-2' : 'px-3'}`}>
+      <nav aria-label="Menu utama" className={`flex-1 py-3 overflow-y-auto space-y-0.5 ${collapsed ? 'px-2' : 'px-3'}`}>
         {NAV.filter(g => g.flat).flatMap(g => g.items).map(item => (
           <TopItem key={item.id} item={item} collapsed={collapsed} label={t(`nav.${item.id}.label`)}
             active={currentPage === item.id} onClick={() => go(item.id)} />
@@ -398,6 +401,7 @@ function SidebarContent({
         ) : (
           <button
             onClick={() => go('settings')}
+            aria-current={currentPage === 'settings' ? 'page' : undefined}
             className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold uppercase tracking-wider text-left transition-colors ${
               currentPage === 'settings' ? 'tone-accent' : 'text-ink-faint hover:text-ink-muted hover:bg-fill/5'
             }`}
@@ -483,6 +487,9 @@ export default function Layout({
     // Tinggi shell dikunci ke viewport (h-screen + overflow-hidden) agar sidebar
     // TETAP di tempat; hanya <main> yang scroll (overflow-auto).
     <div className="app-glow flex h-screen overflow-hidden bg-app text-ink">
+      {/* Lompat ke konten: pengguna keyboard tidak perlu menelusuri ±20 item
+          menu di tiap halaman. */}
+      <a href="#konten-utama" className="skip-link">Lompat ke konten</a>
       {/* Desktop sidebar */}
       <aside
         className={`hidden lg:flex flex-col glass-panel border-r border-line/10 relative z-10 transition-[width] duration-200 ${
@@ -503,13 +510,14 @@ export default function Layout({
 
       {/* Mobile sidebar overlay */}
       {mobileOpen && (
-        <div className="lg:hidden fixed inset-0 z-50 flex">
+        <div className="lg:hidden fixed inset-0 z-50 flex" role="dialog" aria-modal="true" aria-label="Menu"
+          onKeyDown={e => { if (e.key === 'Escape') setMobileOpen(false) }}>
           {/* Drawer solid (bukan glass): overlay di atas konten, wajib opaque biar
               isi halaman tidak "berbayang" tembus. */}
           <div className="w-64 max-w-[85vw] bg-sidebar border-r border-line/10 flex flex-col">
             <SidebarContent {...sidebarProps} collapsed={false} toggleSidebar={null} onClose={() => setMobileOpen(false)} />
           </div>
-          <div className="flex-1 bg-black/60" onClick={() => setMobileOpen(false)} />
+          <div className="flex-1 bg-black/60" onClick={() => setMobileOpen(false)} aria-hidden="true" />
         </div>
       )}
 
@@ -518,7 +526,8 @@ export default function Layout({
         {/* Bar atas HANYA di mobile (seperti AppShell Pikat): menu + logo + lonceng.
             Di desktop tidak ada topbar — judul ada di dalam konten. */}
         <header className="lg:hidden flex items-center gap-3 px-4 h-14 border-b border-line/10 glass-panel flex-shrink-0">
-          <button onClick={() => setMobileOpen(true)} aria-label="Buka menu" className="text-ink-muted hover:text-ink">
+          <button onClick={() => setMobileOpen(true)} aria-label="Buka menu" aria-expanded={mobileOpen}
+            className="w-10 h-10 -ml-2 flex items-center justify-center rounded-lg text-ink-muted hover:text-ink">
             <Menu className="w-5 h-5" />
           </button>
           <div className="w-7 h-7 rounded-lg overflow-hidden flex-shrink-0 bg-gray-900 flex items-center justify-center">
@@ -532,7 +541,7 @@ export default function Layout({
         {/* Frame konten disamakan dgn web affiliate Praise (AppShell): satu
             container di SHELL — 1440px saat sidebar lebar, FULL saat sidebar
             ciut. Halaman tak lagi memasang max-w sendiri (kecuali form). */}
-        <main className="flex-1 overflow-auto">
+        <main id="konten-utama" tabIndex={-1} className="flex-1 overflow-auto outline-none">
           <HeaderSlotContext.Provider value={headerSlots}>
           <div className={`mx-auto w-full transition-[max-width] duration-200 ${sidebarOpen ? 'max-w-[1440px]' : 'max-w-none'}`}>
             <div className="px-4 sm:px-6 pt-5 sm:pt-6">

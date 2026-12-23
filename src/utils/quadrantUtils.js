@@ -1,45 +1,52 @@
+// Konfigurasi tampilan kuadran. KUNCI (1–4) adalah data — jangan diubah.
+//   label  — nama sumbu dalam huruf biasa; tampilkan HURUF BESAR lewat CSS
+//            `uppercase`, bukan menanam kapital di string (audit UI 2026-12-20).
+//   short  — nama yang bisa dibaca orang (dulu singkatan "HT · HC").
+//   axis   — singkatan sumbu lama, untuk ruang sangat sempit/tooltip.
+//   tone   — kelas `.q-tone-N` (index.css): latar tipis + teks berwarna yang
+//            lolos 4,5:1 di dark & light. Pakai ini untuk badge/header, BUKAN
+//            `color + '22'` (2,85–3,92:1 di terang).
+//   color  — hex untuk SVG (titik grafik, garis), bukan untuk teks kecil.
+// Q3 amber (dulu oranye #ea580c): hue-nya hanya 13,8° dari Q4 merah dan sama
+// dengan oranye Shopee.
 export const QUADRANT_CONFIG = {
   1: {
-    label: 'HIGH TRAFFIC · HIGH CONVERSION',
-    short: 'HT · HC',
+    label: 'High Traffic · High Conversion',
+    short: 'Bintang',
+    axis: 'HT · HC',
     desc: 'Produk terbaik — jaga stok & optimalkan iklan',
     color: '#16a34a',
-    bgLabel: 'bg-green-600',
-    textLabel: 'text-white',
-    rowHover: 'hover:bg-green-50',
+    tone: 'q-tone-1',
     fill: 'rgba(34,197,94,0.08)',
     position: 'top-right',
   },
   2: {
-    label: 'LOW TRAFFIC · HIGH CONVERSION',
-    short: 'LT · HC',
+    label: 'Low Traffic · High Conversion',
+    short: 'Butuh Traffic',
+    axis: 'LT · HC',
     desc: 'Konversi bagus — naikkan traffic dengan iklan',
     color: '#0891b2',
-    bgLabel: 'bg-cyan-500',
-    textLabel: 'text-white',
-    rowHover: 'hover:bg-cyan-50',
+    tone: 'q-tone-2',
     fill: 'rgba(6,182,212,0.08)',
     position: 'bottom-right',
   },
   3: {
-    label: 'HIGH TRAFFIC · LOW CONVERSION',
-    short: 'HT · LC',
+    label: 'High Traffic · Low Conversion',
+    short: 'Perbaiki Listing',
+    axis: 'HT · LC',
     desc: 'Traffic tinggi tapi tidak convert — perbaiki listing',
-    color: '#ea580c',
-    bgLabel: 'bg-orange-500',
-    textLabel: 'text-white',
-    rowHover: 'hover:bg-orange-50',
-    fill: 'rgba(249,115,22,0.08)',
+    color: '#d97706',
+    tone: 'q-tone-3',
+    fill: 'rgba(245,158,11,0.08)',
     position: 'top-left',
   },
   4: {
-    label: 'LOW TRAFFIC · LOW CONVERSION',
-    short: 'LT · LC',
+    label: 'Low Traffic · Low Conversion',
+    short: 'Evaluasi',
+    axis: 'LT · LC',
     desc: 'Performa rendah — evaluasi atau discontinue',
     color: '#dc2626',
-    bgLabel: 'bg-red-500',
-    textLabel: 'text-white',
-    rowHover: 'hover:bg-red-50',
+    tone: 'q-tone-4',
     fill: 'rgba(239,68,68,0.06)',
     position: 'bottom-left',
   },

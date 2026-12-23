@@ -1,4 +1,6 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useRef } from 'react'
+import useDialogA11y from './ui/useDialogA11y'
+import { fmtPersen } from '../utils/format'
 import { Search, X } from 'lucide-react'
 import { TIKTOK_FEE_DATA, tiktokPlatformRate } from '../utils/tiktokFeeData'
 
@@ -41,45 +43,50 @@ export default function TikTokPicker({ isMall, gmvMax, gxp, onSelect, onClose })
     const total = platform + sub.dinamis
     return (
       <button onClick={() => pick(main, sub)}
-        className="w-full text-left rounded-xl border border-line/8 p-3 hover:border-blue-600/30 hover:bg-blue-600/5 transition-all">
-        {breadcrumb && <p className="text-[11px] text-ink-faint mb-1">{main.label}</p>}
+        className="w-full text-left rounded-xl border border-line/8 p-3 hover:border-blue-600/30 hover:bg-blue-600/5 transition-colors">
+        {breadcrumb && <p className="text-2xs text-ink-faint mb-1">{main.label}</p>}
         <div className="flex items-center justify-between gap-2">
           <span className="text-sm font-medium text-ink leading-snug">{sub.label}</span>
           <div className="flex items-center gap-2 flex-shrink-0">
-            {saving > 0.01 && <span className="text-[11px] text-green-400 tabular-nums">−{saving.toFixed(2)}%</span>}
-            <span className="text-sm font-bold tabular-nums text-blue-400">{total.toFixed(2)}%</span>
+            {saving > 0.01 && <span className="text-2xs text-green-400 tabular-nums">−{fmtPersen(saving, 2)}</span>}
+            <span className="text-sm font-bold tabular-nums text-blue-400">{fmtPersen(total, 2)}</span>
           </div>
         </div>
-        <p className="text-[11px] text-ink-faint mt-1 tabular-nums">
-          Platform {platform.toFixed(2)}% + Dinamis {sub.dinamis.toFixed(2)}%
+        <p className="text-2xs text-ink-faint mt-1 tabular-nums">
+          Platform {fmtPersen(platform, 2)} + Dinamis {fmtPersen(sub.dinamis, 2)}
         </p>
       </button>
     )
   }
 
+  const dlgRef = useRef(null)
+  useDialogA11y(dlgRef, onClose)
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-      <div className="bg-surface w-full max-w-3xl rounded-2xl border border-line/10 shadow-2xl flex flex-col max-h-[82vh]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm" onClick={onClose}>
+      {/* Dialog: Escape menutup, fokus terkunci di dalam (audit UI 2026-12-20). */}
+      <div ref={dlgRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="picker-judul" onClick={e => e.stopPropagation()}
+        className="outline-none bg-surface w-full max-w-3xl rounded-2xl border border-line/10 shadow-2xl flex flex-col max-h-[82vh]">
 
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-line/8 flex-shrink-0">
           <div>
-            <h2 className="font-semibold text-ink-strong">Pilih Kategori Komisi Dinamis</h2>
+            <h2 id="picker-judul" className="font-semibold text-ink-strong">Pilih Kategori Komisi Dinamis</h2>
             <p className="text-xs text-ink-faint mt-0.5">
               {isMall ? 'Mall' : 'Marketplace'} · skenario: <span className="text-blue-400">{scenLabel}</span> · berlaku 18 Mei 2026
             </p>
           </div>
-          <button onClick={onClose} className="text-ink-muted hover:text-ink transition-colors"><X className="w-5 h-5" /></button>
+          <button type="button" onClick={onClose} aria-label="Tutup" className="text-ink-muted hover:text-ink transition-colors"><X className="w-5 h-5" /></button>
         </div>
 
         {/* Search */}
         <div className="px-4 py-3 border-b border-line/8 flex-shrink-0">
           <div className="relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-faint" />
-            <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Cari kategori di semua klaster..."
-              className="w-full bg-fill/5 border border-line/10 rounded-xl pl-9 pr-4 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-blue-600/40" autoFocus />
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-faint" aria-hidden="true" />
+            <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Cari kategori di semua klaster…"
+              className="w-full bg-fill/5 border border-line/10 rounded-xl pl-9 pr-4 py-2 text-base sm:text-sm text-ink focus:outline-none focus:ring-2 focus:ring-blue-600/40" aria-label="Cari kategori" data-autofocus="" />
             {isSearching && (
-              <button onClick={() => setSearch('')} className="absolute right-3 top-1/2 -translate-y-1/2 text-ink-faint hover:text-ink"><X className="w-3.5 h-3.5" /></button>
+              <button type="button" onClick={() => setSearch('')} aria-label="Hapus pencarian" className="absolute right-3 top-1/2 -translate-y-1/2 text-ink-faint hover:text-ink"><X className="w-3.5 h-3.5" /></button>
             )}
           </div>
         </div>

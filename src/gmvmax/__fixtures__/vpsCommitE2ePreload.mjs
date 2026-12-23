@@ -98,6 +98,8 @@ function rest(u, init) {
   const body = () => JSON.parse(String(init.body))
 
   if (table === 'tiktok_connections' && method === 'GET') return json(200, [connections[eq('workspace_id')]].filter(Boolean))
+  // Belum ada koneksi Marketing API resmi → loadTiktokProvider memakai jalur MCP (yang di-retry).
+  if (table === 'tiktok_api_connections' && method === 'GET') return json(200, [])
   if (table === 'tiktok_connections' && method === 'PATCH') {
     const ws = eq('workspace_id')
     Object.assign(connections[ws], body()); record.patches.push(ws)

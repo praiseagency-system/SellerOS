@@ -8,6 +8,7 @@ import { getCurrentWorkspaceId } from '../utils/workspace'
 import { getConnection } from './tiktokConnection'
 import { addActionLog } from './gmvmaxActionLog'
 import { createApproval, decideApproval } from './gmvmaxApprovals'
+import { playFromInfo } from '../utils/sparkPlay'
 
 // Koneksi + advertiser aktif workspace (token dibaca via RLS owner).
 async function requireConn() {
@@ -26,6 +27,14 @@ export async function fetchSparkInfo(authCode) {
     workspace_id: conn.workspace_id, advertiser_id: conn.advertiser_id, op: 'info', auth_code: authCode,
   })
   return info // { item_id?, item_info?/video_info?, ... } — bentuk penuh dari TikTok
+}
+
+// Link MP4 untuk memutar video kode spark di dalam aplikasi (embed TikTok
+// menolak video ber-keranjang kuning). READ-ONLY, sama seperti pratinjau.
+export async function fetchSparkPlay(authCode, videoId) {
+  const play = playFromInfo(await fetchSparkInfo(authCode), videoId)
+  if (!play.ok) throw new Error(play.error_description)
+  return play
 }
 
 // Daftar Spark posts ter-otorisasi ke ad account (sumber kebenaran ikatan).
@@ -85,6 +94,18 @@ export async function executeSparkBind(approvalRow) {
   } catch { /* log gagal tak mengubah hasil */ }
 
   if (failMsg) { const e = new Error(failMsg); e.failed = true; throw e }
+
+  // Video ini juga ada di kotak "Kode dari Pikat" (mis. diikat lewat "Tambah kode")
+  // → tandai BOUND supaya kotak tak lagi menawarkannya sebagai "siap diikat".
+  // Pelengkap saja: status ke Pikat sudah dihitung dari approval EXECUTED.
+  const vid = approvalRow?.target?.video_id || result?.read_back?.item_id
+  if (vid) {
+    try {
+      await supabase.from('pikat_spark_inbox')
+        .update({ status: 'BOUND', approval_id: approvalRow.id, decided_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+        .eq('workspace_id', wsId).eq('video_id', String(vid)).in('status', ['NEW', 'READY'])
+    } catch { /* kotak gagal diperbarui tak mengubah hasil ikat */ }
+  }
   return result
 }
 

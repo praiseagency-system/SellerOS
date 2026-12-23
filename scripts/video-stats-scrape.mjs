@@ -21,6 +21,7 @@ import { readFileSync, existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseTikTokStats } from '../src/utils/tiktokStats.js'
+import { withRetry, isRetryableStatus } from '../src/utils/netRetry.js'
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..')
 const arg = (k) => process.argv.find(a => a === `--${k}` || a.startsWith(`--${k}=`))
@@ -29,7 +30,7 @@ const DRY = !!arg('dry-run')
 const MAX = Math.max(1, Number(argVal('max', process.env.VIDEO_STATS_MAX || 250)))
 const IDS = argVal('ids', null)
 const MIN_IMP = Number(process.env.VIDEO_STATS_MIN_IMP || 300)
-const FRESH_DAYS = 3, NOTFOUND_DAYS = 14, SNAPSHOTS = 14, MAX_BLOCKED = 4
+const FRESH_DAYS = 3, NOTFOUND_DAYS = 14, SNAPSHOTS = 14, MAX_BLOCKED = 4, MAX_DB_FAIL = 3
 const emit = (o) => process.stdout.write(JSON.stringify({ ts: new Date().toISOString(), event: 'VIDEO_STATS', ...o }) + '\n')
 const sleep = (ms) => new Promise(r => setTimeout(r, ms))
 
@@ -44,14 +45,20 @@ const env = { ...parseEnv('.env.local'), ...parseEnv('.env.sync.local'), ...proc
 const URL_ = env.SUPABASE_URL || env.VITE_SUPABASE_URL, KEY = env.SUPABASE_SECRET_KEY
 if (!URL_ || !KEY) { emit({ state: 'NO_ENV' }); process.exit(3) }
 
+// Galat jaringan sesaat / 429/502–504 diulang (laptop baru bangun — 9 Des 2026
+// satu ECONNRESET mematikan seluruh run). Semua panggilan idempoten: GET, atau
+// upsert merge-duplicates.
 async function service(path, init = {}) {
-  const r = await fetch(`${URL_}/rest/v1/${path}`, {
-    ...init,
-    headers: { apikey: KEY, Authorization: `Bearer ${KEY}`, Accept: 'application/json', ...(init.body ? { 'Content-Type': 'application/json' } : {}), ...(init.headers || {}) },
-  })
-  const t = await r.text()
-  if (!r.ok) throw new Error(`PostgREST ${r.status}: ${t.slice(0, 160)}`)
-  return t.trim() ? JSON.parse(t) : null
+  return withRetry(async () => {
+    const r = await fetch(`${URL_}/rest/v1/${path}`, {
+      ...init,
+      headers: { apikey: KEY, Authorization: `Bearer ${KEY}`, Accept: 'application/json', ...(init.body ? { 'Content-Type': 'application/json' } : {}), ...(init.headers || {}) },
+      signal: AbortSignal.timeout(30000),
+    })
+    const t = await r.text()
+    if (!r.ok) throw Object.assign(new Error(`PostgREST ${r.status}: ${t.slice(0, 160)}`), { retryable: isRetryableStatus(r.status) })
+    return t.trim() ? JSON.parse(t) : null
+  }, { onRetry: (e, attempt, delay) => emit({ state: 'RETRY', attempt, delay_ms: delay, error: String(e?.cause?.code || e?.message || e).slice(0, 120) }) })
 }
 const q = encodeURIComponent
 
@@ -113,7 +120,7 @@ emit({ state: 'START', candidates: list.length, todo: todo.length, dry: DRY, max
 if (DRY) { emit({ state: 'DRY_RUN', sample: todo.slice(0, 5) }); process.exit(0) }
 
 const tally = { ok: 0, notfound: 0, blocked: 0, error: 0 }
-let blockedRun = 0, stop = null
+let blockedRun = 0, dbFailRun = 0, stop = null
 for (const [i, id] of todo.entries()) {
   if (i) await sleep(1500 + Math.floor(Math.random() * 1500))
   let s
@@ -124,9 +131,18 @@ for (const [i, id] of todo.entries()) {
   if (s.status === 'error') continue                 // coba lagi besok, jangan simpan
   const row = { video_id: id, status: s.status, fetched_at: new Date().toISOString() }
   if (s.status === 'ok') Object.assign(row, { views: s.views, likes: s.likes, comments: s.comments, shares: s.shares, saves: s.saves, posted_at: s.postedAt })
-  await service('gmvmax_video_stats?on_conflict=video_id', {
-    method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify(row),
-  })
+  // Gagal simpan (setelah retry) ≠ run gagal: lewati video ini, coba lagi besok.
+  // Supabase mati terus-menerus → berhenti, jangan buang waktu ke 250 video.
+  try {
+    await service('gmvmax_video_stats?on_conflict=video_id', {
+      method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify(row),
+    })
+    dbFailRun = 0
+  } catch (e) {
+    tally.error++; tally[s.status]--
+    emit({ state: 'SAVE_FAILED', video_id: id, error: String(e?.message || e).slice(0, 120) })
+    if (++dbFailRun >= MAX_DB_FAIL) { stop = 'DB_UNREACHABLE'; break }
+  }
 }
 emit({ state: stop || 'DONE', ...tally })
 process.exit(0)

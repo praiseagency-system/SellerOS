@@ -4,6 +4,7 @@
 import { useEffect, useState } from 'react'
 import { ArrowLeft, Printer, Lock, Unlock, Save, Link2, Copy, Trash2, Check, AlertTriangle, Ban, Sparkles, Presentation, Wand2 } from 'lucide-react'
 import { Button, Badge, HeaderSlot, Skeleton } from '../../components/ui'
+import { confirmDialog } from '../../components/ui/feedback'
 import ReportDocument from '../../components/report/ReportDocument'
 import {
   getReport, updateReport, setReportStatus, shareReport, unshareReport, deleteReport, generateNarrative,
@@ -73,10 +74,10 @@ export default function ReportDetail({ id, onBack }) {
   })
   const unlock = () => run('unlock', () => setReportStatus(id, 'draft'))
   // Draft aturan (tanpa AI) — ditulis ulang dari snapshot, Catatan tak disentuh.
-  const fillRules = () => {
+  const fillRules = async () => {
     const cur = cleanTexts(texts)
     if ((cur.summary || cur.insights || cur.plan).trim() &&
-      !window.confirm('Ganti Ringkasan, Hal penting, dan Rencana dengan draft otomatis dari sistem? Catatan tidak disentuh.')) return
+      !(await confirmDialog({ title: 'Ganti teks dengan draft otomatis?', message: 'Ringkasan, Hal penting, dan Rencana diganti dengan draft dari sistem. Catatan tidak disentuh.', confirmLabel: 'Ganti teks' }))) return
     setTexts({ ...cur, ...buildDrafts(rep.snapshot) })
     setAiNote('Draft otomatis dimasukkan — tinjau, sunting bila perlu, lalu Simpan teks.')
   }
@@ -84,7 +85,7 @@ export default function ReportDetail({ id, onBack }) {
   const fillAi = async () => {
     const cur = cleanTexts(texts)
     if ((cur.summary || cur.insights || cur.plan).trim() &&
-      !window.confirm('Ganti Ringkasan, Hal penting, dan Rencana dengan draft dari AI? Catatan tidak disentuh.')) return
+      !(await confirmDialog({ title: 'Ganti teks dengan draft AI?', message: 'Ringkasan, Hal penting, dan Rencana diganti dengan draft dari AI. Catatan tidak disentuh.', confirmLabel: 'Ganti teks' }))) return
     setBusy('ai'); setErr(null); setAiNote('')
     try {
       const t = await generateNarrative(id)
@@ -93,12 +94,12 @@ export default function ReportDetail({ id, onBack }) {
     } catch (e) { setErr(friendlyReportError(e)) } finally { setBusy('') }
   }
   const share = () => run('share', () => shareReport(id))
-  const unshare = () => {
-    if (!window.confirm('Cabut link baca-saja? Brand yang memegang link lama tidak bisa membukanya lagi.')) return
+  const unshare = async () => {
+    if (!(await confirmDialog({ title: 'Cabut link baca-saja?', message: 'Brand yang memegang link lama tidak bisa membukanya lagi.', confirmLabel: 'Cabut link', danger: true }))) return
     run('unshare', () => unshareReport(id))
   }
   const remove = async () => {
-    if (!window.confirm(`Hapus report "${rep.name}"? Tindakan ini tidak bisa dibatalkan dan link brand ikut mati.`)) return
+    if (!(await confirmDialog({ title: `Hapus report "${rep.name}"?`, message: 'Tindakan ini tidak bisa dibatalkan dan link brand ikut mati.', confirmLabel: 'Hapus report', danger: true }))) return
     setBusy('delete')
     try { await deleteReport(id); onBack() } catch (e) { setErr(friendlyReportError(e)); setBusy('') }
   }

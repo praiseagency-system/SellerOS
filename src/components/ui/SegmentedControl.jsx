@@ -3,6 +3,9 @@
 //   size="md" → bar tab halaman (pengganti tab garis-bawah & tab pill campur)
 // options: [{ value, label, icon?, count?, title? }]. Opsi tanpa label =
 // ikon saja; beri `title` supaya tetap punya nama yang terbaca pembaca layar.
+// Opsi aktif = permukaan terangkat netral (audit UI 2026-12-20), BUKAN isian
+// aksen penuh: tombol primary biru per layar cukup satu, dan bar tab yang
+// semuanya biru bersaing dengan aksi utama.
 export default function SegmentedControl({ options, value, onChange, size = 'md', className = '', ariaLabel }) {
   const sm = size === 'sm'
   return (
@@ -28,12 +31,12 @@ export default function SegmentedControl({ options, value, onChange, size = 'md'
             onClick={() => !active && onChange?.(o.value)}
             className={`inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors ${
               sm ? 'rounded-full px-2.5 py-1 text-xs font-semibold' : 'rounded-lg px-3 py-1.5 text-sm font-medium'
-            } ${active ? 'bg-accent text-white' : 'text-ink-muted hover:text-ink hover:bg-fill/5'}`}
+            } ${active ? 'bg-fill/10 text-ink-strong shadow-card ring-1 ring-inset ring-line/10' : 'text-ink-muted hover:text-ink hover:bg-fill/5'}`}
           >
             {Icon && <Icon className={sm ? 'w-3.5 h-3.5' : 'w-4 h-4'} aria-hidden="true" />}
             {o.label}
             {o.count != null && (
-              <span className={`text-xs tabular-nums ${active ? 'text-white/80' : 'text-ink-faint'}`}>{o.count}</span>
+              <span className={`text-xs tabular-nums ${active ? 'text-ink-muted' : 'text-ink-faint'}`}>{o.count}</span>
             )}
           </button>
         )

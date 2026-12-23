@@ -7,6 +7,7 @@ import { judgePreview } from '../utils/sparkPreview'
 import { postJson as post } from '../lib/apiClient'
 import { getCurrentWorkspaceId } from '../utils/workspace'
 import { fetchSparkInfo, proposeSparkBind } from './gmvmaxSpark'
+import { getConnection } from './tiktokConnection'
 
 // Status yang masih menunggu keputusan tim Ads (tampil di tab utama).
 export const OPEN_STATUSES = ['NEW', 'READY', 'INVALID', 'MISMATCH', 'FAILED']
@@ -97,14 +98,20 @@ export async function listInbox() {
 
 // Video yang sudah terikat menurut potret spark_auth terbaru dari worker —
 // menangkap ikatan yang dibuat di luar kotak ini (tempel manual / Ads Manager).
+// Hanya AKUN ADS AKTIF (Pengaturan → Integrasi): setelah pindah akun, otorisasi
+// akun lama tak boleh membuat kode dicap "sudah terikat" (sama dengan
+// activeSparkAuth di api/_lib/pikat.js).
 export async function loadBoundVideoIds() {
   const wsId = wsOrThrow()
-  const { data: last } = await supabase.from('gmvmax_spark_auth')
-    .select('snapshot_date').eq('workspace_id', wsId)
+  const conn = await getConnection(wsId).catch(() => null)
+  const adv = conn?.advertiser_id ? String(conn.advertiser_id) : null
+  const scoped = (q) => (adv ? q.eq('advertiser_id', adv) : q)
+  const { data: last } = await scoped(supabase.from('gmvmax_spark_auth')
+    .select('snapshot_date').eq('workspace_id', wsId))
     .order('snapshot_date', { ascending: false }).limit(1).maybeSingle()
   if (!last?.snapshot_date) return new Set()
-  const { data } = await supabase.from('gmvmax_spark_auth')
-    .select('item_id, ad_auth_status').eq('workspace_id', wsId).eq('snapshot_date', last.snapshot_date)
+  const { data } = await scoped(supabase.from('gmvmax_spark_auth')
+    .select('item_id, ad_auth_status').eq('workspace_id', wsId).eq('snapshot_date', last.snapshot_date))
     .limit(5000)
   return new Set((data || []).filter(r => r.ad_auth_status !== 'EXPIRED').map(r => String(r.item_id)))
 }
@@ -156,6 +163,72 @@ export async function bindRow(row) {
   } catch (e) {
     return { ok: false, error: e.message || String(e) }
   }
+}
+
+// ── Ajukan langsung dari pipeline "Kode diminta" (20 Des 2026) ──────────────
+// Keluhan user: video yang SUDAH berkode masih harus disalin kodenya lalu
+// ditempel di "Tempel kode manual". Kini baris pipeline punya tombol Ajukan:
+// kode dipratinjau (read-only), dicek milik video ini & belum kedaluwarsa, lalu
+// masuk 🔔 — jalur yang sama dengan tombol Ajukan di kotak Kode dari Pikat.
+
+// video_id → approval_id untuk ikatan SPARK_BIND yang masih menunggu di 🔔
+// (PENDING belum lewat TTL, atau APPROVED yang sedang dieksekusi).
+export async function loadPendingSparkBinds() {
+  const { data, error } = await supabase.from('gmvmax_approvals')
+    .select('id, status, target, expires_at')
+    .eq('workspace_id', wsOrThrow()).eq('action_type', 'SPARK_BIND')
+    .in('status', ['PENDING', 'APPROVED'])
+    .order('created_at', { ascending: false }).limit(1000)
+  if (error) throw error
+  const now = Date.now()
+  const out = new Map()
+  for (const a of data || []) {
+    const vid = a.target?.video_id
+    if (!vid || out.has(String(vid))) continue
+    if (a.status === 'PENDING' && a.expires_at && Date.parse(a.expires_at) <= now) continue
+    out.set(String(vid), a.id)
+  }
+  return out
+}
+
+// approval_id → status (untuk tahu ikatan yang keluar dari 🔔 sudah EXECUTED atau ditolak).
+export async function loadApprovalStatuses(ids) {
+  if (!ids?.length) return new Map()
+  const { data, error } = await supabase.from('gmvmax_approvals')
+    .select('id, status').eq('workspace_id', wsOrThrow()).in('id', ids)
+  if (error) throw error
+  return new Map((data || []).map(a => [a.id, a.status]))
+}
+
+export async function ajukanKodeVideo({ videoId, code, title = '', account = '', source = 'MANUAL' }) {
+  const vid = String(videoId)
+  const kode = String(code || '').trim()
+  if (!kode) throw new Error('Kode kosong.')
+  // Jangan antre dua kali (mis. sudah diajukan dari kotak Pikat).
+  const tunggu = await loadPendingSparkBinds().catch(() => new Map())
+  if (tunggu.has(vid)) return { already: true, approvalId: tunggu.get(vid) }
+
+  let info
+  try { info = await fetchSparkInfo(kode) } catch (e) {
+    throw new Error(isCodeRejection(e) ? `kode ditolak TikTok: ${e.message}` : `kode belum bisa diperiksa (${e.message}) — coba lagi sebentar`, { cause: e })
+  }
+  const v = judgePreview({ video_id: vid }, info, null, null)
+  if (v.status === 'MISMATCH') throw new Error(`kode ini milik video lain (${v.preview.item_id}) — minta kode yang benar ke kreator`)
+  if (v.status !== 'READY') throw new Error(v.preview?.error || 'kode tak bisa diikat')
+
+  const ap = await proposeSparkBind({
+    authCode: kode, videoId: vid,
+    videoTitle: v.preview.title || title, author: v.preview.author || account,
+    source, reason: `Kode dari pipeline Boost Center — @${account || v.preview.author || '?'}`,
+  })
+  // Baris kotak Pikat untuk video yang sama ikut "di lonceng", supaya tak diajukan lagi dari sana.
+  try {
+    const { data: userRes } = await supabase.auth.getUser()
+    await supabase.from('pikat_spark_inbox')
+      .update({ approval_id: ap.id, decided_by: userRes?.user?.id ?? null, decided_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+      .eq('workspace_id', wsOrThrow()).eq('video_id', vid).eq('status', 'READY').is('approval_id', null)
+  } catch { /* kotak gagal diperbarui tak membatalkan pengajuan */ }
+  return { approvalId: ap.id, title: v.preview.title || title }
 }
 
 // Keputusan 🔔 → status kotak masuk. Murni, supaya aturannya teruji.

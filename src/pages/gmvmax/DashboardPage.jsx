@@ -124,7 +124,7 @@ function TopList({ tone, title, items }) {
         <ol className="space-y-1" onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)}>
           {items.map((v, i) => (
             <li key={v.videoId}
-              className={`flex items-center gap-3 rounded-lg px-2 py-2 transition-all duration-500 ${
+              className={`flex items-center gap-3 rounded-lg px-2 py-2 transition-[background-color,opacity] duration-500 ${
                 i === spot && !paused ? 'bg-accent/15 opacity-100' : 'opacity-70 hover:opacity-100'
               }`}>
               <span className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold flex-shrink-0 ${

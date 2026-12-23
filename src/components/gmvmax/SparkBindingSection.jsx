@@ -9,8 +9,10 @@ import { fetchSparkInfo, fetchSparkList, bindSparkNow, unbindSparkNow } from '..
 import { listImports, loadCreatives } from '../../data/gmvmaxImports'
 import { fmtRpC, tiktokVideoUrl } from './ui'
 import PikatInboxSection from './PikatInboxSection'
+import VideoThumb from './VideoThumb'
 import { loadBindTimes } from '../../data/gmvmaxSparkAuth'
 import { izinInfo, waktuIkat } from '../../utils/sparkBindTime'
+import { cocokCari } from '../../utils/boostSearch'
 
 // Kartu panel strategi supply (E2).
 const PANEL_TONE = {
@@ -35,6 +37,7 @@ function SupplyPanel({ tone, title, sub, action, children }) {
 const pickItemId = (info) => info?.item_id || info?.item_info?.item_id || info?.video_info?.item_id || null
 const pickTitle = (info) => info?.text || info?.item_info?.text || info?.video_info?.title || info?.title || ''
 const pickAuthor = (info) => info?.user_name || info?.item_info?.user_name || info?.author_name || ''
+const cocokTerikat = (kata, it) => cocokCari(kata, it.item_info?.item_id ?? it.item_id, it.item_info?.text, it.user_info?.tiktok_name, it.item_info?.auth_code)
 
 // Alur bertahap Boost Center (3 Des 2026) — menggantikan 4 tab. Tahap dipegang
 // BoostPage (strip alur): kandidat · diminta · masuk · siap · lonceng · terikat.
@@ -42,7 +45,8 @@ const pickAuthor = (info) => info?.user_name || info?.item_info?.user_name || in
 // hidup supaya jumlahnya terhitung), tempel kode manual (masuk), dan daftar
 // video ter-otorisasi + panel kedaluwarsa (terikat). Panel supply "butuh izin" &
 // "pilar" tampil di tahap kandidat. Isi tahap milik halaman lewat `children`.
-export default function SparkBindingSection({ stage = 'masuk', onInboxCounts, onTerikat, children = null }) {
+// `kata` = pencarian Boost Center (utils/boostSearch) — menyaring daftar terikat & kotak Pikat.
+export default function SparkBindingSection({ stage = 'masuk', onInboxCounts, onTerikat, kata = null, children = null }) {
   const [codes, setCodes] = useState('')
   const [busy, setBusy] = useState(false)
   const [results, setResults] = useState([])   // [{code, ok, msg}]
@@ -103,10 +107,11 @@ export default function SparkBindingSection({ stage = 'masuk', onInboxCounts, on
   }, [])
   useEffect(() => { const t = setTimeout(loadList, 0); return () => clearTimeout(t) }, [loadList])
   // Jumlah video ter-otorisasi → strip alur: undefined = memuat, null = gagal dimuat.
+  // Saat mencari: jumlah yang cocok saja.
   useEffect(() => {
-    if (list) onTerikat?.(list.page_info?.total_number ?? (list.list || []).length)
+    if (list) onTerikat?.(kata ? (list.list || []).filter(it => cocokTerikat(kata, it)).length : (list.page_info?.total_number ?? (list.list || []).length))
     else onTerikat?.(loadingList ? undefined : null)
-  }, [list, loadingList, onTerikat])
+  }, [list, loadingList, onTerikat, kata])
 
   async function copyCode(id, code) {
     try { await navigator.clipboard.writeText(code); setCopied(id); setTimeout(() => setCopied(null), 1600) } catch { /* clipboard ditolak browser */ }
@@ -202,7 +207,7 @@ export default function SparkBindingSection({ stage = 'masuk', onInboxCounts, on
     { id: 'expired', label: 'Expired', angka: 'text-red-400' },
     { id: 'lain', label: 'Lainnya', angka: 'text-ink-faint', sembunyiJikaNol: true },
   ].filter(c => !(c.sembunyiJikaNol && hitung[c.id] === 0))
-  const shown = rows.filter(SARING[fStatus] || SARING.semua)
+  const shown = rows.filter(SARING[fStatus] || SARING.semua).filter(it => cocokTerikat(kata, it))
   const pg = usePaged(shown)
 
   async function copyOutreach(items, mode) {
@@ -267,7 +272,7 @@ export default function SparkBindingSection({ stage = 'masuk', onInboxCounts, on
       )}
 
       {/* Kode spark dari Pikat — selalu hidup (menghitung tahap), tampil di masuk/siap/lonceng/abaikan */}
-      <PikatInboxSection boundIds={boundIds} onBound={loadList} stage={stage} onCounts={onInboxCounts} />
+      <PikatInboxSection boundIds={boundIds} onBound={loadList} stage={stage} onCounts={onInboxCounts} kata={kata} />
 
       {stage === 'masuk' && (<>
       <div className="bg-surface rounded-2xl border border-line/10 p-4 space-y-3">
@@ -337,7 +342,7 @@ export default function SparkBindingSection({ stage = 'masuk', onInboxCounts, on
           )}
           {listErr && <p className="text-[11px] text-red-300">{listErr}</p>}
           {!listErr && rows.length > 0 && shown.length === 0 && (
-            <p className="text-[11px] text-ink-faint">Tidak ada video dengan status ini.</p>
+            <p className="text-[11px] text-ink-faint">{kata ? 'Tidak ada video terikat yang cocok dengan pencarian.' : 'Tidak ada video dengan status ini.'}</p>
           )}
           {!listErr && rows.length === 0 && !loadingList && (
             <p className="text-[11px] text-ink-faint">Belum ada Spark post ter-otorisasi (atau daftar belum dimuat).</p>
@@ -368,10 +373,11 @@ export default function SparkBindingSection({ stage = 'masuk', onInboxCounts, on
                       <tr key={id || i} className="border-t border-line/5">
                         <td className="py-1.5 pr-3">
                           <div className="flex items-center gap-2 min-w-0">
-                            {it.video_info?.poster_url && (
+                            {/* Poster dari TikTok bila ada; kalau tidak, thumbnail oEmbed (ukuran sama). */}
+                            {it.video_info?.poster_url ? (
                               <img src={it.video_info.poster_url} alt="" loading="lazy"
-                                className="w-7 h-9 rounded-md object-cover border border-line/10 flex-shrink-0" />
-                            )}
+                                className="w-9 h-[3.25rem] rounded-lg object-cover border border-line/10 flex-shrink-0" />
+                            ) : <VideoThumb videoId={String(id || '')} account={it.user_info?.tiktok_name} title={it.item_info?.text} size="table" />}
                             <div className="min-w-0">
                               <p className="text-ink truncate max-w-[340px]">{it.item_info?.text?.trim() || '(tanpa judul)'}</p>
                               <p className="font-mono text-ink-faint">{id}</p>

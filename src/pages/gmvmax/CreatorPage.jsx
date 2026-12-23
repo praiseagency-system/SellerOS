@@ -95,7 +95,7 @@ export default function CreatorPage({ onOpenUpload }) {
     action={<button onClick={onOpenUpload} className="px-4 py-2 rounded-lg bg-accent text-white text-sm font-medium">Upload Data</button>} />
 
   return (
-    <div className="p-6 space-y-4">
+    <div className="px-4 sm:px-6 py-5 sm:py-6 space-y-4">
       {periodName && prev && (
         <p className="text-sm text-ink-muted -mb-1">{periodName} <span className="text-ink-faint">· vs {prev.name}</span></p>
       )}

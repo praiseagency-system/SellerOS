@@ -6,6 +6,7 @@ import {
   LayoutGrid, TriangleAlert, Rocket, Sparkles, Zap, Ban, Clapperboard, Users, Package, Radio, FlaskConical,
 } from 'lucide-react'
 import { EmptyState } from './ui'
+import { toast, pesanError } from '../ui/feedback'
 import {
   listExperiments, createExperiment, closeExperiment,
   EXPERIMENT_TYPES, CONCLUSION_LABEL,
@@ -290,7 +291,7 @@ function ExperimentRow({ it, cfg, productNames, shift, onChanged, onOpen }) {
   async function close(ev) {
     ev.stopPropagation()
     setBusy(true)
-    try { await closeExperiment(e); onChanged() } catch (err) { alert('Gagal: ' + err.message); setBusy(false) }
+    try { await closeExperiment(e); onChanged() } catch (err) { toast.error(pesanError('Gagal menutup eksperimen.', err)); setBusy(false) }
   }
   return (
     <div onClick={onOpen} role="button" tabIndex={0}

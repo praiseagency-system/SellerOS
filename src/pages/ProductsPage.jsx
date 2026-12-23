@@ -1,5 +1,5 @@
 import { TableScroll } from '../components/ui/DataTable'
-import { useState, useMemo, useEffect, useCallback } from 'react'
+import { useState, useMemo, useEffect, useCallback, useRef, useId } from 'react'
 import {
   Package, Search, Copy, Trash2, Pencil, X, BarChart3, Plus, GitCompare, Ticket, Upload,
   HeartPulse, AlertTriangle, Percent, Target,
@@ -14,25 +14,33 @@ import CalcBreakdown from '../components/CalcBreakdown'
 import RoasIntelligence from '../components/RoasIntelligence'
 import VoucherPanel from '../components/VoucherPanel'
 import SegmentedControl from '../components/ui/SegmentedControl'
+import Button from '../components/ui/Button'
+import { toast, confirmDialog, pesanError } from '../components/ui/feedback'
+import useDialogA11y from '../components/ui/useDialogA11y'
+import { fmtRp, fmtPersen, fmtDesimal, fmtAngka } from '../utils/format'
 
-function fmt(n) {
-  if (n == null || isNaN(n)) return '—'
-  return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(n)
-}
+// Satu pemformat (audit UI 2026-12-20) — dulu salinan fmt() lokal + toFixed.
+const fmt = fmtRp
+const x1 = (n) => `${fmtDesimal(n, 1)}×`
+// Status kesehatan → token semantik (success/warning/danger).
 const STATUS_CLS = {
-  red:    { dot: 'bg-red-500',    text: 'text-red-400',    bg: 'bg-red-500/10',    border: 'border-red-500/25' },
-  yellow: { dot: 'bg-yellow-500', text: 'text-yellow-400', bg: 'bg-yellow-500/10', border: 'border-yellow-500/25' },
-  green:  { dot: 'bg-green-500',  text: 'text-green-400',  bg: 'bg-green-500/10',  border: 'border-green-500/25' },
+  red:    { dot: 'bg-danger',  text: 'text-danger',     bg: 'bg-danger/10',  border: 'border-danger/25' },
+  yellow: { dot: 'bg-warning', text: 'text-warning-fg', bg: 'bg-warning/10', border: 'border-warning/25' },
+  green:  { dot: 'bg-success', text: 'text-success',    bg: 'bg-success/10', border: 'border-success/25' },
 }
+const marginCls = (st) => (STATUS_CLS[st?.color] || STATUS_CLS.green).text
+const marginDot = (st) => (STATUS_CLS[st?.color] || STATUS_CLS.green).dot
 const PLATFORM_LABEL = { shopee: 'Shopee', tiktok: 'TikTok' }
+// Warna platform satu sumber (token shopee/tiktok): latar tipis + teks merek.
+// Dulu isian oranye-500 dengan teks putih (2,8:1) dan TikTok hitam pekat.
 const PLATFORM_BADGE = {
-  tiktok: 'bg-neutral-900 text-white border border-neutral-700',
-  shopee: 'bg-orange-500 text-white border border-orange-400',
+  tiktok: 'bg-tiktok/10 text-tiktok border border-tiktok/30',
+  shopee: 'bg-shopee/10 text-shopee border border-shopee/30',
 }
 function PlatformBadge({ platform }) {
   return (
-    <span className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-md flex-shrink-0 ${PLATFORM_BADGE[platform] || PLATFORM_BADGE.tiktok}`}>
-      <PlatformIcon id={platform} className="w-3 h-3" />
+    <span className={`inline-flex items-center gap-1 text-2xs font-bold px-2 py-0.5 rounded-md flex-shrink-0 ${PLATFORM_BADGE[platform] || PLATFORM_BADGE.tiktok}`}>
+      <PlatformIcon id={platform} className="w-3 h-3" aria-hidden="true" />
       {PLATFORM_LABEL[platform] || platform}
     </span>
   )
@@ -111,13 +119,28 @@ export default function ProductsPage({ onOpenProduct, onNewProduct, onNavigate }
     }
   }, [products])
 
-  async function handleDelete(id) {
-    try { await deleteProduct(id); await reload() }
-    catch (e) { console.error(e); alert('Gagal menghapus produk.') }
+  // Hapus produk WAJIB dikonfirmasi (dulu langsung terhapus sekali klik ikon).
+  async function handleDelete(p) {
+    const n = p.summary?.count || 1
+    const ok = await confirmDialog({
+      title: 'Hapus produk?',
+      message: <>
+        <span className="font-semibold text-ink-strong">{p.name}</span>
+        {n > 1 ? ` beserta ${n} variannya` : ''} akan dihapus dari daftar produk, termasuk
+        harga, HPP, dan konfigurasi biayanya. Tindakan ini tidak bisa dibatalkan.
+      </>,
+      confirmLabel: 'Hapus',
+      danger: true,
+    })
+    if (!ok) return
+    try {
+      await deleteProduct(p.id); await reload()
+      toast.success(`"${p.name}" dihapus.`)
+    } catch (e) { console.error(e); toast.error(pesanError('Gagal menghapus produk.', e)) }
   }
   async function handleDuplicate(id) {
-    try { await duplicateProduct(id); await reload() }
-    catch (e) { console.error(e); alert('Gagal menduplikasi produk.') }
+    try { await duplicateProduct(id); await reload(); toast.success('Produk diduplikasi.') }
+    catch (e) { console.error(e); toast.error(pesanError('Gagal menduplikasi produk.', e)) }
   }
   // Tambah varian (dari menu Produk) → simpan + buka di Kalkulator untuk diisi.
   async function handleAddVariation(product) {
@@ -141,7 +164,7 @@ export default function ProductsPage({ onOpenProduct, onNewProduct, onNavigate }
       setDetailProduct(null)
       await reload()
       onOpenProduct(saved)
-    } catch (e) { console.error(e); alert('Gagal menambah varian.') }
+    } catch (e) { console.error(e); toast.error(pesanError('Gagal menambah varian.', e)) }
   }
   function toggleSelect(id) {
     setSelected(s => s.includes(id) ? s.filter(x => x !== id) : [...s, id])
@@ -150,7 +173,7 @@ export default function ProductsPage({ onOpenProduct, onNewProduct, onNavigate }
   const compareProducts = products.filter(p => selected.includes(p.id))
 
   return (
-    <div className="p-6">
+    <div className="px-4 sm:px-6 py-5 sm:py-6">
       {/* Tabs: Produk | Voucher */}
       <SegmentedControl className="mb-6" ariaLabel="Bagian halaman Produk" value={tab} onChange={setTab}
         options={[
@@ -164,47 +187,50 @@ export default function ProductsPage({ onOpenProduct, onNewProduct, onNavigate }
       <>
       {/* Dashboard */}
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 mb-6">
-        <KpiCard label="Total Produk" value={dash.total} icon={Package} tone="blue" />
-        <KpiCard label="Produk Sehat" value={dash.sehat} icon={HeartPulse} tone="green" />
-        <KpiCard label="Tidak Sehat" value={dash.tidakSehat} icon={AlertTriangle} tone="red" />
-        <KpiCard label="Margin Rata-rata" value={dash.marginAvg != null ? `${dash.marginAvg.toFixed(1).replace('.', ',')}%` : '—'} icon={Percent} tone="indigo" />
-        <KpiCard label="ROAS BEP Rata-rata" value={dash.roasAvg != null ? `${dash.roasAvg.toFixed(1).replace('.', ',')}×` : '—'} icon={Target} tone="violet" />
+        <KpiCard label="Total Produk" value={fmtAngka(dash.total)} icon={Package} tone="blue" />
+        <KpiCard label="Produk Sehat" value={fmtAngka(dash.sehat)} icon={HeartPulse} tone="green" />
+        <KpiCard label="Tidak Sehat" value={fmtAngka(dash.tidakSehat)} icon={AlertTriangle} tone="red" />
+        <KpiCard label="Margin Rata-rata" value={fmtPersen(dash.marginAvg)} icon={Percent} tone="muted" />
+        <KpiCard label="ROAS BEP Rata-rata" value={dash.roasAvg != null ? x1(dash.roasAvg) : '—'} icon={Target} tone="muted" />
       </div>
 
       {/* Toolbar */}
       <div className="flex flex-wrap items-center gap-2 mb-4">
+        {/* Filter punya nama yang terbaca pembaca layar (aria-label), bukan
+            hanya placeholder yang hilang saat diketik. */}
         <div className="relative flex-1 min-w-[180px]">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-faint" />
-          <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Cari nama / SKU..."
-            className="w-full bg-fill/5 border border-line/10 rounded-xl pl-9 pr-3 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-blue-600/40" />
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-faint" aria-hidden="true" />
+          <input type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Cari nama / SKU…"
+            aria-label="Cari produk berdasarkan nama atau SKU"
+            className="w-full bg-fill/5 border border-line/10 rounded-xl pl-9 pr-3 py-2 text-base sm:text-sm text-ink focus:outline-none focus:ring-2 focus:ring-accent/40" />
         </div>
-        <Select value={fMarket} onChange={setFMarket} options={[['all', 'Semua Marketplace'], ['shopee', 'Shopee'], ['tiktok', 'TikTok']]} />
-        <Select value={fCat} onChange={setFCat} options={[['all', 'Semua Kategori'], ...categories.map(c => [c, c])]} />
-        <Select value={fStatus} onChange={setFStatus} options={[['all', 'Semua Status'], ['sehat', 'Sehat'], ['optimasi', 'Perlu Optimasi'], ['tidak-layak', 'Tidak Layak']]} />
-        <input type="number" value={fMargin} onChange={e => setFMargin(e.target.value)} placeholder="Margin ≥ %"
-          className="w-28 bg-fill/5 border border-line/10 rounded-xl px-3 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-blue-600/40" />
-        <input type="number" value={fRoas} onChange={e => setFRoas(e.target.value)} placeholder="ROAS ≤ ×"
-          className="w-28 bg-fill/5 border border-line/10 rounded-xl px-3 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-blue-600/40" />
-        <button onClick={() => onNavigate?.('import', { tipe: 'katalog' })}
-          className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-semibold border border-line/15 text-ink-muted hover:text-ink hover:border-line/30 transition-colors">
-          <Upload className="w-4 h-4" /> Import Katalog
-        </button>
-        <button onClick={onNewProduct}
-          className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-semibold bg-blue-600 text-white hover:bg-blue-700 transition-colors">
-          <Plus className="w-4 h-4" /> Produk Baru
-        </button>
+        <Select label="Marketplace" value={fMarket} onChange={setFMarket} options={[['all', 'Semua Marketplace'], ['shopee', 'Shopee'], ['tiktok', 'TikTok']]} />
+        <Select label="Kategori" value={fCat} onChange={setFCat} options={[['all', 'Semua Kategori'], ...categories.map(c => [c, c])]} />
+        <Select label="Status kesehatan" value={fStatus} onChange={setFStatus} options={[['all', 'Semua Status'], ['sehat', 'Sehat'], ['optimasi', 'Perlu Optimasi'], ['tidak-layak', 'Tidak Layak']]} />
+        <input type="number" inputMode="decimal" value={fMargin} onChange={e => setFMargin(e.target.value)} placeholder="Margin ≥ %"
+          aria-label="Margin bersih minimal (%)"
+          className="w-28 bg-fill/5 border border-line/10 rounded-xl px-3 py-2 text-base sm:text-sm text-ink num focus:outline-none focus:ring-2 focus:ring-accent/40" />
+        <input type="number" inputMode="decimal" value={fRoas} onChange={e => setFRoas(e.target.value)} placeholder="ROAS ≤ ×"
+          aria-label="ROAS BEP maksimal (×)"
+          className="w-28 bg-fill/5 border border-line/10 rounded-xl px-3 py-2 text-base sm:text-sm text-ink num focus:outline-none focus:ring-2 focus:ring-accent/40" />
+        <Button variant="secondary" icon={Upload} onClick={() => onNavigate?.('import', { tipe: 'katalog' })}>
+          Import Katalog
+        </Button>
+        <Button variant="primary" icon={Plus} onClick={onNewProduct}>Produk Baru</Button>
       </div>
 
       {/* Compare bar */}
       {selected.length > 0 && (
         <div className="flex items-center justify-between gap-3 mb-4 px-4 py-2.5 rounded-xl bg-blue-600/10 border border-blue-600/20">
-          <span className="text-sm text-ink-muted">{selected.length} produk dipilih untuk dibandingkan</span>
-          <div className="flex gap-2">
+          <span className="text-sm text-ink-muted" aria-live="polite">
+            {selected.length} produk dipilih untuk dibandingkan
+            {selected.length < 2 && <span className="text-ink-faint"> · pilih minimal 2</span>}
+          </span>
+          <div className="flex items-center gap-2">
             <button onClick={() => setSelected([])} className="text-xs text-ink-faint hover:text-ink">Batal</button>
-            <button onClick={() => setShowCompare(true)} disabled={selected.length < 2}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-40 transition-colors">
-              <GitCompare className="w-3.5 h-3.5" /> Bandingkan
-            </button>
+            <Button variant="primary" size="sm" icon={GitCompare} onClick={() => setShowCompare(true)} disabled={selected.length < 2}>
+              Bandingkan
+            </Button>
           </div>
         </div>
       )}
@@ -212,13 +238,21 @@ export default function ProductsPage({ onOpenProduct, onNewProduct, onNavigate }
       {/* Product grid */}
       {filtered.length === 0 ? (
         <div className="bg-surface rounded-2xl border border-line/10 shadow-sm flex flex-col items-center justify-center text-center p-12 min-h-[240px]">
-          <div className="w-12 h-12 rounded-2xl bg-blue-600/10 flex items-center justify-center mb-3">
-            <Package className="w-6 h-6 text-blue-500" />
+          <div className="w-12 h-12 rounded-2xl tone-accent flex items-center justify-center mb-3">
+            <Package className="w-6 h-6" aria-hidden="true" />
           </div>
           <p className="text-sm font-medium text-ink">{products.length === 0 ? 'Belum ada produk tersimpan' : 'Tidak ada produk yang cocok'}</p>
           <p className="text-xs text-ink-faint mt-1 max-w-[260px]">
-            {products.length === 0 ? 'Buka Kalkulator, hitung sebuah produk, lalu klik "Simpan Produk".' : 'Coba ubah filter atau kata kunci pencarian.'}
+            {products.length === 0 ? 'Hitung sebuah produk di Kalkulator, lalu klik “Simpan Produk”.' : 'Coba ubah filter atau kata kunci pencarian.'}
           </p>
+          {/* Empty state dengan aksi langsung, bukan hanya teks petunjuk. */}
+          {products.length === 0 ? (
+            <Button variant="primary" icon={Plus} onClick={onNewProduct} className="mt-4">Hitung produk di Kalkulator</Button>
+          ) : (
+            <Button variant="secondary" className="mt-4" onClick={() => {
+              setSearch(''); setFMarket('all'); setFCat('all'); setFStatus('all'); setFMargin(''); setFRoas('')
+            }}>Reset filter</Button>
+          )}
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
@@ -229,7 +263,7 @@ export default function ProductsPage({ onOpenProduct, onNewProduct, onNavigate }
               onShowDetail={() => setDetailProduct(p)}
               onOpen={() => onOpenProduct(p)}
               onDuplicate={() => handleDuplicate(p.id)}
-              onDelete={() => handleDelete(p.id)} />
+              onDelete={() => handleDelete(p)} />
           ))}
         </div>
       )}
@@ -252,10 +286,10 @@ export default function ProductsPage({ onOpenProduct, onNewProduct, onNavigate }
   )
 }
 
-function Select({ value, onChange, options }) {
+function Select({ value, onChange, options, label }) {
   return (
-    <select value={value} onChange={e => onChange(e.target.value)}
-      className="bg-fill/5 border border-line/10 rounded-xl px-3 py-2 text-sm text-ink-muted focus:outline-none focus:ring-2 focus:ring-blue-600/40 max-w-[180px]">
+    <select value={value} onChange={e => onChange(e.target.value)} aria-label={label}
+      className="bg-fill/5 border border-line/10 rounded-xl px-3 py-2 text-base sm:text-sm text-ink-muted focus:outline-none focus:ring-2 focus:ring-accent/40 max-w-[180px]">
       {options.map(([v, l]) => <option key={v} value={v} className="bg-surface">{l}</option>)}
     </select>
   )
@@ -265,8 +299,10 @@ function ProductCard({ p, selected, onSelect, onShowDetail, onOpen, onDuplicate,
   const s = STATUS_CLS[p.status.color] || STATUS_CLS.green
   const calc = p.calc
   return (
-    <div className={`bg-surface border rounded-2xl p-4 shadow-sm transition-all ${selected ? 'border-blue-600/50 ring-1 ring-blue-600/30' : 'border-line/10 hover:border-line/20'}`}>
-      <div className="cursor-pointer" onClick={onShowDetail} title="Lihat rincian kalkulasi">
+    <div className={`bg-surface border rounded-2xl p-4 shadow-sm transition-colors ${selected ? 'border-blue-600/50 ring-1 ring-blue-600/30' : 'border-line/10 hover:border-line/20'}`}>
+      {/* Area kartu bisa diklik mouse; untuk keyboard/pembaca layar, nama
+          produk adalah <button> sungguhan yang membuka rincian yang sama. */}
+      <div className="cursor-pointer" onClick={onShowDetail}>
         <div className="flex items-start justify-between gap-2 mb-3">
           <div className="flex items-start gap-2.5 min-w-0 flex-1">
             {p.image && (
@@ -276,43 +312,48 @@ function ProductCard({ p, selected, onSelect, onShowDetail, onOpen, onDuplicate,
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5 mb-0.5">
                 <PlatformBadge platform={p.platform} />
-                <p className="text-sm font-semibold text-ink-strong truncate">{p.name}</p>
+                <button type="button" onClick={e => { e.stopPropagation(); onShowDetail() }}
+                  title="Lihat rincian kalkulasi"
+                  className="min-w-0 text-left text-sm font-semibold text-ink-strong truncate rounded hover:underline">
+                  {p.name}
+                </button>
               </div>
-              <p className="text-[11px] text-ink-faint truncate">
+              <p className="text-2xs text-ink-faint truncate">
                 {p.summary.count > 1 ? `${p.summary.count} varian` : (p.sku || 'tanpa SKU')}{p.categoryLabel ? ` · ${p.categoryLabel}` : ''}
               </p>
             </div>
           </div>
           <label className="flex-shrink-0 cursor-pointer mt-0.5" onClick={e => e.stopPropagation()}>
-            <input type="checkbox" checked={selected} onChange={onSelect} className="accent-blue-600 w-4 h-4" />
+            <input type="checkbox" checked={selected} onChange={onSelect} className="accent-blue-600 w-4 h-4"
+              aria-label={`Pilih ${p.name} untuk dibandingkan`} />
           </label>
         </div>
 
         {p.summary.count > 1 ? (
           <div className="grid grid-cols-2 gap-y-2 gap-x-3 mb-3">
             <Metric label="Varian" value={p.summary.count} />
-            <Metric label="Sudah ada harga" value={`${p.summary.priced}/${p.summary.count}`} cls={p.summary.needPrice ? 'text-yellow-400' : 'text-ink-strong'} />
-            <Metric label="Margin Bersih" value={p.summary.marginMin != null ? `${p.summary.marginMin.toFixed(0)}–${p.summary.marginMax.toFixed(0)}%` : '—'} />
-            <Metric label="Varian Rugi" value={p.summary.losing} cls={p.summary.losing ? 'text-red-400' : 'text-ink-strong'} />
+            <Metric label="Sudah ada harga" value={`${p.summary.priced}/${p.summary.count}`} cls={p.summary.needPrice ? 'text-warning-fg' : 'text-ink-strong'} />
+            <Metric label="Margin Bersih" value={p.summary.marginMin != null ? `${fmtDesimal(p.summary.marginMin, 0)}–${fmtPersen(p.summary.marginMax, 0)}` : '—'} />
+            <Metric label="Varian Rugi" value={p.summary.losing} cls={p.summary.losing ? 'text-danger' : 'text-ink-strong'} />
           </div>
         ) : (
           <div className="grid grid-cols-2 gap-y-2 gap-x-3 mb-3">
             <Metric label="Harga Jual" value={calc ? fmt(calc.h) : '—'} />
-            <Metric label="Profit Bersih" value={calc ? fmt(calc.profit) : '—'} cls={calc && calc.profit >= 0 ? 'text-green-400' : 'text-red-400'} />
-            <Metric label="Margin Bersih" value={calc ? `${calc.marginNoAd.toFixed(1)}%` : '—'} />
-            <Metric label="ROAS BEP" value={calc?.roasBep != null ? `${calc.roasBep.toFixed(1)}×` : '—'} />
+            <Metric label="Profit Bersih" value={calc ? fmt(calc.profit) : '—'} cls={!calc ? 'text-ink-faint' : calc.profit >= 0 ? 'text-success' : 'text-danger'} />
+            <Metric label="Margin Bersih" value={calc ? fmtPersen(calc.marginNoAd) : '—'} />
+            <Metric label="ROAS BEP" value={calc?.roasBep != null ? x1(calc.roasBep) : '—'} />
           </div>
         )}
       </div>
 
       <div className="flex items-center justify-between">
         <span className={`inline-flex items-center gap-1.5 text-xs font-medium px-2 py-1 rounded-lg ${s.bg} ${s.text}`}>
-          <span className={`w-1.5 h-1.5 rounded-full ${s.dot}`} />{p.status.label}
+          <span className={`w-1.5 h-1.5 rounded-full ${s.dot}`} aria-hidden="true" />{p.status.label}
         </span>
         <div className="flex items-center gap-1">
-          <IconBtn title="Buka di kalkulator" onClick={onOpen}><Pencil className="w-3.5 h-3.5" /></IconBtn>
-          <IconBtn title="Duplikat" onClick={onDuplicate}><Copy className="w-3.5 h-3.5" /></IconBtn>
-          <IconBtn title="Hapus" onClick={onDelete} danger><Trash2 className="w-3.5 h-3.5" /></IconBtn>
+          <IconBtn title={`Buka ${p.name} di kalkulator`} onClick={onOpen}><Pencil className="w-3.5 h-3.5" /></IconBtn>
+          <IconBtn title={`Duplikat ${p.name}`} onClick={onDuplicate}><Copy className="w-3.5 h-3.5" /></IconBtn>
+          <IconBtn title={`Hapus ${p.name}`} onClick={onDelete} danger><Trash2 className="w-3.5 h-3.5" /></IconBtn>
         </div>
       </div>
     </div>
@@ -322,16 +363,16 @@ function ProductCard({ p, selected, onSelect, onShowDetail, onOpen, onDuplicate,
 function Metric({ label, value, cls = 'text-ink-strong' }) {
   return (
     <div>
-      <p className="text-[11px] text-ink-faint">{label}</p>
-      <p className={`text-sm font-bold tabular-nums ${cls}`}>{value}</p>
+      <p className="text-2xs text-ink-faint">{label}</p>
+      <p className={`text-sm font-bold num ${cls}`}>{value}</p>
     </div>
   )
 }
 
 function IconBtn({ children, onClick, title, danger }) {
   return (
-    <button title={title} onClick={onClick}
-      className={`p-1.5 rounded-lg transition-colors ${danger ? 'text-ink-faint hover:text-red-400 hover:bg-red-500/10' : 'text-ink-faint hover:text-ink hover:bg-fill/8'}`}>
+    <button type="button" title={title} aria-label={title} onClick={onClick}
+      className={`p-2 rounded-lg transition-colors [&>svg]:pointer-events-none ${danger ? 'text-ink-faint hover:text-red-400 hover:bg-red-500/10' : 'text-ink-faint hover:text-ink hover:bg-fill/8'}`}>
       {children}
     </button>
   )
@@ -358,29 +399,29 @@ function VariationsTable({ variations }) {
       <div className="border border-line/10 rounded-xl divide-y divide-line/8 overflow-hidden">
         {variations.map((v, i) => {
           const st = v.calc ? productStatus(v.calc.marginNoAd) : null
-          const dot = !st ? 'bg-fill/30' : st.color === 'green' ? 'bg-green-500' : st.color === 'yellow' ? 'bg-yellow-500' : 'bg-red-500'
+          const dot = !st ? 'bg-fill/30' : marginDot(st)
           return (
             <div key={i} className="flex items-center gap-2 px-3 py-2">
-              <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${dot}`} />
+              <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${dot}`} aria-hidden="true" />
               <div className="min-w-0 flex-1">
-                <p className="text-[13px] text-ink-strong truncate">{v.name || '(tanpa varian)'}</p>
-                <p className="text-[11px] text-ink-faint truncate">{v.sku || 'tanpa SKU'}{(+v.hargaCoret > 0) ? ` · coret ${fmt(+v.hargaCoret)}` : ''}</p>
+                <p className="text-body-sm text-ink-strong truncate">{v.name || '(tanpa varian)'}</p>
+                <p className="text-2xs text-ink-faint truncate">{v.sku || 'tanpa SKU'}{(+v.hargaCoret > 0) ? ` · coret ${fmt(+v.hargaCoret)}` : ''}</p>
               </div>
               <div className="text-right flex-shrink-0">
                 {v.calc ? (
                   <>
-                    <p className="text-[13px] font-semibold text-ink-strong tabular-nums">{fmt(v.calc.h)}</p>
-                    <p className={`text-[11px] font-medium tabular-nums ${v.calc.marginNoAd >= 30 ? 'text-green-400' : v.calc.marginNoAd >= 20 ? 'text-yellow-400' : 'text-red-400'}`}>{v.calc.marginNoAd.toFixed(1)}%</p>
+                    <p className="text-body-sm font-semibold text-ink-strong num">{fmt(v.calc.h)}</p>
+                    <p className={`text-2xs font-medium num ${marginCls(st)}`}>{fmtPersen(v.calc.marginNoAd)}</p>
                   </>
                 ) : (
-                  <span className="text-[11px] text-yellow-400">belum ada harga jual</span>
+                  <span className="text-2xs text-warning-fg">belum ada harga jual</span>
                 )}
               </div>
             </div>
           )
         })}
       </div>
-      <p className="text-[11px] text-ink-faint mt-2">Atur HPP &amp; Harga Jual tiap varian di Kalkulator.</p>
+      <p className="text-2xs text-ink-faint mt-2">Atur HPP &amp; Harga Jual tiap varian di Kalkulator.</p>
     </div>
   )
 }
@@ -389,22 +430,26 @@ function ProductDetailModal({ p, onClose, onOpen, onAddVariation }) {
   const c = p.calc
   const isTikTok = p.platform === 'tiktok'
   const tiers = computePriceTiers(p.state || {})
+  const dlgRef = useRef(null)
+  useDialogA11y(dlgRef, onClose)
+  const fid = useId()
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm" onClick={onClose}>
-      <div className="bg-surface w-full max-w-md rounded-2xl border border-line/10 shadow-2xl flex flex-col max-h-[88vh]" onClick={e => e.stopPropagation()}>
+      <div ref={dlgRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={`${fid}-judul`}
+        className="bg-surface w-full max-w-md rounded-2xl border border-line/10 shadow-2xl flex flex-col max-h-[88vh] outline-none" onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between px-5 py-4 border-b border-line/8 flex-shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             {p.image && (
               <img src={p.image} alt="" className="w-11 h-11 rounded-xl object-cover border border-line/10 flex-shrink-0" />
             )}
             <div className="min-w-0">
-              <h2 className="font-semibold text-ink-strong truncate">{p.name}</h2>
-              <p className="text-[11px] text-ink-faint truncate">
+              <h2 id={`${fid}-judul`} className="font-semibold text-ink-strong truncate">{p.name}</h2>
+              <p className="text-2xs text-ink-faint truncate">
                 {PLATFORM_LABEL[p.platform] || p.platform}{p.categoryLabel ? ` · ${p.categoryLabel}` : ''}
               </p>
             </div>
           </div>
-          <button onClick={onClose} className="text-ink-muted hover:text-ink flex-shrink-0"><X className="w-5 h-5" /></button>
+          <button type="button" onClick={onClose} aria-label="Tutup" className="text-ink-muted hover:text-ink flex-shrink-0"><X className="w-5 h-5" /></button>
         </div>
         <div className="overflow-auto p-5 space-y-4">
           {p.summary?.count > 1 ? (
@@ -415,7 +460,7 @@ function ProductDetailModal({ p, onClose, onOpen, onAddVariation }) {
                 if (!a) return null
                 return (
                   <div className="space-y-2">
-                    <p className="text-[11px] text-ink-faint">
+                    <p className="text-2xs text-ink-faint">
                       Rata-rata {a.n} varian ber-harga{a.n < p.summary.count ? ` (dari ${p.summary.count})` : ''} — harga & HPP tiap varian bisa berbeda.
                     </p>
                     <RoasIntelligence hargaJual={a.h} profit={a.profitNoAd} margin={a.marginNoAd} roasBep={a.roasBep} showHealth={false} />
@@ -432,18 +477,18 @@ function ProductDetailModal({ p, onClose, onOpen, onAddVariation }) {
                   <div className="space-y-1.5">
                     {tiers.map(ti => {
                       const st = productStatus(ti.calc.marginNoAd)
-                      const txt = st.color === 'green' ? 'text-green-400' : st.color === 'yellow' ? 'text-yellow-400' : 'text-red-400'
-                      const dot = st.color === 'green' ? 'bg-green-500' : st.color === 'yellow' ? 'bg-yellow-500' : 'bg-red-500'
+                      const txt = marginCls(st)
+                      const dot = marginDot(st)
                       return (
                         <div key={ti.key} className="flex items-center justify-between gap-2 text-xs">
                           <span className="flex items-center gap-1.5 text-ink">
-                            <span className={`w-1.5 h-1.5 rounded-full ${dot}`} />{ti.label}
-                            {ti.belowBep && <span className="text-[10px] text-red-400">· di bawah BEP</span>}
+                            <span className={`w-1.5 h-1.5 rounded-full ${dot}`} aria-hidden="true" />{ti.label}
+                            {ti.belowBep && <span className="text-2xs text-danger">· di bawah BEP</span>}
                           </span>
-                          <span className="flex items-center gap-2 tabular-nums">
+                          <span className="flex items-center gap-2 num">
                             <span className="text-ink-faint">{fmt(ti.price)}</span>
-                            <span className={`font-semibold ${ti.calc.profitNoAd >= 0 ? 'text-ink-strong' : 'text-red-400'}`}>{fmt(ti.calc.profitNoAd)}</span>
-                            <span className={`font-medium w-12 text-right ${txt}`}>{ti.calc.marginNoAd.toFixed(1)}%</span>
+                            <span className={`font-semibold ${ti.calc.profitNoAd >= 0 ? 'text-ink-strong' : 'text-danger'}`}>{fmt(ti.calc.profitNoAd)}</span>
+                            <span className={`font-medium w-12 text-right ${txt}`}>{fmtPersen(ti.calc.marginNoAd)}</span>
                           </span>
                         </div>
                       )
@@ -451,20 +496,14 @@ function ProductDetailModal({ p, onClose, onOpen, onAddVariation }) {
                   </div>
                 </div>
               )}
-              <CalcBreakdown c={c} isTikTok={isTikTok} profitCls={c.profit >= 0 ? 'text-green-400' : 'text-red-400'} />
+              <CalcBreakdown c={c} isTikTok={isTikTok} />
             </>
           ) : (
             <p className="text-sm text-ink-faint text-center py-6">Belum ada data kalkulasi untuk produk ini.</p>
           )}
           <div className="flex gap-2">
-            <button onClick={onAddVariation}
-              className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-sm font-semibold border border-line/15 text-ink-muted hover:text-ink hover:border-line/30 transition-colors flex-shrink-0">
-              <Plus className="w-4 h-4" /> Varian
-            </button>
-            <button onClick={onOpen}
-              className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-semibold bg-blue-600 text-white hover:bg-blue-700 transition-colors">
-              <Pencil className="w-4 h-4" /> Buka di Kalkulator
-            </button>
+            <Button variant="secondary" icon={Plus} onClick={onAddVariation} className="flex-shrink-0">Varian</Button>
+            <Button variant="primary" icon={Pencil} onClick={onOpen} className="flex-1">Buka di Kalkulator</Button>
           </div>
         </div>
       </div>
@@ -476,34 +515,38 @@ function CompareModal({ products, onClose }) {
   const rows = [
     ['Harga Jual',     p => p.calc ? fmt(p.calc.h) : '—'],
     ['Profit Bersih',  p => p.calc ? fmt(p.calc.profit) : '—'],
-    ['Margin Bersih',  p => p.calc ? `${p.calc.marginNoAd.toFixed(1)}%` : '—'],
-    ['ROAS BEP',       p => p.calc?.roasBep != null ? `${p.calc.roasBep.toFixed(1)}×` : '—'],
+    ['Margin Bersih',  p => p.calc ? fmtPersen(p.calc.marginNoAd) : '—'],
+    ['ROAS BEP',       p => p.calc?.roasBep != null ? x1(p.calc.roasBep) : '—'],
     ['Health Score',   p => p.status.label],
   ]
+  const dlgRef = useRef(null)
+  useDialogA11y(dlgRef, onClose)
+  const fid = useId()
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-      <div className="bg-surface w-full max-w-3xl rounded-2xl border border-line/10 shadow-2xl flex flex-col max-h-[82vh]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm" onClick={onClose}>
+      <div ref={dlgRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={`${fid}-judul`}
+        className="bg-surface w-full max-w-3xl rounded-2xl border border-line/10 shadow-2xl flex flex-col max-h-[82vh] outline-none" onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between px-5 py-4 border-b border-line/8 flex-shrink-0">
-          <h2 className="font-semibold text-ink-strong flex items-center gap-2"><BarChart3 className="w-4 h-4 text-blue-400" /> Perbandingan Produk</h2>
-          <button onClick={onClose} className="text-ink-muted hover:text-ink"><X className="w-5 h-5" /></button>
+          <h2 id={`${fid}-judul`} className="font-semibold text-ink-strong flex items-center gap-2"><BarChart3 className="w-4 h-4 text-blue-400" aria-hidden="true" /> Perbandingan Produk</h2>
+          <button type="button" onClick={onClose} aria-label="Tutup" className="text-ink-muted hover:text-ink"><X className="w-5 h-5" /></button>
         </div>
         <div className="overflow-auto p-5">
-          <TableScroll>
+          <TableScroll stickyFirst>
           <table className="w-full text-sm border-collapse">
             <thead>
               <tr>{[
-                <th key="__h" className="text-left text-xs font-medium text-ink-faint p-2 sticky left-0 bg-surface">Metrik</th>,
+                <th key="__h" scope="col" className="text-left text-xs font-medium text-ink-faint p-2">Metrik</th>,
                 ...products.map(p => (
-                  <th key={p.id} className="text-right text-xs font-semibold text-ink-strong p-2 min-w-[120px]">{p.name}</th>
+                  <th key={p.id} scope="col" className="num text-xs font-semibold text-ink-strong p-2 min-w-[120px]">{p.name}</th>
                 )),
               ]}</tr>
             </thead>
             <tbody>
               {rows.map(([label, fn]) => (
                 <tr key={label} className="border-t border-line/8">{[
-                  <td key="__l" className="text-left text-ink-muted p-2 sticky left-0 bg-surface">{label}</td>,
+                  <td key="__l" className="text-left text-ink-muted p-2">{label}</td>,
                   ...products.map(p => (
-                    <td key={p.id} className="text-right tabular-nums text-ink p-2">{fn(p)}</td>
+                    <td key={p.id} className="num text-ink p-2">{fn(p)}</td>
                   )),
                 ]}</tr>
               ))}

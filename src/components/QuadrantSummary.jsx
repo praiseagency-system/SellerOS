@@ -1,82 +1,55 @@
 import { QUADRANT_CONFIG } from '../utils/quadrantUtils'
 
-export default function QuadrantSummary({ products, activeQuadrant, onQuadrantClick, compact, dark }) {
+// Chip filter kuadran. Urut 1→2→3→4 (dulu 3-1-4-2 meniru posisi peta, padahal
+// di baris chip urutan itu terbaca acak), dengan nomor + nama terbaca.
+// Cabang non-compact lama (kartu bg-white, tak dipakai di mana pun) dihapus;
+// prop `compact`/`dark` dari pemanggil lama cukup diabaikan.
+export default function QuadrantSummary({ products, activeQuadrant, onQuadrantClick }) {
   const counts = { 1: 0, 2: 0, 3: 0, 4: 0 }
   products.forEach(p => { counts[p.quadrant] = (counts[p.quadrant] || 0) + 1 })
+  const activeCfg = activeQuadrant ? QUADRANT_CONFIG[activeQuadrant] : null
 
-  if (compact) {
-    return (
-      <div className="flex items-center gap-2 flex-wrap">
-        {[3, 1, 4, 2].map(q => {
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center gap-2 flex-wrap" role="group" aria-label="Saring menurut kuadran">
+        {[1, 2, 3, 4].map(q => {
           const cfg = QUADRANT_CONFIG[q]
           const active = activeQuadrant === q
           return (
             <button
               key={q}
+              type="button"
               onClick={() => onQuadrantClick(q)}
-              className={`flex items-center gap-2 px-3 py-1 rounded-lg border text-xs transition-all ${
+              aria-pressed={active}
+              title={cfg.desc}
+              className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs transition-colors ${
                 active
-                  ? 'border-current text-white'
-                  : dark
-                    ? 'border-line/10 text-ink-muted hover:border-line/20 bg-fill/5'
-                    : 'border-gray-200 text-ink-faint hover:border-gray-300 bg-white'
+                  ? `${cfg.tone} border-current`
+                  : 'border-line/10 text-ink-muted hover:border-line/20 hover:text-ink bg-fill/5'
               }`}
-              style={active ? { background: cfg.color, borderColor: cfg.color } : {}}
             >
-              <span
-                className="w-2 h-2 rounded-full flex-shrink-0"
-                style={{ background: active ? 'white' : cfg.color }}
-              />
-              <span className="font-medium">{cfg.short}</span>
-              <span
-                className={`font-bold text-sm ${active ? 'text-ink-strong' : ''}`}
-                style={!active ? { color: cfg.color } : {}}
-              >
-                {counts[q]}
-              </span>
+              <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: cfg.color }} aria-hidden="true" />
+              <span className="font-medium">Q{q} · {cfg.short}</span>
+              <span className={`font-bold text-sm num ${active ? '' : 'text-ink-strong'}`}>{counts[q]}</span>
             </button>
           )
         })}
         {activeQuadrant && (
           <button
+            type="button"
             onClick={() => onQuadrantClick(activeQuadrant)}
-            className="text-xs text-ink-muted hover:text-ink-faint px-2"
+            className="text-xs text-ink-muted hover:text-ink px-2 py-1.5 rounded-lg hover:bg-fill/5 transition-colors"
           >
-            × Reset filter
+            <span aria-hidden="true">×</span> Reset filter
           </button>
         )}
       </div>
-    )
-  }
-
-  return (
-    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-      {[1, 2, 3, 4].map(q => {
-        const cfg = QUADRANT_CONFIG[q]
-        const active = activeQuadrant === q
-        return (
-          <button
-            key={q}
-            onClick={() => onQuadrantClick(q)}
-            className={`
-              text-left rounded-2xl border p-4 transition-all bg-white
-              ${active ? `${cfg.border} ring-2` : 'border-gray-100 hover:border-gray-200'}
-            `}
-          >
-            <div className="flex items-center justify-between mb-1">
-              <span
-                className="text-xs font-semibold px-2 py-0.5 rounded-full"
-                style={{ background: cfg.color + '22', color: cfg.color }}
-              >
-                Q{q}
-              </span>
-              <span className="text-2xl font-bold text-gray-800">{counts[q]}</span>
-            </div>
-            <p className="text-xs font-medium text-ink-faint mt-2">{cfg.short}</p>
-            <p className="text-xs text-ink-muted leading-snug mt-0.5">{cfg.desc}</p>
-          </button>
-        )
-      })}
+      {/* Arti kuadran + aksi yang disarankan (dari `desc`), untuk filter aktif. */}
+      {activeCfg && (
+        <p className="text-xs text-ink-muted" aria-live="polite">
+          <span className="font-semibold text-ink">Q{activeQuadrant} · {activeCfg.short}:</span> {activeCfg.desc}
+        </p>
+      )}
     </div>
   )
 }

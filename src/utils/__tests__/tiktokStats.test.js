@@ -17,6 +17,13 @@ describe('parseTikTokStats', () => {
     expect(parseTikTokStats('<div id="secsdk-captcha-drag">').status).toBe('blocked')
     expect(parseTikTokStats(page({ 'webapp.video-detail': { statusCode: 0, itemInfo: { itemStruct: { stats: {} } } } })).status).toBe('blocked')
   })
+
+  it('video khusus iklan (itemStruct kerangka: tanpa stats/author, createTime 0) → notfound, bukan blocked', () => {
+    // Bentuk nyata 9 Des 2026 (video 7669010463388175637).
+    const stub = { id: '7669010463388175637', privateItem: false, secret: false, forFriend: false, itemCommentStatus: 0, createTime: '0' }
+    expect(parseTikTokStats(page({ 'webapp.video-detail': { statusCode: 0, statusMsg: '', itemInfo: { itemStruct: stub } } })))
+      .toEqual({ status: 'notfound', reason: 'hidden' })
+  })
   it('halaman tak dikenali → error', () => {
     expect(parseTikTokStats('<html>apa saja</html>').status).toBe('error')
     expect(parseTikTokStats('<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__">{rusak</script>').status).toBe('error')

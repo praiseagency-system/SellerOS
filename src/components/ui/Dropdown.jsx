@@ -30,6 +30,10 @@ export function useKeyPress(targetKey, callback) {
   }, [targetKey, callback])
 }
 
+// Masuk/keluar memakai ease-out kuat (cubic-bezier(.23,1,.32,1)): respons
+// terasa seketika di awal. easeInOut membuat menu terasa lamban membuka.
+const EASE_OUT = [0.23, 1, 0.32, 1]
+
 const DropdownContext = createContext(undefined)
 
 const useDropdownContext = () => {
@@ -120,8 +124,8 @@ export function DropdownContent({
         transition: {
           y: { type: 'spring', stiffness: 700, damping: 35 },
           x: { type: 'spring', stiffness: 700, damping: 35 },
-          opacity: { duration: 0.1, ease: 'easeInOut' },
-          scale: { duration: 0.1, ease: 'easeInOut' },
+          opacity: { duration: 0.1, ease: EASE_OUT },
+          scale: { duration: 0.1, ease: EASE_OUT },
         },
       },
       visible: {
@@ -129,8 +133,8 @@ export function DropdownContent({
         transition: {
           y: { type: 'spring', stiffness: 700, damping: 35 },
           x: { type: 'spring', stiffness: 700, damping: 35 },
-          opacity: { duration: 0.15, ease: 'easeInOut' },
-          scale: { duration: 0.1, ease: 'easeInOut' },
+          opacity: { duration: 0.15, ease: EASE_OUT },
+          scale: { duration: 0.1, ease: EASE_OUT },
         },
       },
       exit: {
@@ -138,8 +142,8 @@ export function DropdownContent({
         transition: {
           y: { type: 'spring', stiffness: 500, damping: 25 },
           x: { type: 'spring', stiffness: 500, damping: 25 },
-          opacity: { duration: 0.1, ease: 'easeInOut' },
-          scale: { duration: 0.1, ease: 'easeInOut' },
+          opacity: { duration: 0.1, ease: EASE_OUT },
+          scale: { duration: 0.1, ease: EASE_OUT },
         },
       },
     }
@@ -159,6 +163,20 @@ export function DropdownContent({
           role="menu"
           aria-orientation="vertical"
           tabIndex={-1}
+          // Navigasi panah ala menu (WAI-ARIA): ↑/↓ berpindah item, Home/End ke
+          // ujung. Tanpa ini role="menu" menjanjikan perilaku yang tidak ada.
+          onKeyDown={(e) => {
+            if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return
+            const items = [...(contentRef.current?.querySelectorAll('[role="menuitem"]:not([disabled])') || [])]
+            if (!items.length) return
+            e.preventDefault()
+            const i = items.indexOf(document.activeElement)
+            const next = e.key === 'Home' ? 0
+              : e.key === 'End' ? items.length - 1
+                : e.key === 'ArrowDown' ? (i + 1) % items.length
+                  : (i - 1 + items.length) % items.length
+            items[next].focus()
+          }}
         >
           {children}
         </motion.div>

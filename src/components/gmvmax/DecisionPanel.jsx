@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react'
 import { loadLatestDecision, markReviewed, dismissDecision, snoozeDecision, clearReview } from '../../data/gmvmaxDecisions'
 import { getThresholds, saveMaterialThresholds } from '../../data/gmvmaxSettings'
 import { EmptyState } from './ui'
+import { toast, pesanError } from '../ui/feedback'
 
 // Nama modul (skill) dalam bahasa manusia — dari docs/gmvmax-skills.
 const SKILL_LABEL = {
@@ -128,7 +129,7 @@ export default function DecisionPanel({ onExperiment }) {
     setBusy(true)
     setS(x => ({ ...x, review: optimistic }))
     try { await fn(s.date) }
-    catch (e) { setS(x => ({ ...x, review: prev })); alert('Gagal menyimpan status tinjauan: ' + e.message) }
+    catch (e) { setS(x => ({ ...x, review: prev })); toast.error(pesanError('Gagal menyimpan status tinjauan.', e)) }
     finally { setBusy(false) }
   }
   const onReviewed = () => doReview(markReviewed, { reviewed_at: new Date().toISOString(), dismissed_at: null, snoozed_until: null })
