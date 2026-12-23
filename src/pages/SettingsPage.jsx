@@ -8,10 +8,10 @@ import { useAuth } from '../contexts/AuthContext'
 import { useIdentity } from '../contexts/IdentityContext'
 import { fileToAvatarDataUrl } from '../data/localIdentity'
 import { supabase } from '../lib/supabase'
-import { createPkce, buildAuthorizeUrl, stashOAuthSession, fetchAdvertisers } from '../lib/tiktokOAuth'
+import { createPkce, buildAuthorizeUrl, stashOAuthSession, fetchAdvertisers, startOfficialConnect } from '../lib/tiktokOAuth'
 import { postJson } from '../lib/apiClient'
 import { listMembers, listPendingInvites, inviteMember, setMemberRole, removeMember, revokeInvite } from '../data/team'
-import { getConnection, deleteConnection, saveAdvertiser } from '../data/tiktokConnection'
+import { getConnection, getOfficialConnection, deleteConnection, saveAdvertiser } from '../data/tiktokConnection'
 import { getExecutionSettings, saveExecutionSettings, createApproval } from '../data/gmvmaxApprovals'
 import EligibilityAlert from '../components/gmvmax/EligibilityAlert'
 import PikatIntegrasiSection from '../components/gmvmax/PikatIntegrasiSection'
@@ -244,7 +244,8 @@ function BrandTab({ currentWorkspace }) {
 function IntegrasiTab({ currentWorkspace }) {
   const wsId = currentWorkspace?.id || null
   const [conn, setConn] = useState(null)
-  const [expired, setExpired] = useState(false)
+  const [official, setOfficial] = useState(null)
+  const [tokenExpired, setExpired] = useState(false)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
@@ -260,8 +261,8 @@ function IntegrasiTab({ currentWorkspace }) {
     let active = true
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setLoading(true); setError(null)
-    getConnection(wsId)
-      .then(c => { if (active) applyConn(c) })
+    Promise.all([getConnection(wsId), getOfficialConnection(wsId)])
+      .then(([c, o]) => { if (active) { applyConn(c); setOfficial(o) } })
       .catch(e => { if (active) setError(e.message || 'Gagal memuat koneksi.') })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
@@ -316,6 +317,9 @@ function IntegrasiTab({ currentWorkspace }) {
     </section>
   }
 
+  // Saat API resmi aktif, token MCP tak lagi dipakai — umurnya bukan masalah.
+  const viaOfficial = !!official?.is_active
+  const expired = tokenExpired && !viaOfficial
   const expLabel = conn ? new Date(conn.expires_at).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }) : ''
 
   return (
@@ -346,7 +350,7 @@ function IntegrasiTab({ currentWorkspace }) {
                   {conn.advertiser_name || conn.advertiser_id || 'Akun TikTok tersambung'}
                 </p>
                 <p className="text-xs text-ink-muted mt-0.5">
-                  {expired ? 'Token kedaluwarsa — perbarui.' : 'Aktif'} · berlaku s/d {expLabel}
+                  {viaOfficial ? 'Aktif · API resmi, tanpa kedaluwarsa' : `${expired ? 'Token kedaluwarsa — perbarui.' : 'Aktif'} · berlaku s/d ${expLabel}`}
                 </p>
                 <p className="text-2xs text-ink-faint mt-0.5">scope {conn.scope || '—'}</p>
               </div>
@@ -372,6 +376,8 @@ function IntegrasiTab({ currentWorkspace }) {
             Diletakkan tepat di atas pemetaan akun karena itulah kendalinya. */}
         <EligibilityAlert wsId={wsId} />
 
+        <OfficialApiSection wsId={wsId} off={official} />
+
         {/* Pemetaan advertiser/toko: 1 workspace ↔ 1 advertiser */}
         <AdvertiserSection conn={conn} wsId={wsId} onSaved={async () => applyConn(await getConnection(wsId))} />
         </div>
@@ -384,6 +390,27 @@ function IntegrasiTab({ currentWorkspace }) {
 
       <SaveStatus error={error} saved={okMsg} className="mt-3 empty:mt-0 flex" />
     </section>
+  )
+}
+
+// Marketing API resmi: disambungkan berdampingan dengan MCP, dan baru dipakai
+// setelah angkanya dibandingkan (scripts/gmvmax-official-parity.mjs --activate).
+function OfficialApiSection({ wsId, off }) {
+  const status = !off ? 'Belum tersambung. Data masih lewat MCP.'
+    : off.is_active ? 'Aktif. Data diambil lewat API resmi, token tidak kedaluwarsa.'
+      : 'Tersambung, menunggu diaktifkan. Data masih lewat MCP.'
+
+  return (
+    <div className="rounded-xl border border-line/10 bg-fill/5 p-4">
+      <div className="flex items-center gap-2 mb-1">
+        <Plug className="w-4 h-4 text-blue-400" aria-hidden="true" />
+        <p className="text-sm font-semibold text-ink-strong">TikTok Marketing API resmi</p>
+      </div>
+      <p className="text-xs text-ink-muted mb-3">{status}</p>
+      <Button size="sm" variant="secondary" icon={Plug} onClick={() => startOfficialConnect(wsId)}>
+        {off ? 'Sambungkan ulang API resmi' : 'Sambungkan API resmi'}
+      </Button>
+    </div>
   )
 }
 

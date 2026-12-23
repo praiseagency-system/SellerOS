@@ -25,6 +25,22 @@ export async function getConnection(wsId = getCurrentWorkspaceId()) {
   return data || null
 }
 
+// Koneksi Marketing API resmi (tanpa token). Null bila belum tersambung atau
+// migrasi 0076 belum dijalankan.
+export async function getOfficialConnection(wsId = getCurrentWorkspaceId()) {
+  if (!wsId) return null
+  const { data, error } = await supabase
+    .from('tiktok_api_connections')
+    .select('workspace_id, advertiser_ids, is_active, connected_at')
+    .eq('workspace_id', wsId)
+    .maybeSingle()
+  if (error) {
+    if (error.code === 'PGRST205' || error.code === '42P01') return null
+    throw error
+  }
+  return data || null
+}
+
 // CATATAN: `saveConnection` versi browser SENGAJA DIHAPUS. Penyimpanan koneksi
 // kini dilakukan server saat menukar kode OAuth (api/_lib/tiktokToken.js →
 // saveConnectionServerSide). Jangan hidupkan kembali: upsert dari browser

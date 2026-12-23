@@ -16,6 +16,8 @@
 // Urutan itu penting: service_role menembus semua RLS, jadi ia tak boleh
 // dipakai sebelum kepemilikan terbukti.
 import { selectAsUser, supabaseEnv, secretKeyDiagnosis } from './guard.js'
+import { OFFICIAL_BASE_URL } from '../../src/gmvmax/providers/tiktokOfficial.mjs'
+import { TIKTOK_APP_ID } from '../../src/lib/tiktokApp.js'
 
 const TOKEN_ENDPOINT = 'https://business-api.tiktok.com/open_mcp/tt-ads-mcp-layer/oauth/token'
 // Segarkan lebih awal: permintaan yang dimulai tepat sebelum kedaluwarsa bisa
@@ -128,9 +130,9 @@ async function refreshToken(conn) {
 
 // Balik { access_token, advertiser_id, advertiser_name, expires_at, refreshed }.
 // `force` dipakai tombol "Perbarui token" di Pengaturan.
-export async function resolveConnection(userJwt, workspaceId, { force = false } = {}) {
+export async function resolveConnection(userJwt, workspaceId, opts) {
   await assertOwnsWorkspace(userJwt, workspaceId)
-  return resolveConnectionTrusted(workspaceId, { force })
+  return resolveConnectionTrusted(workspaceId, opts)
 }
 
 // Sama seperti resolveConnection TANPA lapis 1 (kepemilikan). Hanya untuk
@@ -138,7 +140,7 @@ export async function resolveConnection(userJwt, workspaceId, { force = false } 
 // mis. permintaan Pikat yang tanda tangannya cocok dengan token sambungan
 // workspace itu (api/pikat/play.js). Jangan pernah dipanggil dengan
 // workspace_id kiriman browser.
-export async function resolveConnectionTrusted(workspaceId, { force = false } = {}) {
+export async function resolveConnectionTrusted(workspaceId, { force = false, mcpOnly = false } = {}) {
   if (!/^[0-9a-f-]{36}$/i.test(workspaceId || '')) {
     throw new TokenError(400, 'invalid_request', 'workspace_id bukan UUID.')
   }
@@ -151,6 +153,11 @@ export async function resolveConnectionTrusted(workspaceId, { force = false } = 
     throw new TokenError(404, 'not_connected', 'TikTok Ads belum tersambung untuk workspace ini.')
   }
 
+  // API resmi aktif → pakai itu; tokennya tak kedaluwarsa, jadi tak ada refresh.
+  // mcpOnly: untuk satu-satunya tool yang scope-nya tak dimiliki app resmi.
+  const official = mcpOnly ? null : await activeOfficialToken(workspaceId)
+  if (official) return { ...conn, access_token: official, expires_at: null, refreshed: false }
+
   const expiresMs = Date.parse(conn.expires_at || '') || 0
   const stale = !conn.access_token || expiresMs - Date.now() < REFRESH_MARGIN_MS
   if (force || stale) {
@@ -158,6 +165,56 @@ export async function resolveConnectionTrusted(workspaceId, { force = false } = 
     return { ...fresh, refreshed: true }
   }
   return { ...conn, refreshed: false }
+}
+
+// Token Marketing API resmi yang SUDAH diaktifkan → { token, advertiserIds } | null.
+// Hanya "tabel belum ada" (migrasi 0076) yang dianggap belum tersambung; galat
+// lain diteruskan agar aksi tak diam-diam pindah jalur.
+async function activeOfficialToken(workspaceId) {
+  let rows
+  try {
+    rows = await serviceRequest(`tiktok_api_connections?workspace_id=eq.${encodeURIComponent(workspaceId)}&is_active=is.true&select=access_token,advertiser_ids&limit=1`)
+  } catch (e) {
+    if (/PGRST205|42P01/.test(e.message)) return null
+    throw e
+  }
+  const row = Array.isArray(rows) ? rows[0] : null
+  return row ? { token: row.access_token, advertiserIds: row.advertiser_ids || [] } : null
+}
+
+// Tukar auth_code Marketing API → token jangka panjang, lalu simpan (belum aktif).
+// App secret hanya ada di env server. Token tak pernah dikirim ke browser.
+export async function connectOfficialServerSide(userJwt, workspaceId, authCode) {
+  await assertOwnsWorkspace(userJwt, workspaceId)
+  const secret = process.env.TIKTOK_APP_SECRET
+  if (!secret) throw new TokenError(503, 'server_unconfigured', 'TIKTOK_APP_SECRET belum diisi di Vercel.')
+  const r = await fetch(`${OFFICIAL_BASE_URL}/oauth2/access_token/`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ app_id: TIKTOK_APP_ID, secret, auth_code: String(authCode) }),
+  })
+  let j
+  try { j = JSON.parse(await r.text()) } catch { throw new TokenError(502, 'exchange_failed', `TikTok membalas non-JSON (${r.status}).`) }
+  if (j.code !== 0 || !j.data?.access_token) throw new TokenError(400, 'exchange_failed', j.message || `Penukaran kode gagal (${j.code}).`)
+
+  const ids = (j.data.advertiser_ids || []).map(String)
+  // Login dengan akun yang salah itu mudah terjadi: tolak bila akun iklan
+  // workspace ini tak ikut diizinkan, supaya datanya tak bertukar toko.
+  const rows = await serviceRequest(`tiktok_connections?workspace_id=eq.${encodeURIComponent(workspaceId)}&select=advertiser_id&limit=1`)
+  const need = rows?.[0]?.advertiser_id
+  if (need && !ids.includes(String(need))) {
+    throw new TokenError(409, 'advertiser_not_granted', `Akun iklan ${need} tidak ikut diizinkan. Ulangi, lalu centang akun itu di halaman TikTok.`)
+  }
+  await serviceRequest('tiktok_api_connections?on_conflict=workspace_id', {
+    method: 'POST',
+    headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+    // is_active sengaja tak dikirim: baris baru = false, sambung ulang = tetap.
+    body: JSON.stringify({
+      workspace_id: workspaceId, app_id: TIKTOK_APP_ID, access_token: j.data.access_token,
+      scope: j.data.scope || null, advertiser_ids: ids, connected_at: new Date().toISOString(),
+    }),
+  })
+  return { advertiser_count: ids.length }
 }
 
 // Bungkus pemanggilan agar tiap endpoint tak menyalin blok try/catch yang sama.
