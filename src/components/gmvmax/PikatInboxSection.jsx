@@ -6,7 +6,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { Loader2, RefreshCw, Link2, AlertCircle, CheckCircle2, Play } from 'lucide-react'
 import {
-  getPikatLink, pullPikat, reportPikat, harvestPikat, listInbox, loadBoundVideoIds, loadAdsStats, previewRow, bindRow, dismissRows,
+  getPikatLink, pullPikat, reportPikat, harvestPikat, listInbox, loadBoundVideoIds, samakanTerikat, loadAdsStats, previewRow, bindRow, dismissRows,
   OPEN_STATUSES,
 } from '../../data/pikatSpark'
 import { kodeKedaluwarsa } from '../../utils/sparkPreview'
@@ -113,7 +113,7 @@ export default function PikatInboxSection({ boundIds: boundFromList, onBound, st
   const boundRef = useRef(new Set())
 
   const refresh = useCallback(async () => {
-    const data = await listInbox()
+    const data = await samakanTerikat(await listInbox(), boundRef.current)
     setRows(data); setLoadedAt(Date.now())
     loadAdsStats(data.map(r => r.video_id)).then(setAds).catch(() => { /* kolom iklan jadi "—" */ })
     return data
@@ -390,7 +390,7 @@ export default function PikatInboxSection({ boundIds: boundFromList, onBound, st
                       <span className="font-mono"> · …{String(r.spark_code).slice(-6)}</span>
                     </p>
                     <span className={`inline-flex items-center mt-1 px-1.5 py-0.5 rounded text-[10px] font-semibold ${st.tone}`}
-                      title={r.preview?.error || r.preview?.note || (r.status === 'MISMATCH' && r.preview?.item_id ? `kode untuk video ${r.preview.item_id}` : '')}>
+                      title={r.status === 'ALREADY' ? 'sudah terikat ke ad account' : r.preview?.error || r.preview?.note || (r.status === 'MISMATCH' && r.preview?.item_id ? `kode untuk video ${r.preview.item_id}` : '')}>
                       {r.status === 'NEW' && <Loader2 className="w-3 h-3 animate-spin mr-1" />}{st.label}
                     </span>
                   </div>

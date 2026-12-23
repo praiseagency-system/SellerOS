@@ -3,7 +3,7 @@
 // (tt_video_info_get, read-only) → tim Ads mencentang → ikat lewat bindSparkNow
 // (baris approval bersumber PIKAT + read-back + Log Optimasi, kill switch berlaku).
 import { supabase } from '../lib/supabase'
-import { judgePreview } from '../utils/sparkPreview'
+import { judgePreview, petaIkatan, terikatSekarang, perluJadiTerikat, STATUS_DISAMAKAN, SARING_BUKAN_ANTREAN } from '../utils/sparkPreview'
 import { postJson as post } from '../lib/apiClient'
 import { getCurrentWorkspaceId } from '../utils/workspace'
 import { fetchSparkInfo, proposeSparkBind } from './gmvmaxSpark'
@@ -107,13 +107,37 @@ export async function loadBoundVideoIds() {
   const adv = conn?.advertiser_id ? String(conn.advertiser_id) : null
   const scoped = (q) => (adv ? q.eq('advertiser_id', adv) : q)
   const { data: last } = await scoped(supabase.from('gmvmax_spark_auth')
-    .select('snapshot_date').eq('workspace_id', wsId))
-    .order('snapshot_date', { ascending: false }).limit(1).maybeSingle()
+    .select('snapshot_date, created_at').eq('workspace_id', wsId))
+    .order('snapshot_date', { ascending: false }).order('created_at', { ascending: false }).limit(1).maybeSingle()
   if (!last?.snapshot_date) return new Set()
   const { data } = await scoped(supabase.from('gmvmax_spark_auth')
     .select('item_id, ad_auth_status').eq('workspace_id', wsId).eq('snapshot_date', last.snapshot_date))
     .limit(5000)
-  return new Set((data || []).filter(r => r.ad_auth_status !== 'EXPIRED').map(r => String(r.item_id)))
+  // Ikat/lepas yang dieksekusi sesudah potret pagi menang atas potret. Gagal baca
+  // = galat (bukan potret mentah), supaya video yang baru dilepas tak dicap terikat.
+  const { data: aksi, error } = await supabase.from('gmvmax_approvals')
+    .select('action_type, target, execution_result, executed_at')
+    .eq('workspace_id', wsId).eq('status', 'EXECUTED').in('action_type', ['SPARK_BIND', 'SPARK_UNBIND'])
+    .gt('executed_at', last.created_at).order('executed_at', { ascending: true }).limit(1000)
+  if (error) throw error
+  return terikatSekarang(data, petaIkatan(aksi || []))
+}
+
+// Pindahkan baris yang videonya ternyata sudah terikat ke "Sudah terikat".
+// Gagal menyimpan tak menghalangi kotak tampil; dicoba lagi saat dibuka berikutnya.
+export async function samakanTerikat(rows, bound) {
+  const ids = perluJadiTerikat(rows, bound).map(r => r.id)
+  if (!ids.length) return rows
+  const jadi = new Set()
+  for (let i = 0; i < ids.length; i += 100) {
+    const { data, error } = await supabase.from('pikat_spark_inbox')
+      .update({ status: 'ALREADY', updated_at: new Date().toISOString() })
+      .eq('workspace_id', wsOrThrow()).in('id', ids.slice(i, i + 100))
+      .in('status', STATUS_DISAMAKAN).or(SARING_BUKAN_ANTREAN).select('id')
+    if (error) break
+    for (const r of data || []) jadi.add(r.id)
+  }
+  return rows.map(r => jadi.has(r.id) ? { ...r, status: 'ALREADY' } : r)
 }
 
 async function patchRow(id, patch) {

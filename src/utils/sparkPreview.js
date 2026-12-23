@@ -52,3 +52,37 @@ export function judgePreview(row, info, error, boundIds, nowMs = Date.now()) {
   }
   return { status: 'READY', preview }
 }
+
+// Ikat/lepas yang dieksekusi SellerOS sesudah `sinceIso` → video → 'BIND'|'UNBIND'
+// (yang terakhir menang). Semua jalur ikat (kotak Pikat via 🔔, "Tambah kode",
+// Spark Binding) mencatat approval SPARK_BIND/SPARK_UNBIND berstatus EXECUTED.
+export function petaIkatan(approvals) {
+  const out = new Map()
+  const urut = [...(approvals || [])].sort((a, b) => String(a.executed_at).localeCompare(String(b.executed_at)))
+  for (const a of urut) {
+    const v = a?.target?.video_id || a?.execution_result?.read_back?.item_id
+    if (!v || !/^\d{8,25}$/.test(String(v))) continue
+    if (a.action_type === 'SPARK_BIND') out.set(String(v), 'BIND')
+    else if (a.action_type === 'SPARK_UNBIND') out.set(String(v), 'UNBIND')
+  }
+  return out
+}
+
+// Potret otorisasi + ikat/lepas sesudahnya → himpunan video_id yang terikat sekarang.
+// Hanya AUTHORIZED: EXPIRED (habis) dan CANCEL (dibatalkan) bukan ikatan aktif —
+// sama dengan statusForPikat, supaya kotak dan Spark Center tak saling bertentangan.
+export function terikatSekarang(authRows, ikatan) {
+  const out = new Set((authRows || []).filter(r => r.ad_auth_status === 'AUTHORIZED').map(r => String(r.item_id)))
+  for (const [video, aksi] of ikatan || []) aksi === 'BIND' ? out.add(video) : out.delete(video)
+  return out
+}
+
+// Baris yang sudah diperiksa tapi videonya kini terikat (lewat Ads Manager, tempel
+// manual, atau kode lain) → harus pindah ke ALREADY. Dulu hanya baris NEW yang
+// dicocokkan, jadi kode "siap diajukan" tertinggal selamanya (23 Des 2026: 40 video).
+// Pengajuan yang masih menunggu di 🔔 dibiarkan: keputusannya yang menentukan status.
+export const STATUS_DISAMAKAN = ['READY', 'INVALID', 'MISMATCH', 'FAILED']
+export const perluJadiTerikat = (rows, bound) => (rows || []).filter(r =>
+  STATUS_DISAMAKAN.includes(r.status) && !(r.status === 'READY' && r.approval_id) && !!bound?.has(String(r.video_id)))
+// Saringan PostgREST yang sama, supaya baris yang berubah di antaranya tak tertimpa.
+export const SARING_BUKAN_ANTREAN = 'approval_id.is.null,status.neq.READY'

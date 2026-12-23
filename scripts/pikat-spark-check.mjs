@@ -55,10 +55,10 @@ if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SECRET_KEY) {
 
 // Modul server yang sudah ada (dipakai endpoint Vercel) — env di atas wajib
 // terpasang sebelum dipakai (mereka membaca env saat dipanggil).
-const { pullIntoInbox, reportToPikat, activeSparkAuth } = await import('../api/_lib/pikat.js')
+const { pullIntoInbox, reportToPikat, videoTerikat } = await import('../api/_lib/pikat.js')
 const { callBusinessTool, sanitizeAuthCode } = await import('../api/gmvmax/tt-video.js')
 const { resolveConnectionTrusted } = await import('../api/_lib/tiktokToken.js')
-const { judgePreview } = await import('../src/utils/sparkPreview.js')
+const { judgePreview, perluJadiTerikat, STATUS_DISAMAKAN, SARING_BUKAN_ANTREAN } = await import('../src/utils/sparkPreview.js')
 const { withRetry, isTransientNetError, isRetryableStatus } = await import('../src/utils/netRetry.js')
 const logRetry = (what) => (e, attempt, delay) => emit({ event: 'PIKAT_CHECK', state: 'RETRY', what, attempt, delay_ms: delay, error: String(e?.cause?.code || e?.message || e).slice(0, 120) })
 
@@ -85,11 +85,26 @@ async function service(path, init = {}) {
 const pullRetryable = (e) => e?.error === 'pikat_unreachable' || isTransientNetError(e)
 const q = encodeURIComponent
 
-// Video yang sudah terotorisasi di AKUN ADS AKTIF (bukan potret se-workspace:
-// setelah pindah akun, otorisasi akun lama tak boleh membuat kode dicap ALREADY).
-async function boundIds(ws) {
-  const { rows } = await activeSparkAuth(ws, 'item_id,ad_auth_status')
-  return new Set(rows.filter(r => r.ad_auth_status !== 'EXPIRED').map(r => String(r.item_id)))
+// Baris yang sudah diperiksa tapi videonya kini terikat di AKUN ADS AKTIF → ALREADY.
+// DRY: hanya dihitung. Mengembalikan jumlah baris yang (akan) dipindah.
+async function samakanTerikat(ws, bound) {
+  const rows = []
+  for (let from = 0; from < 20000; from += 1000) {
+    const part = await service(`pikat_spark_inbox?workspace_id=eq.${q(ws)}&status=in.(${STATUS_DISAMAKAN.join(',')})&select=id,video_id,status,approval_id&order=id.asc&offset=${from}&limit=1000`)
+    rows.push(...(part || []))
+    if (!part || part.length < 1000) break
+  }
+  const ids = perluJadiTerikat(rows, bound).map(r => r.id)
+  if (DRY) return ids.length
+  let n = 0
+  for (let i = 0; i < ids.length; i += 100) {
+    const jadi = await service(`pikat_spark_inbox?workspace_id=eq.${q(ws)}&id=in.(${ids.slice(i, i + 100).join(',')})&status=in.(${STATUS_DISAMAKAN.join(',')})&or=(${SARING_BUKAN_ANTREAN})&select=id`, {
+      method: 'PATCH', headers: { Prefer: 'return=representation' },
+      body: JSON.stringify({ status: 'ALREADY', updated_at: new Date().toISOString() }),
+    })
+    n += (jadi || []).length
+  }
+  return n
 }
 
 async function newRows(ws) {
@@ -115,9 +130,11 @@ async function checkWorkspace(ws) {
   const rows = await newRows(ws)
   if (expired) { emit({ ...base, state: 'SKIP_TOKEN_EXPIRED', pending: rows.length }); return }
   if (!conn?.access_token || !conn?.advertiser_id) { emit({ ...base, state: 'SKIP_NO_TIKTOK', pending: rows.length }); return }
+  const bound = await videoTerikat(ws)
+  // Gagal menyamakan tak menghentikan pemeriksaan kode baru; dicoba lagi besok.
+  try { emit({ ...base, step: 'samakan_terikat', dry: DRY, terikat: bound.size, dipindah: await samakanTerikat(ws, bound) }) } catch (e) { emit({ ...base, step: 'samakan_terikat', error: String(e?.message || e).slice(0, 160) }) }
   if (DRY) { emit({ ...base, state: 'DRY_RUN', pending: rows.length, would_check: Math.min(rows.length, MAX) }); return }
 
-  const bound = await boundIds(ws)
   const tally = { READY: 0, MISMATCH: 0, INVALID: 0, ALREADY: 0, skipped: 0 }
   let transient = 0, calls = 0, stop = null
   for (const row of rows.slice(0, MAX)) {

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { judgePreview, kodeKedaluwarsa } from './sparkPreview'
+import { judgePreview, kodeKedaluwarsa, terikatSekarang, perluJadiTerikat } from './sparkPreview'
 
 const row = { video_id: '7550000000000000001', spark_code: '#kode' }
 const NOW = Date.parse('2026-12-18T00:00:00Z')
@@ -29,5 +29,20 @@ describe('judgePreview — kode yang sudah kedaluwarsa saat diperiksa', () => {
   it('gagal diikat di lonceng karena kedaluwarsa → ikut dikenali', () => {
     expect(kodeKedaluwarsa({ status: 'FAILED', preview: { error: 'auth code expired' } })).toBe(true)
     expect(kodeKedaluwarsa({ status: 'READY', preview: { expired: true } })).toBe(false)
+  })
+})
+
+describe('video yang terikat setelah kodenya diperiksa', () => {
+  const A = '7550000000000000001', B = '7550000000000000002', C = '7550000000000000003'
+  it('potret + ikat/lepas sesudahnya; izin kedaluwarsa/dibatalkan bukan terikat', () => {
+    const potret = [{ item_id: A, ad_auth_status: 'AUTHORIZED' }, { item_id: B, ad_auth_status: 'AUTHORIZED' }, { item_id: C, ad_auth_status: 'EXPIRED' }, { item_id: '7550000000000000004', ad_auth_status: 'CANCEL' }]
+    expect([...terikatSekarang(potret, null)]).toEqual([A, B])
+    expect([...terikatSekarang(potret, new Map([[B, 'UNBIND'], [C, 'BIND']]))]).toEqual([A, C])
+  })
+  it('siap/gagal/salah yang terikat dipindah; antrean 🔔, NEW, diabaikan, dan yang belum terikat tidak', () => {
+    const r = (id, status, video_id = A, approval_id = null) => ({ id, status, video_id, approval_id })
+    const rows = [r(1, 'READY'), r(2, 'READY', A, 'ap'), r(3, 'FAILED', A, 'ap'), r(4, 'INVALID'), r(5, 'NEW'), r(6, 'DISMISSED'), r(7, 'BOUND'), r(8, 'READY', B)]
+    expect(perluJadiTerikat(rows, new Set([A])).map(x => x.id)).toEqual([1, 3, 4])
+    expect(perluJadiTerikat(rows, new Set())).toEqual([])
   })
 })
