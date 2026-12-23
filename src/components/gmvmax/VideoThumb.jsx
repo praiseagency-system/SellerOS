@@ -12,15 +12,17 @@ import { useState, useEffect, useRef } from 'react'
 import { Play, VideoOff } from 'lucide-react'
 import { muatThumb, thumbTersimpan } from '../../utils/gmvmaxThumb'
 import { tiktokVideoUrl } from './ui'
+import SparkVideoPlayer from './SparkVideoPlayer'
 
 const UKURAN = {
   row: 'w-12 h-[4.5rem]',   // daftar aksi (48×72) — cukup besar untuk mengenali wajah & produk
   table: 'w-9 h-[3.25rem]', // tabel Performa Video (36×52) — baris lebih padat
 }
 
-export default function VideoThumb({ videoId, account, title, size = 'row', className = '' }) {
+export default function VideoThumb({ videoId, productId, account, title, size = 'row', className = '' }) {
   const box = `${UKURAN[size] || UKURAN.row} rounded-lg border border-line/10 bg-surface2 overflow-hidden flex-none ${className}`
   const ref = useRef(null)
+  const [putar, setPutar] = useState(false)
   const [data, setData] = useState(() => thumbTersimpan(videoId))
 
   // Baris tabel di-key per videoId sehingga biasanya komponen ini ter-mount ulang,
@@ -82,12 +84,24 @@ export default function VideoThumb({ videoId, account, title, size = 'row', clas
       ? <span className="w-full h-full flex items-center justify-center"><VideoOff className="w-3.5 h-3.5 text-ink-faint/60" /></span>
       : <span className="w-full h-full block animate-pulse bg-fill/5" />
 
+  // Klik biasa memutar di dalam aplikasi. Tetap <a> supaya Cmd/Ctrl/Shift+klik
+  // dan klik tengah membuka TikTok seperti sebelumnya.
+  const klik = (e) => {
+    e.stopPropagation()
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+    e.preventDefault()
+    setPutar(true)
+  }
+
   return (
+    <>
     <a ref={ref} href={tiktokVideoUrl(videoId, account) || '#'} target="_blank" rel="noreferrer"
-      title={title ? `Buka di TikTok — ${title}` : 'Buka di TikTok'}
-      onClick={e => e.stopPropagation()}
+      title={title ? `Putar video — ${title}` : 'Putar video'} aria-label={`Putar video ${videoId}`}
+      onClick={klik}
       className={`group/th relative block ${box}`}>
       {isi}
     </a>
+    {putar && <SparkVideoPlayer videoId={String(videoId)} productId={productId} account={account} title={title} onClose={() => setPutar(false)} />}
+    </>
   )
 }

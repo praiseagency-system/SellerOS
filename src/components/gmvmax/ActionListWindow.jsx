@@ -221,7 +221,7 @@ export default function ActionListWindow({ group, exec, thresholds = {}, periodL
                             deretan baris tampak kembar; gambarnya yang membedakan.
                             Baris campaign tak punya video, jadi tak punya gambar. */}
                         {group.key !== 'CAMPAIGN_IDLE_BUDGET' && (
-                          <VideoThumb videoId={it.id} account={it.akun} title={it.judul} size="row" />
+                          <VideoThumb videoId={it.id} productId={it.video?.productId} account={it.akun} title={it.judul} size="row" />
                         )}
                         <div className="min-w-0 flex-1">
                           <a href={tiktokVideoUrl(it.id, it.akun) || '#'} target="_blank" rel="noreferrer"

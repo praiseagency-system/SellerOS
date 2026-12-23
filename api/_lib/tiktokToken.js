@@ -159,7 +159,7 @@ export async function resolveConnectionTrusted(workspaceId, { mcpOnly = false } 
   }
   const rows = await serviceRequest(
     `tiktok_connections?workspace_id=eq.${encodeURIComponent(workspaceId)}` +
-    '&select=workspace_id,client_id,access_token,refresh_token,expires_at,advertiser_id,advertiser_name&limit=1'
+    '&select=workspace_id,client_id,access_token,refresh_token,expires_at,advertiser_id,advertiser_name,store_id&limit=1'
   )
   const conn = Array.isArray(rows) ? rows[0] : null
   if (!conn) {

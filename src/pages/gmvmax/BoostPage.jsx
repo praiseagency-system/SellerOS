@@ -371,7 +371,7 @@ export default function BoostPage() {
           <div className="space-y-1.5">
             {expiringCari.map(x => (
               <div key={x.id} className="flex items-center gap-3 bg-surface rounded-xl border border-line/10 px-3 py-2">
-                <VideoThumb videoId={x.id} account={x.akun} title={x.judul} size="table" />
+                <VideoThumb videoId={x.id} productId={x.video?.productId} account={x.akun} title={x.judul} size="table" />
                 <div className="flex-1 min-w-0"><VideoLabel title={x.judul} account={x.akun} videoId={x.id} compact linkVideo /></div>
                 <span className={`text-xs font-semibold tabular-nums ${x.daysLeft <= 2 ? 'text-red-400' : 'text-amber-400'}`}>{x.daysLeft === 0 ? 'habis hari ini' : `${x.daysLeft} hari lagi`}</span>
                 <span className="text-xs text-ink-faint tabular-nums whitespace-nowrap">{fmtRp(x.video.lifetime.revenue)} · {fmtRoasX(x.video.lifetime.roas)}</span>
@@ -398,7 +398,7 @@ export default function BoostPage() {
           <div className="space-y-2">
             {recs.map(v => (
               <div key={v.videoId} className="bg-surface rounded-2xl border border-line/10 p-3.5 shadow-sm flex items-center gap-3">
-                <VideoThumb videoId={v.videoId} account={v.account} title={v.title} />
+                <VideoThumb videoId={v.videoId} productId={v.productId} account={v.account} title={v.title} />
                 <div className="flex-1 min-w-0">
                   <VideoLabel title={v.title} account={v.account} videoId={v.videoId} compact linkVideo />
                   <div className="flex items-center gap-2 mt-1">
@@ -531,7 +531,7 @@ function AddManualPanel({ videos, boost, onAdd }) {
           {cands.map(v => (
             <button key={v.videoId} onClick={() => add(v)} disabled={busy}
               className="w-full flex items-center gap-3 px-2.5 py-2 rounded-lg hover:bg-fill/5 text-left disabled:opacity-50">
-              <VideoThumb videoId={v.videoId} account={v.account} title={v.title} size="table" />
+              <VideoThumb videoId={v.videoId} productId={v.productId} account={v.account} title={v.title} size="table" />
               <div className="flex-1 min-w-0">
                 <VideoLabel title={v.title} account={v.account} videoId={v.videoId} compact />
               </div>
