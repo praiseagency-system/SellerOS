@@ -30,7 +30,7 @@ export async function getOfficialConnection(wsId = getCurrentWorkspaceId()) {
   if (!wsId) return null
   const { data, error } = await supabase
     .from('tiktok_api_connections')
-    .select('workspace_id, advertiser_ids, is_active, connected_at')
+    .select('workspace_id, is_active, connected_at')
     .eq('workspace_id', wsId)
     .maybeSingle()
   if (error) {

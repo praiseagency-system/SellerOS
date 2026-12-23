@@ -29,6 +29,7 @@ select pg_temp.harus_ditolak($$select access_token from public.tiktok_api_connec
 select pg_temp.harus_ditolak($$update public.tiktok_api_connections set is_active = false$$) || ' 0077-4 browser mengubah koneksi API resmi' as p;
 set test.uid = '77777777-0000-0000-0000-000000000002';
 select case when count(*) = 1 then '✅' else '❌' end || ' 0077-5 anggota melihat status koneksi' as p from public.tiktok_api_connections where is_active;
+select pg_temp.harus_ditolak($$select advertiser_ids from public.tiktok_api_connections$$) || ' 0077-5b anggota membaca daftar akun iklan' as p;
 set test.uid = '77777777-0000-0000-0000-000000000003';
 select case when count(*) = 0 then '✅' else '❌' end || ' 0077-6 orang luar tak melihat apa pun' as p from public.tiktok_api_connections where is_active;
 reset role;
