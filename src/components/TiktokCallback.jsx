@@ -1,10 +1,9 @@
-// Halaman callback OAuth TikTok (/oauth/tiktok/callback). Dirender oleh App
-// SEBELUM gate biasa saat path cocok. Menukar `code` → token (PKCE) lalu
-// menyimpannya ke Supabase untuk workspace yang memulai koneksi, kemudian
-// kembali ke aplikasi (tab Settings → Integrasi).
+// Halaman kembali dari izin TikTok (/tiktok-callback). Dirender oleh App SEBELUM
+// gate biasa. Menyerahkan auth_code ke server untuk workspace yang memulai
+// koneksi, lalu kembali ke Pengaturan → Integrasi.
 import { useState, useEffect, useRef } from 'react'
 import { CheckCircle2, AlertTriangle, Loader2 } from 'lucide-react'
-import { exchangeCodeAndSave, exchangeOfficialCode, readOAuthSession, clearOAuthSession } from '../lib/tiktokOAuth'
+import { exchangeOfficialCode, readOAuthSession, clearOAuthSession } from '../lib/tiktokOAuth'
 
 export default function TiktokCallback() {
   const [status, setStatus] = useState('working') // working | ok | error
@@ -19,19 +18,17 @@ export default function TiktokCallback() {
         const q = new URLSearchParams(window.location.search)
         const err = q.get('error')
         if (err) throw new Error(q.get('error_description') || err)
-        // API resmi mengirim `auth_code`; MCP (OAuth biasa) mengirim `code`.
-        const code = q.get('auth_code') || q.get('code')
+        const code = q.get('auth_code')
         const state = q.get('state')
-        if (!code) throw new Error('Tidak ada authorization code di URL.')
+        if (!code) throw new Error('TikTok tidak mengirim kode izin. Ulangi dari tombol Sambungkan.')
 
         const saved = readOAuthSession()
-        if (!saved) throw new Error('Sesi koneksi tak ditemukan. Ulangi dari tombol Connect.')
+        if (!saved) throw new Error('Sesi koneksi tak ditemukan. Ulangi dari tombol Sambungkan.')
         if (!state || state !== saved.state) throw new Error('State tidak cocok (kemungkinan CSRF). Ulangi koneksi.')
 
         // Penukaran DAN penyimpanan dikerjakan server — browser tak pernah
         // memegang tokennya (lihat api/tiktok/token).
-        if (saved.kind === 'official') await exchangeOfficialCode({ authCode: code, workspaceId: saved.wsId })
-        else await exchangeCodeAndSave({ code, verifier: saved.verifier, workspaceId: saved.wsId })
+        await exchangeOfficialCode({ authCode: code, workspaceId: saved.wsId })
         clearOAuthSession()
 
         setStatus('ok'); setMsg('Akun TikTok berhasil ditautkan.')

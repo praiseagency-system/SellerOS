@@ -2,16 +2,15 @@ import { useState, useRef, useEffect, useCallback } from 'react'
 import {
   ShieldCheck, ShieldOff, LogOut, AlertCircle, CheckCircle2,
   User, Palette, Users, Camera, Save, Store, Mail, UserPlus,
-  Plug, Loader2, Link2Off, RefreshCw,
+  Plug, Loader2, Link2Off,
 } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { useIdentity } from '../contexts/IdentityContext'
 import { fileToAvatarDataUrl } from '../data/localIdentity'
 import { supabase } from '../lib/supabase'
-import { createPkce, buildAuthorizeUrl, stashOAuthSession, fetchAdvertisers, startOfficialConnect } from '../lib/tiktokOAuth'
-import { postJson } from '../lib/apiClient'
+import { fetchAdvertisers, fetchStores, startOfficialConnect, disconnectTiktok, canConnectHere, CONNECT_ORIGIN } from '../lib/tiktokOAuth'
 import { listMembers, listPendingInvites, inviteMember, setMemberRole, removeMember, revokeInvite } from '../data/team'
-import { getConnection, getOfficialConnection, deleteConnection, saveAdvertiser } from '../data/tiktokConnection'
+import { getConnection, getOfficialConnection, saveAdvertiser } from '../data/tiktokConnection'
 import { getExecutionSettings, saveExecutionSettings, createApproval } from '../data/gmvmaxApprovals'
 import EligibilityAlert from '../components/gmvmax/EligibilityAlert'
 import PikatIntegrasiSection from '../components/gmvmax/PikatIntegrasiSection'
@@ -240,45 +239,26 @@ function BrandTab({ currentWorkspace }) {
   )
 }
 
-// ── Tab Integrasi: koneksi TikTok Ads MCP (OAuth PKCE) per workspace ───────
+// ── Tab Integrasi: koneksi TikTok Marketing API resmi per workspace ────────
 function IntegrasiTab({ currentWorkspace }) {
   const wsId = currentWorkspace?.id || null
   const [conn, setConn] = useState(null)
   const [official, setOfficial] = useState(null)
-  const [tokenExpired, setExpired] = useState(false)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
   const [okMsg, setOkMsg] = useState(null)
 
-  // Terapkan koneksi + hitung kedaluwarsa (Date.now di luar render = murni).
-  function applyConn(c) {
-    setConn(c)
-    setExpired(!!c && Date.parse(c.expires_at) <= Date.now())
-  }
-
   useEffect(() => {
     let active = true
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setLoading(true); setError(null)
+    setLoading(true); setError(null); setOkMsg(null)
     Promise.all([getConnection(wsId), getOfficialConnection(wsId)])
-      .then(([c, o]) => { if (active) { applyConn(c); setOfficial(o) } })
+      .then(([c, o]) => { if (active) { setConn(c); setOfficial(o) } })
       .catch(e => { if (active) setError(e.message || 'Gagal memuat koneksi.') })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
   }, [wsId])
-
-  async function connect() {
-    if (!wsId) return
-    setBusy(true); setError(null)
-    try {
-      const { verifier, challenge, state } = await createPkce()
-      stashOAuthSession({ verifier, state, wsId })
-      window.location.assign(buildAuthorizeUrl({ challenge, state }))
-    } catch (e) {
-      setError(e.message || 'Gagal memulai koneksi.'); setBusy(false)
-    }
-  }
 
   async function disconnect() {
     const ok = await confirmDialog({
@@ -288,27 +268,9 @@ function IntegrasiTab({ currentWorkspace }) {
     })
     if (!ok) return
     setBusy(true); setError(null); setOkMsg(null)
-    try { await deleteConnection(wsId); applyConn(null); setOkMsg('Koneksi diputus.') }
+    try { await disconnectTiktok(wsId); setConn(null); setOfficial(null); setOkMsg('Koneksi diputus.') }
     catch (e) { setError(e.message || 'Gagal memutus koneksi.') }
     finally { setBusy(false) }
-  }
-
-  async function renew() {
-    setBusy(true); setError(null); setOkMsg(null)
-    try {
-      // Perpanjangan dikerjakan server: browser tak lagi memegang refresh_token,
-      // cukup menyebut workspace-nya (api/tiktok/renew).
-      await postJson('/api/tiktok/renew', { workspace_id: wsId })
-      applyConn(await getConnection(wsId))
-      setOkMsg('Token diperbarui.')
-    } catch (e) {
-      const msg = String(e?.message || '')
-      // Refresh token TikTok punya masa hidup sendiri; kalau ikut hangus,
-      // satu-satunya jalan adalah OAuth ulang — arahkan ke "Sambungkan ulang".
-      setError(/expired|invalid_grant/i.test(msg)
-        ? 'Refresh token sudah hangus — klik "Sambungkan ulang" untuk login TikTok lagi (koneksi & pemetaan toko tetap tersimpan).'
-        : msg || 'Gagal memperbarui token.')
-    } finally { setBusy(false) }
   }
 
   if (!wsId) {
@@ -317,10 +279,16 @@ function IntegrasiTab({ currentWorkspace }) {
     </section>
   }
 
-  // Saat API resmi aktif, token MCP tak lagi dipakai — umurnya bukan masalah.
-  const viaOfficial = !!official?.is_active
-  const expired = tokenExpired && !viaOfficial
-  const expLabel = conn ? new Date(conn.expires_at).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }) : ''
+  // Tiga keadaan: siap (login + toko dipilih), login saja, atau perlu login ulang.
+  const connected = !!conn && !!official?.is_active
+  const ready = connected && !!conn.advertiser_id && !!conn.store_id
+  const connectButton = (label, variant, size) => canConnectHere() ? (
+    <Button size={size} variant={variant} icon={Plug} onClick={() => startOfficialConnect(wsId)} disabled={busy}>{label}</Button>
+  ) : (
+    <a href={`${CONNECT_ORIGIN}/?page=integrasi`} className="text-xs text-blue-400 hover:underline">
+      Buka selleros.praiseagency.id untuk menyambungkan
+    </a>
+  )
 
   return (
     <section className="bg-surface rounded-xl border border-line/10 shadow-card p-5">
@@ -329,8 +297,7 @@ function IntegrasiTab({ currentWorkspace }) {
       </h2>
       <p className="text-xs text-ink-muted mb-4 leading-relaxed">
         Sambungkan akun TikTok Ads untuk <span className="text-ink font-medium">{currentWorkspace.name}</span> agar
-        data GMV Max tersinkron otomatis — tanpa upload manual. Login dilakukan langsung di TikTok; token
-        disimpan aman & diperpanjang otomatis.
+        data GMV Max tersinkron otomatis, tanpa upload manual. Login dilakukan langsung di TikTok dan cukup sekali.
       </p>
 
       {loading ? (
@@ -339,141 +306,115 @@ function IntegrasiTab({ currentWorkspace }) {
         </div>
       ) : conn ? (
         <div className="space-y-3">
-        <div className={`rounded-xl border p-4 ${expired ? 'border-amber-500/25 bg-amber-500/5' : 'border-green-500/25 bg-green-500/5'}`}>
-          <div className="flex items-start justify-between gap-4">
+          <div className={`rounded-xl border p-4 ${ready ? 'border-green-500/25 bg-green-500/5' : 'border-amber-500/25 bg-amber-500/5'}`}>
             <div className="flex items-start gap-3 min-w-0">
-              <div className={`w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 ${expired ? 'bg-amber-500/15' : 'bg-green-500/15'}`}>
-                <CheckCircle2 className={`w-4 h-4 ${expired ? 'text-amber-400' : 'text-green-400'}`} />
+              <div className={`w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 ${ready ? 'bg-green-500/15 text-green-400' : 'bg-amber-500/15 text-amber-400'}`}>
+                {ready ? <CheckCircle2 className="w-4 h-4" aria-hidden="true" /> : <AlertCircle className="w-4 h-4" aria-hidden="true" />}
               </div>
               <div className="min-w-0">
                 <p className="text-sm font-semibold text-ink-strong">
                   {conn.advertiser_name || conn.advertiser_id || 'Akun TikTok tersambung'}
                 </p>
                 <p className="text-xs text-ink-muted mt-0.5">
-                  {viaOfficial ? 'Aktif · API resmi, tanpa kedaluwarsa' : `${expired ? 'Token kedaluwarsa — perbarui.' : 'Aktif'} · berlaku s/d ${expLabel}`}
+                  {ready ? 'Aktif lewat API resmi TikTok. Tidak perlu diperpanjang.'
+                    : connected ? 'Tinggal satu langkah: pilih akun iklan dan toko di bawah.'
+                      : 'Perlu login TikTok lagi supaya memakai API resmi.'}
                 </p>
-                <p className="text-2xs text-ink-faint mt-0.5">scope {conn.scope || '—'}</p>
               </div>
             </div>
+            <div className="flex items-center gap-2 mt-4 flex-wrap">
+              {/* Primary hanya saat login ulang memang dibutuhkan. */}
+              {connectButton('Sambungkan ulang', connected ? 'secondary' : 'primary', 'sm')}
+              <Button size="sm" variant="danger" icon={Link2Off} onClick={disconnect} disabled={busy}>Putuskan</Button>
+            </div>
           </div>
-          <div className="flex items-center gap-2 mt-4">
-            {/* Primary hanya saat token kedaluwarsa (aksi yang memang dibutuhkan);
-                selebihnya sekunder — satu tombol biru penuh per layar. */}
-            <Button size="sm" variant={expired ? 'primary' : 'secondary'} onClick={renew} disabled={busy}
-              icon={busy ? Loader2 : RefreshCw} className={busy ? '[&>svg]:animate-spin' : ''}>
-              Perbarui token
-            </Button>
-            {/* OAuth ulang di atas baris koneksi yang SAMA (saveConnection upsert
-                by workspace_id) — id koneksi tak berubah, jadi aman dari FK
-                gmvmax_tenant_adv_conn_same_ws dan pemetaan tenant tetap valid.
-                Ini jalur wajib bila refresh_token ikut kedaluwarsa. */}
-            <Button size="sm" variant="secondary" icon={Plug} onClick={connect} disabled={busy}>Sambungkan ulang</Button>
-            <Button size="sm" variant="danger" icon={Link2Off} onClick={disconnect} disabled={busy}>Putuskan</Button>
-          </div>
+
+          {/* Eligibility tenant dari Feature Registry — hanya muncul bila TERBLOKIR.
+              Diletakkan tepat di atas pemetaan akun karena itulah kendalinya. */}
+          <EligibilityAlert wsId={wsId} />
+
+          {/* key: pilihan yang sedang terbuka tak boleh terbawa ke workspace lain. */}
+          <AdvertiserSection key={wsId} conn={conn} wsId={wsId} onSaved={async () => setConn(await getConnection(wsId))} />
         </div>
-
-        {/* Eligibility tenant dari Feature Registry — hanya muncul bila TERBLOKIR.
-            Diletakkan tepat di atas pemetaan akun karena itulah kendalinya. */}
-        <EligibilityAlert wsId={wsId} />
-
-        <OfficialApiSection wsId={wsId} off={official} />
-
-        {/* Pemetaan advertiser/toko: 1 workspace ↔ 1 advertiser */}
-        <AdvertiserSection conn={conn} wsId={wsId} onSaved={async () => applyConn(await getConnection(wsId))} />
-        </div>
-      ) : (
-        <Button variant="primary" onClick={connect} disabled={busy}
-          icon={busy ? Loader2 : Plug} className={busy ? '[&>svg]:animate-spin' : ''}>
-          Sambungkan TikTok Ads
-        </Button>
-      )}
+      ) : connectButton('Sambungkan TikTok Ads', 'primary')}
 
       <SaveStatus error={error} saved={okMsg} className="mt-3 empty:mt-0 flex" />
     </section>
   )
 }
 
-// Marketing API resmi: disambungkan berdampingan dengan MCP, dan baru dipakai
-// setelah angkanya dibandingkan (scripts/gmvmax-official-parity.mjs --activate).
-function OfficialApiSection({ wsId, off }) {
-  const status = !off ? 'Belum tersambung. Data masih lewat MCP.'
-    : off.is_active ? 'Aktif. Data diambil lewat API resmi, token tidak kedaluwarsa.'
-      : 'Tersambung, menunggu diaktifkan. Data masih lewat MCP.'
-
-  return (
-    <div className="rounded-xl border border-line/10 bg-fill/5 p-4">
-      <div className="flex items-center gap-2 mb-1">
-        <Plug className="w-4 h-4 text-blue-400" aria-hidden="true" />
-        <p className="text-sm font-semibold text-ink-strong">TikTok Marketing API resmi</p>
-      </div>
-      <p className="text-xs text-ink-muted mb-3">{status}</p>
-      <Button size="sm" variant="secondary" icon={Plug} onClick={() => startOfficialConnect(wsId)}>
-        {off ? 'Sambungkan ulang API resmi' : 'Sambungkan API resmi'}
-      </Button>
-    </div>
-  )
-}
-
-// Pemetaan advertiser/toko untuk workspace (1 workspace ↔ 1 advertiser).
-// Enumerasi lewat proxy serverless (MCP kena CORS dari browser).
+// Pemetaan workspace → satu akun iklan → satu toko. Akun dengan satu toko
+// langsung tersimpan; toko hanya ditanyakan bila ada lebih dari satu.
 function AdvertiserSection({ conn, wsId, onSaved }) {
-  const [list, setList] = useState(null)
-  const [picking, setPicking] = useState(false)
+  const [list, setList] = useState(null)       // akun iklan
+  const [adv, setAdv] = useState(null)         // akun terpilih, menunggu toko
+  const [stores, setStores] = useState(null)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState(null)
+  const mapped = !!conn.advertiser_id && !!conn.store_id
 
-  async function load() {
-    setPicking(true); setErr(null); setBusy(true)
-    try { setList(await fetchAdvertisers(conn.workspace_id)) }
-    catch (e) { setErr(e.message || 'Gagal memuat daftar akun.') }
-    finally { setBusy(false) }
-  }
-  async function choose(a) {
+  function reset() { setList(null); setAdv(null); setStores(null) }
+
+  async function run(fn, fallback) {
     setBusy(true); setErr(null)
-    try { await saveAdvertiser(a, wsId); await onSaved(); setPicking(false); setList(null) }
-    catch (e) { setErr(e.message || 'Gagal menyimpan pilihan.') }
-    finally { setBusy(false) }
+    try { await fn() } catch (e) { setErr(e.message || fallback) } finally { setBusy(false) }
   }
+  const load = () => run(async () => { reset(); setList(await fetchAdvertisers(wsId)) }, 'Gagal memuat daftar akun.')
+  const save = async (a, s) => {
+    await saveAdvertiser({ advertiser_id: a.advertiser_id, advertiser_name: a.advertiser_name, store_id: s.store_id, store_name: s.store_name }, wsId)
+    await onSaved(); reset()
+  }
+  const chooseAdv = (a) => run(async () => {
+    const found = (await fetchStores(wsId, a.advertiser_id)).filter(s => s.available)
+    if (found.length === 0) throw new Error(`Akun ${a.advertiser_name || a.advertiser_id} tidak punya toko yang bisa memakai GMV Max. Pilih akun lain.`)
+    if (found.length === 1) return save(a, found[0])
+    setAdv(a); setStores(found)
+  }, 'Gagal memuat daftar toko.')
+
+  const row = (id, name, active, onClick) => (
+    <button type="button" key={id} onClick={onClick} disabled={busy} aria-pressed={active}
+      className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-left text-sm border transition-colors disabled:opacity-60 ${active ? 'border-accent/50 bg-accent/10' : 'border-line/10 hover:bg-fill/10'}`}>
+      <span className="min-w-0 truncate"><span className="text-ink font-medium">{name || id}</span><span className="text-2xs text-ink-faint font-mono"> · {id}</span></span>
+      {active && <CheckCircle2 className="w-4 h-4 text-blue-400 flex-shrink-0" aria-hidden="true" />}
+    </button>
+  )
 
   return (
     <div className="rounded-xl border border-line/10 bg-fill/5 p-4">
       <div className="flex items-center gap-2 mb-2">
         <Store className="w-4 h-4 text-blue-400" aria-hidden="true" />
-        <p className="text-sm font-semibold text-ink-strong">Akun / Toko TikTok Ads</p>
+        <p className="text-sm font-semibold text-ink-strong">Akun iklan & toko</p>
       </div>
 
-      {conn.advertiser_id ? (
+      {mapped ? (
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
             <p className="text-sm text-ink truncate">{conn.advertiser_name || conn.advertiser_id}</p>
             <p className="text-2xs text-ink-faint font-mono">{conn.advertiser_id}</p>
+            <p className="text-xs text-ink-muted mt-1 truncate">Toko: {conn.store_name || conn.store_id}</p>
           </div>
-          <button type="button" onClick={load} disabled={busy} aria-label="Ubah akun/toko TikTok Ads" className="text-xs text-blue-400 hover:underline disabled:opacity-40">Ubah</button>
+          <button type="button" onClick={list ? reset : load} disabled={busy} aria-label={list ? 'Batal mengubah akun iklan dan toko' : 'Ubah akun iklan dan toko'}
+            className="text-xs text-blue-400 hover:underline disabled:opacity-40">{list ? 'Batal' : 'Ubah'}</button>
         </div>
-      ) : !picking ? (
+      ) : !list && (
         <>
-          <p className="text-xs text-ink-muted mb-3">Pilih akun/toko mana yang datanya disinkron untuk workspace ini.</p>
-          <Button size="sm" variant="secondary" onClick={load} disabled={busy}
+          <p className="text-xs text-ink-muted mb-3">Pilih akun iklan dan toko yang datanya disinkron untuk workspace ini.</p>
+          <Button size="sm" variant="primary" onClick={load} disabled={busy}
             icon={busy ? Loader2 : Store} className={busy ? '[&>svg]:animate-spin' : ''}>
-            Pilih toko
+            Pilih akun dan toko
           </Button>
         </>
-      ) : null}
+      )}
 
-      {picking && (
+      {list && (
         <div className="mt-3 space-y-1.5">
-          {busy && !list && <p role="status" className="text-xs text-ink-faint flex items-center gap-2"><Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" /> Memuat akun…</p>}
-          {list?.map(a => {
-            const active = conn.advertiser_id === a.advertiser_id
-            return (
-              <button type="button" key={a.advertiser_id} onClick={() => choose(a)} disabled={busy} aria-pressed={active}
-                className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-left text-sm border transition-colors ${active ? 'border-accent/50 bg-accent/10' : 'border-line/10 hover:bg-fill/10'}`}>
-                <span className="min-w-0 truncate"><span className="text-ink font-medium">{a.advertiser_name}</span><span className="text-2xs text-ink-faint font-mono"> · {a.advertiser_id}</span></span>
-                {active && <CheckCircle2 className="w-4 h-4 text-blue-400 flex-shrink-0" />}
-              </button>
-            )
-          })}
-          {list && list.length === 0 && <p className="text-xs text-ink-faint">Tak ada akun advertiser terlihat oleh token ini.</p>}
+          <p className="text-xs text-ink-muted" aria-live="polite">
+            {busy ? 'Memuat…' : stores ? `Pilih toko di ${adv.advertiser_name || adv.advertiser_id}:` : 'Pilih akun iklan:'}
+          </p>
+          {stores
+            ? stores.map(s => row(s.store_id, s.store_name, conn.store_id === s.store_id, () => run(() => save(adv, s), 'Gagal menyimpan pilihan.')))
+            : list.map(a => row(a.advertiser_id, a.advertiser_name, conn.advertiser_id === a.advertiser_id, () => chooseAdv(a)))}
+          {list.length === 0 && <p className="text-xs text-ink-faint">Login TikTok ini tidak punya akun iklan. Sambungkan ulang dengan akun lain.</p>}
         </div>
       )}
       {err && <p role="alert" className="mt-2 text-xs text-red-300 flex items-center gap-1.5"><AlertCircle className="w-3.5 h-3.5" aria-hidden="true" />{err}</p>}

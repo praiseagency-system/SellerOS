@@ -25,8 +25,7 @@ import { acquireLock, releaseLock } from './lock.mjs'
 import { makeRunId } from './reporter.mjs'
 import { findDuplicateIdentities } from './identity.mjs'
 import { findAdvertiser, eligibleAdvertisers, groupByWorkspace } from './advertisers.mjs'
-import { advertiserTargetsForDate } from './sourceModel.mjs'
-import { loadEligibleConnections } from './connections.mjs'
+import { loadEligibleConnections, loadDateEffectiveTargets } from './connections.mjs'
 import { fetchCampaignSettings, persistCampaignSettings } from './campaignSettings.mjs'
 import { logSettingChanges } from './settingsChangeLog.mjs'
 import { fetchBoostSessions, persistBoostSessions, fetchSparkAuth, persistSparkAuth } from './outOfBandCapture.mjs'
@@ -277,16 +276,6 @@ async function recordSyncRun(sb, r, date) {
   } catch (e) {
     safeLog({ event: 'SYNC_RUN_AUDIT_FAILED', level: 'warn', advertiser_id: r.advertiserId, message: e.message }, console.error)
   }
-}
-
-// Muat target date-effective dari gmvmax_tenant_advertisers (SEMUA baris — resolver
-// perlu yang inactive+effective_to utk hitung jendela). HANYA advertiser aktif pada
-// `date` dikembalikan; 7214 pasca-migrasi jadi historical (dikeluarkan). READ-ONLY.
-async function loadDateEffectiveTargets(sb, date) {
-  const { data, error } = await sb.from('gmvmax_tenant_advertisers')
-    .select('workspace_id,store_id,advertiser_id,advertiser_role,is_active,metadata,priority')
-  if (error) throw new Error(`TENANT_ADVERTISERS_LOAD_FAILED: ${error.message}`)
-  return advertiserTargetsForDate(data || [], date)
 }
 
 async function main() {

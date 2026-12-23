@@ -129,7 +129,6 @@ async function refreshToken(conn) {
 }
 
 // Balik { access_token, advertiser_id, advertiser_name, expires_at, refreshed }.
-// `force` dipakai tombol "Perbarui token" di Pengaturan.
 export async function resolveConnection(userJwt, workspaceId, opts) {
   await assertOwnsWorkspace(userJwt, workspaceId)
   return resolveConnectionTrusted(workspaceId, opts)
@@ -140,7 +139,7 @@ export async function resolveConnection(userJwt, workspaceId, opts) {
 // mis. permintaan Pikat yang tanda tangannya cocok dengan token sambungan
 // workspace itu (api/pikat/play.js). Jangan pernah dipanggil dengan
 // workspace_id kiriman browser.
-export async function resolveConnectionTrusted(workspaceId, { force = false, mcpOnly = false } = {}) {
+export async function resolveConnectionTrusted(workspaceId, { mcpOnly = false } = {}) {
   if (!/^[0-9a-f-]{36}$/i.test(workspaceId || '')) {
     throw new TokenError(400, 'invalid_request', 'workspace_id bukan UUID.')
   }
@@ -154,15 +153,23 @@ export async function resolveConnectionTrusted(workspaceId, { force = false, mcp
   }
 
   // API resmi aktif → pakai itu; tokennya tak kedaluwarsa, jadi tak ada refresh.
-  // mcpOnly: untuk satu-satunya tool yang scope-nya tak dimiliki app resmi.
+  // mcpOnly: cadangan daftar produk selama izin TikTok Shop app belum disetujui.
   const official = mcpOnly ? null : await activeOfficialToken(workspaceId)
   if (official) return { ...conn, access_token: official, expires_at: null, refreshed: false }
 
   const expiresMs = Date.parse(conn.expires_at || '') || 0
   const stale = !conn.access_token || expiresMs - Date.now() < REFRESH_MARGIN_MS
-  if (force || stale) {
-    const fresh = await refreshToken(conn)
-    return { ...fresh, refreshed: true }
+  if (stale) {
+    try {
+      return { ...await refreshToken(conn), refreshed: true }
+    } catch (e) {
+      // Toko yang masuk lewat API resmi memang tak punya token MCP; menyuruhnya
+      // "sambungkan ulang" menyesatkan karena yang kurang adalah izin app.
+      if (mcpOnly && e.error === 'reconnect_required') {
+        throw new TokenError(409, 'product_permission_pending', 'Daftar produk belum bisa dibuka: izin TikTok Shop untuk aplikasi SellerOS masih menunggu persetujuan TikTok.')
+      }
+      throw e
+    }
   }
   return { ...conn, refreshed: false }
 }
@@ -182,7 +189,7 @@ async function activeOfficialToken(workspaceId) {
   return row ? { token: row.access_token, advertiserIds: row.advertiser_ids || [] } : null
 }
 
-// Tukar auth_code Marketing API → token jangka panjang, lalu simpan (belum aktif).
+// Tukar auth_code Marketing API → token jangka panjang, simpan, dan aktifkan.
 // App secret hanya ada di env server. Token tak pernah dikirim ke browser.
 export async function connectOfficialServerSide(userJwt, workspaceId, authCode) {
   await assertOwnsWorkspace(userJwt, workspaceId)
@@ -205,16 +212,40 @@ export async function connectOfficialServerSide(userJwt, workspaceId, authCode) 
   if (need && !ids.includes(String(need))) {
     throw new TokenError(409, 'advertiser_not_granted', `Akun iklan ${need} tidak ikut diizinkan. Ulangi, lalu centang akun itu di halaman TikTok.`)
   }
+  // Baris pilihan akun/toko harus ada dulu; yang sudah ada tak disentuh.
+  await serviceRequest('tiktok_connections?on_conflict=workspace_id', {
+    method: 'POST',
+    headers: { Prefer: 'resolution=ignore-duplicates,return=minimal' },
+    body: JSON.stringify({ workspace_id: workspaceId }),
+  })
   await serviceRequest('tiktok_api_connections?on_conflict=workspace_id', {
     method: 'POST',
     headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
-    // is_active sengaja tak dikirim: baris baru = false, sambung ulang = tetap.
     body: JSON.stringify({
       workspace_id: workspaceId, app_id: TIKTOK_APP_ID, access_token: j.data.access_token,
-      scope: j.data.scope || null, advertiser_ids: ids, connected_at: new Date().toISOString(),
+      scope: j.data.scope || null, advertiser_ids: ids, is_active: true,
+      connected_at: new Date().toISOString(), activated_at: new Date().toISOString(),
     }),
   })
   return { advertiser_count: ids.length }
+}
+
+// Putuskan koneksi: baris pilihan akun/toko dulu, baru token API resmi. Kalau
+// yang pertama ditolak, tak ada yang berubah.
+export async function disconnectServerSide(userJwt, workspaceId) {
+  await assertOwnsWorkspace(userJwt, workspaceId)
+  const ws = encodeURIComponent(workspaceId)
+  const del = (table) => serviceRequest(`${table}?workspace_id=eq.${ws}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } })
+  try {
+    await del('tiktok_connections')
+  } catch (e) {
+    // FK gmvmax_tenant_adv_conn_same_ws: riwayat akun iklan menunjuk baris ini.
+    if (/PostgREST 409/.test(e.message)) {
+      throw new TokenError(409, 'has_history', 'Toko ini punya riwayat akun iklan, jadi tidak bisa diputus dari sini. Hubungi admin SellerOS.')
+    }
+    throw e
+  }
+  await del('tiktok_api_connections')
 }
 
 // Bungkus pemanggilan agar tiap endpoint tak menyalin blok try/catch yang sama.
@@ -230,33 +261,4 @@ export async function connectionOrRespond(res, userJwt, workspaceId, opts) {
     res.status(502).json({ error: 'token_resolve_failed', error_description: String(e?.message || e) })
     return null
   }
-}
-
-// Simpan koneksi hasil pertukaran kode OAuth — DI SISI SERVER.
-//
-// Dulu browser yang melakukan ini (saveConnection): ia menerima token dari
-// proxy lalu meng-upsert-nya sendiri. Dua akibatnya: (1) token menyentuh
-// browser walau cuma sekali, dan (2) upsert-nya menulis `on conflict do update
-// set access_token = excluded.access_token`, yang MEMBACA kolom itu — sehingga
-// mustahil mencabut hak baca kolom token tanpa mematikan sambung-ulang.
-// Dengan menyimpannya di sini, keduanya selesai sekaligus.
-export async function saveConnectionServerSide(userJwt, workspaceId, tok, clientId) {
-  await assertOwnsWorkspace(userJwt, workspaceId)
-  const expiresAt = new Date(Date.now() + (Number(tok.expires_in) || 0) * 1000).toISOString()
-  const row = {
-    workspace_id: workspaceId,
-    client_id: clientId || null,
-    scope: tok.scope || null,
-    token_type: tok.token_type || 'Bearer',
-    access_token: tok.access_token,
-    refresh_token: tok.refresh_token || null,
-    expires_at: expiresAt,
-    updated_at: new Date().toISOString(),
-  }
-  await serviceRequest('tiktok_connections?on_conflict=workspace_id', {
-    method: 'POST',
-    headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
-    body: JSON.stringify(row),
-  })
-  return { expires_at: expiresAt }
 }

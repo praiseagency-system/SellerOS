@@ -1,6 +1,5 @@
 // Koneksi TikTok Ads per workspace (tabel tiktok_connections, RLS owner-only).
-// Menyimpan token OAuth hasil "Connect TikTok" agar worker GMV Max bisa
-// self-refresh. Satu baris per workspace.
+// Memuat akun iklan & toko pilihan; tokennya ada di tiktok_api_connections.
 import { supabase } from '../lib/supabase'
 import { getCurrentWorkspaceId } from '../utils/workspace'
 
@@ -41,26 +40,14 @@ export async function getOfficialConnection(wsId = getCurrentWorkspaceId()) {
   return data || null
 }
 
-// CATATAN: `saveConnection` versi browser SENGAJA DIHAPUS. Penyimpanan koneksi
-// kini dilakukan server saat menukar kode OAuth (api/_lib/tiktokToken.js →
-// saveConnectionServerSide). Jangan hidupkan kembali: upsert dari browser
-// menulis `on conflict do update set access_token = excluded.access_token`, dan
-// referensi `excluded.access_token` itu MEMBACA kolom token — yang sejak migrasi
-// 0051 tak lagi boleh dibaca `authenticated`, sehingga sambung-ulang akan gagal
-// dengan "permission denied".
-
-// Simpan advertiser/toko terpilih (pemetaan 1 workspace ↔ 1 advertiser).
-export async function saveAdvertiser({ advertiser_id, advertiser_name }, wsId = getCurrentWorkspaceId()) {
+// Simpan akun iklan + toko terpilih (1 workspace ↔ 1 akun ↔ 1 toko). Keduanya
+// wajib: worker melewati workspace yang store_id-nya kosong. Baris koneksi dan
+// token hanya ditulis server (api/_lib/tiktokToken.js).
+export async function saveAdvertiser({ advertiser_id, advertiser_name, store_id, store_name }, wsId = getCurrentWorkspaceId()) {
   if (!wsId) throw new Error('Workspace tidak aktif.')
+  if (!advertiser_id || !store_id) throw new Error('Akun iklan dan toko wajib dipilih.')
   const { error } = await supabase.from('tiktok_connections')
-    .update({ advertiser_id, advertiser_name, updated_at: new Date().toISOString() })
+    .update({ advertiser_id, advertiser_name, store_id, store_name, updated_at: new Date().toISOString() })
     .eq('workspace_id', wsId)
-  if (error) throw error
-}
-
-// Putuskan koneksi (hapus baris).
-export async function deleteConnection(wsId = getCurrentWorkspaceId()) {
-  if (!wsId) return
-  const { error } = await supabase.from('tiktok_connections').delete().eq('workspace_id', wsId)
   if (error) throw error
 }
