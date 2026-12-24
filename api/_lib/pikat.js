@@ -10,7 +10,7 @@
 //   pull                  → owner & editor (viewer hanya membaca kotaknya)
 import { selectAsUser } from './guard.js'
 import { service, TeamError } from './team.js'
-import { kodeKedaluwarsa } from '../../src/utils/sparkPreview.js'
+import { kodeKedaluwarsa, petaIkatan, terikatSekarang } from '../../src/utils/sparkPreview.js'
 
 export const PIKAT_ERR = TeamError
 const isUuid = (v) => /^[0-9a-f-]{36}$/i.test(v || '')
@@ -312,20 +312,7 @@ export function statusForPikat(row, auth, nowMs = Date.now(), { snapshotDate = n
   }
 }
 
-// Ikat/lepas yang dieksekusi SellerOS sesudah `sinceIso` → video → 'BIND'|'UNBIND'
-// (yang terakhir menang). Semua jalur ikat (kotak Pikat via 🔔, "Tambah kode",
-// Spark Binding) mencatat approval SPARK_BIND/SPARK_UNBIND berstatus EXECUTED.
-export function petaIkatan(approvals) {
-  const out = new Map()
-  const urut = [...(approvals || [])].sort((a, b) => String(a.executed_at).localeCompare(String(b.executed_at)))
-  for (const a of urut) {
-    const v = a?.target?.video_id || a?.execution_result?.read_back?.item_id
-    if (!v || !/^\d{8,25}$/.test(String(v))) continue
-    if (a.action_type === 'SPARK_BIND') out.set(String(v), 'BIND')
-    else if (a.action_type === 'SPARK_UNBIND') out.set(String(v), 'UNBIND')
-  }
-  return out
-}
+export { petaIkatan }
 
 async function ikatanSejak(workspaceId, sinceIso) {
   const rows = await service(
@@ -335,6 +322,13 @@ async function ikatanSejak(workspaceId, sinceIso) {
     '&select=action_type,target,execution_result,executed_at&order=executed_at.asc&limit=1000'
   ) || []
   return petaIkatan(rows)
+}
+
+// Video yang terikat di akun ads aktif SEKARANG: potret terbaru + ikat/lepas
+// yang dieksekusi SellerOS sesudah potret itu diambil.
+export async function videoTerikat(workspaceId) {
+  const { capturedAt, rows } = await activeSparkAuth(workspaceId, 'item_id,ad_auth_status')
+  return terikatSekarang(rows, capturedAt ? await ikatanSejak(workspaceId, capturedAt) : null)
 }
 
 // Batas Pikat per kiriman (MAKS_LAPORAN di Pikat) dan batas baca kotak masuk.
