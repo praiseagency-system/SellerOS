@@ -325,10 +325,11 @@ async function ikatanSejak(workspaceId, sinceIso) {
 }
 
 // Video yang terikat di akun ads aktif SEKARANG: potret terbaru + ikat/lepas
-// yang dieksekusi SellerOS sesudah potret itu diambil.
+// yang dieksekusi SellerOS sesudah potret itu diambil. `capturedAt` = jam potret
+// (null bila belum ada).
 export async function videoTerikat(workspaceId) {
   const { capturedAt, rows } = await activeSparkAuth(workspaceId, 'item_id,ad_auth_status')
-  return terikatSekarang(rows, capturedAt ? await ikatanSejak(workspaceId, capturedAt) : null)
+  return { capturedAt, bound: terikatSekarang(rows, capturedAt ? await ikatanSejak(workspaceId, capturedAt) : null) }
 }
 
 // Batas Pikat per kiriman (MAKS_LAPORAN di Pikat) dan batas baca kotak masuk.

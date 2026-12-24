@@ -86,3 +86,29 @@ export const perluJadiTerikat = (rows, bound) => (rows || []).filter(r =>
   STATUS_DISAMAKAN.includes(r.status) && !(r.status === 'READY' && r.approval_id) && !!bound?.has(String(r.video_id)))
 // Saringan PostgREST yang sama, supaya baris yang berubah di antaranya tak tertimpa.
 export const SARING_BUKAN_ANTREAN = 'approval_id.is.null,status.neq.READY'
+
+// ── Kebalikannya: tertulis terikat, padahal ikatannya sudah hilang (24 Des 2026) ──
+// Terjadi saat izin habis/dibatalkan, atau toko pindah akun ads (23 kode Asterixsty
+// tertinggal sebagai "Sudah terikat" dari akun lama). Kodenya diperiksa ulang ke
+// TikTok; vonisnya yang menentukan status baru.
+export const STATUS_TERIKAT = ['BOUND', 'ALREADY']
+// Hanya dari potret yang segar: potret lama tak membuktikan ikatan hilang.
+export const POTRET_SEGAR_MS = 36 * 3600000
+export const potretSegar = (capturedAt, nowMs = Date.now()) => {
+  const t = Date.parse(String(capturedAt || ''))
+  return Number.isFinite(t) && nowMs - t <= POTRET_SEGAR_MS
+}
+export const ikatanHilang = (rows, bound) =>
+  (rows || []).filter(r => STATUS_TERIKAT.includes(r.status) && !bound?.has(String(r.video_id)))
+
+// Vonis periksa ulang → perubahan baris, atau null = biarkan & coba lagi besok.
+// Penolakan yang bukan soal kedaluwarsa bisa karena izin/batas laju, jadi tak cukup
+// untuk mencabut status terikat. approval_id lama (EXECUTED) WAJIB dilepas: baris
+// READY ber-approval dianggap antre di 🔔 dan dikembalikan ke BOUND.
+export function patchIkatanHilang(row, verdict) {
+  if (verdict?.status === 'INVALID' && !verdict.preview?.expired) return null
+  if (!['READY', 'INVALID', 'MISMATCH'].includes(verdict?.status)) return null
+  const preview = { ...(row.preview || {}), ...verdict.preview }
+  delete preview.note
+  return { status: verdict.status, preview, approval_id: null }
+}

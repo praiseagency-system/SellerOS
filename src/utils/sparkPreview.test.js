@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { judgePreview, kodeKedaluwarsa, terikatSekarang, perluJadiTerikat } from './sparkPreview'
+import { judgePreview, kodeKedaluwarsa, terikatSekarang, perluJadiTerikat, ikatanHilang, patchIkatanHilang, potretSegar } from './sparkPreview'
 
 const row = { video_id: '7550000000000000001', spark_code: '#kode' }
 const NOW = Date.parse('2026-12-18T00:00:00Z')
@@ -44,5 +44,28 @@ describe('video yang terikat setelah kodenya diperiksa', () => {
     const rows = [r(1, 'READY'), r(2, 'READY', A, 'ap'), r(3, 'FAILED', A, 'ap'), r(4, 'INVALID'), r(5, 'NEW'), r(6, 'DISMISSED'), r(7, 'BOUND'), r(8, 'READY', B)]
     expect(perluJadiTerikat(rows, new Set([A])).map(x => x.id)).toEqual([1, 3, 4])
     expect(perluJadiTerikat(rows, new Set())).toEqual([])
+  })
+})
+
+describe('tertulis terikat padahal ikatannya hilang', () => {
+  const A = '7550000000000000001', B = '7550000000000000002'
+  it('hanya BOUND/ALREADY yang videonya tak ada di ikatan aktif', () => {
+    const rows = [{ id: 1, status: 'BOUND', video_id: A }, { id: 2, status: 'BOUND', video_id: B }, { id: 3, status: 'ALREADY', video_id: B }, { id: 4, status: 'READY', video_id: B }]
+    expect(ikatanHilang(rows, new Set([A])).map(r => r.id)).toEqual([2, 3])
+  })
+  it('potret lama atau tak ada tak dipakai', () => {
+    expect(potretSegar('2026-12-17T00:32:00Z', NOW)).toBe(true)
+    expect(potretSegar('2026-12-15T00:32:00Z', NOW)).toBe(false)
+    expect(potretSegar(null, NOW)).toBe(false)
+  })
+  it('kode berlaku → READY dan approval lama dilepas', () => {
+    const v = judgePreview(row, { item_info: { item_id: row.video_id, text: 'Judul' } }, null, new Set(), NOW)
+    expect(patchIkatanHilang({ ...row, preview: { note: 'sudah terikat ke ad account' } }, v))
+      .toEqual({ status: 'READY', preview: { item_id: row.video_id, title: 'Judul', author: '' }, approval_id: null })
+  })
+  it('kedaluwarsa → INVALID bertanda expired; penolakan lain dibiarkan', () => {
+    expect(patchIkatanHilang(row, judgePreview(row, null, 'The authorization code has expired', new Set(), NOW)))
+      .toMatchObject({ status: 'INVALID', preview: { expired: true }, approval_id: null })
+    expect(patchIkatanHilang(row, judgePreview(row, null, 'Too many requests', new Set(), NOW))).toBe(null)
   })
 })

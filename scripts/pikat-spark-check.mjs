@@ -11,7 +11,9 @@
 //   2. periksa kode NEW ke TikTok (tt_video_info_get, READ-ONLY — tidak mengikat
 //      apa pun), keputusan memakai aturan yang sama dengan browser
 //      (utils/sparkPreview.js), lalu simpan hasilnya
-//   3. laporkan status ke Spark Center Pikat (reportToPikat)
+//   3. samakan status dengan ikatan di akun ads aktif, dua arah: video yang ternyata
+//      terikat → "Sudah terikat"; yang ikatannya hilang → kodenya diperiksa ulang
+//   4. laporkan status ke Spark Center Pikat (reportToPikat)
 // Mengikat TETAP lewat lonceng persetujuan di aplikasi — skrip ini tidak pernah
 // mengikat atau membelanjakan apa pun.
 //
@@ -58,7 +60,7 @@ if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SECRET_KEY) {
 const { pullIntoInbox, reportToPikat, videoTerikat } = await import('../api/_lib/pikat.js')
 const { callBusinessTool, sanitizeAuthCode } = await import('../api/gmvmax/tt-video.js')
 const { resolveConnectionTrusted } = await import('../api/_lib/tiktokToken.js')
-const { judgePreview, perluJadiTerikat, STATUS_DISAMAKAN, SARING_BUKAN_ANTREAN } = await import('../src/utils/sparkPreview.js')
+const { judgePreview, perluJadiTerikat, STATUS_DISAMAKAN, SARING_BUKAN_ANTREAN, STATUS_TERIKAT, potretSegar, ikatanHilang, patchIkatanHilang } = await import('../src/utils/sparkPreview.js')
 const { withRetry, isTransientNetError, isRetryableStatus } = await import('../src/utils/netRetry.js')
 const logRetry = (what) => (e, attempt, delay) => emit({ event: 'PIKAT_CHECK', state: 'RETRY', what, attempt, delay_ms: delay, error: String(e?.cause?.code || e?.message || e).slice(0, 120) })
 
@@ -85,15 +87,20 @@ async function service(path, init = {}) {
 const pullRetryable = (e) => e?.error === 'pikat_unreachable' || isTransientNetError(e)
 const q = encodeURIComponent
 
-// Baris yang sudah diperiksa tapi videonya kini terikat di AKUN ADS AKTIF → ALREADY.
-// DRY: hanya dihitung. Mengembalikan jumlah baris yang (akan) dipindah.
-async function samakanTerikat(ws, bound) {
+async function barisBerstatus(ws, statuses, select) {
   const rows = []
   for (let from = 0; from < 20000; from += 1000) {
-    const part = await service(`pikat_spark_inbox?workspace_id=eq.${q(ws)}&status=in.(${STATUS_DISAMAKAN.join(',')})&select=id,video_id,status,approval_id&order=id.asc&offset=${from}&limit=1000`)
+    const part = await service(`pikat_spark_inbox?workspace_id=eq.${q(ws)}&status=in.(${statuses.join(',')})&select=${select}&order=id.asc&offset=${from}&limit=1000`)
     rows.push(...(part || []))
     if (!part || part.length < 1000) break
   }
+  return rows
+}
+
+// Baris yang sudah diperiksa tapi videonya kini terikat di AKUN ADS AKTIF → ALREADY.
+// DRY: hanya dihitung. Mengembalikan jumlah baris yang (akan) dipindah.
+async function samakanTerikat(ws, bound) {
+  const rows = await barisBerstatus(ws, STATUS_DISAMAKAN, 'id,video_id,status,approval_id')
   const ids = perluJadiTerikat(rows, bound).map(r => r.id)
   if (DRY) return ids.length
   let n = 0
@@ -110,7 +117,7 @@ async function samakanTerikat(ws, bound) {
 async function newRows(ws) {
   const out = []
   for (let from = 0; from < 10000; from += 1000) {
-    const rows = await service(`pikat_spark_inbox?workspace_id=eq.${q(ws)}&status=eq.NEW&select=id,video_id,spark_code&order=recorded_at.desc.nullslast&offset=${from}&limit=1000`)
+    const rows = await service(`pikat_spark_inbox?workspace_id=eq.${q(ws)}&status=eq.NEW&select=id,video_id,spark_code,status&order=recorded_at.desc.nullslast&offset=${from}&limit=1000`)
     out.push(...(rows || []))
     if (!rows || rows.length < 1000) break
   }
@@ -130,14 +137,22 @@ async function checkWorkspace(ws) {
   const rows = await newRows(ws)
   if (expired) { emit({ ...base, state: 'SKIP_TOKEN_EXPIRED', pending: rows.length }); return }
   if (!conn?.access_token || !conn?.advertiser_id) { emit({ ...base, state: 'SKIP_NO_TIKTOK', pending: rows.length }); return }
-  const bound = await videoTerikat(ws)
+  const { bound, capturedAt } = await videoTerikat(ws)
   // Gagal menyamakan tak menghentikan pemeriksaan kode baru; dicoba lagi besok.
   try { emit({ ...base, step: 'samakan_terikat', dry: DRY, terikat: bound.size, dipindah: await samakanTerikat(ws, bound) }) } catch (e) { emit({ ...base, step: 'samakan_terikat', error: String(e?.message || e).slice(0, 160) }) }
-  if (DRY) { emit({ ...base, state: 'DRY_RUN', pending: rows.length, would_check: Math.min(rows.length, MAX) }); return }
+  // Tertulis terikat tapi ikatannya hilang → antre diperiksa ulang, setelah kode baru.
+  let hilang = []
+  if (potretSegar(capturedAt)) {
+    try { hilang = ikatanHilang(await barisBerstatus(ws, STATUS_TERIKAT, 'id,video_id,spark_code,status,preview'), bound) } catch (e) { emit({ ...base, step: 'ikatan_hilang', error: String(e?.message || e).slice(0, 160) }) }
+  }
+  emit({ ...base, step: 'ikatan_hilang', dry: DRY, potret_segar: potretSegar(capturedAt), periksa_ulang: hilang.length })
+  const antre = [...rows, ...hilang].slice(0, MAX)
+  if (DRY) { emit({ ...base, state: 'DRY_RUN', pending: rows.length, would_check: antre.length }); return }
 
   const tally = { READY: 0, MISMATCH: 0, INVALID: 0, ALREADY: 0, skipped: 0 }
+  const ulang = { diubah: 0, dibiarkan: 0 }
   let transient = 0, calls = 0, stop = null
-  for (const row of rows.slice(0, MAX)) {
+  for (const row of antre) {
     let info = null, err = null
     if (!bound.has(String(row.video_id))) {
       if (calls++) await sleep(GAP_MS)
@@ -153,6 +168,16 @@ async function checkWorkspace(ws) {
       else info = r.data
     }
     const verdict = judgePreview(row, info, err, bound)
+    if (STATUS_TERIKAT.includes(row.status)) {
+      const patch = patchIkatanHilang(row, verdict)
+      // status=eq.<asal>: baris yang berubah di antaranya (mis. baru diikat) tak tertimpa.
+      const jadi = patch && await service(`pikat_spark_inbox?id=eq.${q(row.id)}&workspace_id=eq.${q(ws)}&status=eq.${row.status}&select=id`, {
+        method: 'PATCH', headers: { Prefer: 'return=representation' },
+        body: JSON.stringify({ ...patch, updated_at: new Date().toISOString() }),
+      })
+      ulang[jadi?.length ? 'diubah' : 'dibiarkan']++
+      continue
+    }
     await service(`pikat_spark_inbox?id=eq.${q(row.id)}&workspace_id=eq.${q(ws)}`, {
       method: 'PATCH', headers: { Prefer: 'return=minimal' },
       body: JSON.stringify({ ...verdict, updated_at: new Date().toISOString() }),
@@ -160,7 +185,7 @@ async function checkWorkspace(ws) {
     tally[verdict.status] = (tally[verdict.status] || 0) + 1
   }
   try { await reportToPikat(ws) } catch (e) { emit({ ...base, step: 'report', error: String(e?.message || e).slice(0, 160) }) }
-  emit({ ...base, state: stop || 'DONE', pending_before: rows.length, checked: Object.values(tally).reduce((a, b) => a + b, 0) - tally.skipped, calls, ...tally })
+  emit({ ...base, state: stop || 'DONE', pending_before: rows.length, checked: Object.values(tally).reduce((a, b) => a + b, 0) - tally.skipped, calls, ...tally, periksa_ulang: ulang })
 }
 
 const links = await service(`pikat_links?select=workspace_id${ONLY_WS ? `&workspace_id=eq.${q(ONLY_WS)}` : ''}`)
